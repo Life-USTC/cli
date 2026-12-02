@@ -7,10 +7,12 @@ import (
 	"go/format"
 	"os"
 	"sort"
+
+	"github.com/Life-USTC/client-core/server/openapi"
 )
 
 func main() {
-	data, err := os.ReadFile("api/openapi.json")
+	data, _, err := openapi.Source()
 	if err != nil {
 		panic(err)
 	}

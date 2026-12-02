@@ -57,21 +57,16 @@ life-ustc community user get <username-or-id>
 Young 活动的 `catalog young-event date day|week|month` 会遍历该范围的所有分页。
 要订阅 iCal 日历，请使用 `workspace calendar feed`，并将返回的 URL 导入日历应用。
 
+## 直连学校
+
+`workspace school` 默认使用学校 CAS 的密码登录。校方要求动态口令时，Client Core
+使用独立的 Chrome 或 Chromium 会话完成挑战。可以在本机环境配置 TOTP，并用
+`LIFE_USTC_CHROME` 指定浏览器可执行文件。无需二次验证的请求仍使用 HTTP 会话。
+
 ## OpenAPI 契约
 
-CLI 从仓库内的 `api/openapi.json` 生成。`api/openapi.provenance.json` 记录
-对应的 server 提交和 SHA-256；`make build` 会先验证来源并重新生成客户端，
-再开始编译。
-
-更新契约时，先检出确定的 `Life-USTC/server` 提交，再运行：
-
-```sh
-make sync-openapi OPENAPI_SERVER_DIR=/path/to/server SERVER_COMMIT=<40-character-sha>
-make generate
-```
-
-CI 会核对固定的 server 提交，不再猜测同名分支。定时同步工作流也会在
-server 契约发生变化时创建更新 PR。
+CLI 使用 Client Core 的 Server OpenAPI 客户端。Client Core 固定 Server 提交和
+OpenAPI SHA-256。CLI 的命令补全和可执行验收从同一版本的契约读取路径和模型。
 
 ## 可执行需求与测试证据
 

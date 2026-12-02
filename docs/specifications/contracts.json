@@ -3,8 +3,8 @@
   "version": 2,
   "owner": "CLI",
   "source": {
-    "openapi": "api/openapi.json",
-    "provenance": "api/openapi.provenance.json"
+    "openapi": "github.com/Life-USTC/client-core/server/openapi/openapi.json",
+    "provenance": "github.com/Life-USTC/client-core/server/openapi/provenance.json"
   },
   "requirements": [
     {

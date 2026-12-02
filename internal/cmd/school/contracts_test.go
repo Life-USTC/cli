@@ -2,12 +2,14 @@ package school
 
 import (
 	"context"
-	"github.com/Life-USTC/CLI/internal/api"
-	ustcschool "github.com/Life-USTC/CLI/internal/school"
-	"github.com/Life-USTC/CLI/internal/specification"
-	"github.com/spf13/cobra"
 	"strconv"
 	"testing"
+
+	"github.com/Life-USTC/CLI/internal/api"
+	"github.com/Life-USTC/CLI/internal/cmd/cmdutil"
+	ustcschool "github.com/Life-USTC/CLI/internal/school"
+	"github.com/Life-USTC/CLI/internal/specification"
+	schoolsync "github.com/Life-USTC/client-core/school/sync"
 )
 
 func TestSpecSchoolCompleteSemesters(t *testing.T) {
@@ -21,29 +23,28 @@ func acceptanceAdapter(t *testing.T, in specification.Input) specification.Obser
 	if err != nil {
 		return specification.Observation{Err: err}
 	}
+	ctx := context.Background()
+	synchronizer := schoolsync.New(client.Client, nil)
 	if in.Action == "school-semesters" {
-		data, err := fetchAllLifeSemesters(context.Background(), client)
+		rows, err := synchronizer.ListSemesters(ctx)
 		if err != nil {
-			return specification.Observation{Data: data, Err: err}
+			return specification.Observation{Err: err}
 		}
 		selected, parseErr := strconv.Atoi(in.Value)
 		if parseErr != nil {
 			return specification.Observation{Err: parseErr}
 		}
-		id, _, _ := resolveLifeSemester(data, ustcschool.Semester{ID: selected})
-		return specification.Observation{Data: data, Err: err, Identity: id}
-	}
-	cmd := &cobra.Command{}
-	cmd.SetContext(context.Background())
-	rows, err := fetchLifeHomeworksForSection(cmd, client, "7")
-	if err != nil {
-		observed := specification.Observation{Err: err}
-		if rows != nil {
-			observed.Data = rows
+		id, _, _ := schoolsync.MatchSemester(rows, ustcschool.Semester{ID: selected})
+		return specification.Observation{
+			Data:     map[string]any{"data": cmdutil.RowsAsAny(rows), "pagination": map[string]any{"total": len(rows)}},
+			Identity: id,
 		}
-		return observed
 	}
-	result, err := syncLifeHomework(cmd, client, "7", map[string]any{"id": 7}, ustcschool.HomeworkItem{Title: "Assignment " + in.Value, EndAt: "2030-09-30T00:00:00Z", Status: "submitted"}, rows, false)
+	section, err := synchronizer.OpenSectionHomework(ctx, map[string]any{"id": 7})
+	if err != nil {
+		return specification.Observation{Err: err}
+	}
+	result, err := section.Sync(ctx, ustcschool.HomeworkItem{Title: "Assignment " + in.Value, EndAt: "2030-09-30T00:00:00Z", Status: "submitted"}, false)
 	id, _ := result.LifeHomework["id"].(string)
 	return specification.Observation{Data: result, Err: err, Identity: id, Completed: result.Completion, Action: result.Action, CompletionAction: result.CompletionAction}
 }

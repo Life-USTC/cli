@@ -4,7 +4,6 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
-	"time"
 )
 
 func TestResolveCredentialsFallsBackToDotEnv(t *testing.T) {
@@ -18,18 +17,7 @@ func TestResolveCredentialsFallsBackToDotEnv(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	cwd, err := os.Getwd()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Chdir(dir); err != nil {
-		t.Fatal(err)
-	}
-	defer func() {
-		if err := os.Chdir(cwd); err != nil {
-			t.Fatal(err)
-		}
-	}()
+	t.Chdir(dir)
 
 	creds, err := ResolveCredentials("", "", "")
 	if err != nil {
@@ -41,6 +29,7 @@ func TestResolveCredentialsFallsBackToDotEnv(t *testing.T) {
 }
 
 func TestResolveGraduateCredentialsPreferGraduateUsername(t *testing.T) {
+	chdirTemp(t)
 	t.Setenv("PASSPORT_GRADUATE_USERNAME", "graduate-specific")
 	t.Setenv("PASSPORT_UNDERGRADUATE_USERNAME", "undergrad-alias")
 	t.Setenv("PASSPORT_PASSWORD", "shared-pass")
@@ -52,6 +41,15 @@ func TestResolveGraduateCredentialsPreferGraduateUsername(t *testing.T) {
 	}
 	if creds.Username != "graduate-specific" || creds.Password != "shared-pass" {
 		t.Fatalf("ResolveCredentialsForProgram() = %+v", creds)
+	}
+}
+
+func TestResolveCredentialsWithoutTOTP(t *testing.T) {
+	chdirTemp(t)
+	t.Setenv("PASSPORT_TOTP", "")
+	creds, err := ResolveCredentials("fixture-user", "fixture-password", "")
+	if err != nil || creds.TOTP != "" {
+		t.Fatalf("password-only credential resolution = %v", err)
 	}
 }
 
@@ -78,65 +76,10 @@ func TestDetectCredentialProgramsReturnsNoneWithoutProgramUsernames(t *testing.T
 
 func chdirTemp(t *testing.T) {
 	t.Helper()
-	cwd, err := os.Getwd()
-	if err != nil {
+	dir := t.TempDir()
+	// Stop workspace-local temporary directories from inheriting a real .env.
+	if err := os.WriteFile(filepath.Join(dir, ".env"), nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Chdir(t.TempDir()); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		if err := os.Chdir(cwd); err != nil {
-			t.Fatal(err)
-		}
-	})
-}
-
-func TestCurrentOTPFromOtpauthURL(t *testing.T) {
-	code, err := CurrentOTP("otpauth://totp/LifeUSTC:test?secret=GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ&algorithm=SHA1&digits=8&period=30", time.Unix(59, 0))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if code != "94287082" {
-		t.Fatalf("CurrentOTP() = %q, want %q", code, "94287082")
-	}
-}
-
-func TestPickSemesterPrefersRequestedOrCurrent(t *testing.T) {
-	semesters := []Semester{
-		{ID: 1, SemesterCn: "Older"},
-		{ID: 2, SemesterCn: "Current", IsLast: true},
-	}
-
-	current, err := PickSemester(semesters, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if current.ID != 2 {
-		t.Fatalf("current semester ID = %d, want 2", current.ID)
-	}
-
-	selected, err := PickSemester(semesters, 1)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if selected.ID != 1 {
-		t.Fatalf("selected semester ID = %d, want 1", selected.ID)
-	}
-}
-
-func TestPickSemesterFallsBackToHighestID(t *testing.T) {
-	semesters := []Semester{
-		{ID: 381},
-		{ID: 362},
-		{ID: 221},
-	}
-
-	current, err := PickSemester(semesters, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if current.ID != 381 {
-		t.Fatalf("current semester ID = %d, want 381", current.ID)
-	}
+	t.Chdir(dir)
 }

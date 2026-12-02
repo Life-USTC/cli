@@ -9,8 +9,8 @@ import (
 	"github.com/Life-USTC/CLI/internal/cmd/authcmd"
 	"github.com/Life-USTC/CLI/internal/cmd/cmdutil"
 	"github.com/Life-USTC/CLI/internal/cmd/me"
-	openapi "github.com/Life-USTC/CLI/internal/openapi"
 	"github.com/Life-USTC/CLI/internal/output"
+	openapi "github.com/Life-USTC/client-core/server/openapi"
 )
 
 func NewCmdAccount() *cobra.Command {
