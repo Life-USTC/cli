@@ -3,7 +3,7 @@ package young_event
 import (
 	"context"
 	"fmt"
-	"github.com/Life-USTC/CLI/internal/openapi"
+	"github.com/Life-USTC/client-core/server/openapi"
 	"net/url"
 	"strings"
 	"time"

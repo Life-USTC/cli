@@ -47,16 +47,12 @@ func ResolveCredentialsForProgram(program Program, username, password, totp stri
 	if creds.Password == "" {
 		missing = append(missing, "password")
 	}
-	if creds.TOTP == "" {
-		missing = append(missing, "totp")
-	}
 	if len(missing) > 0 {
 		return Credentials{}, fmt.Errorf(
-			"missing school credentials: %s (flags or env: %s / %s / %s)",
+			"missing school credentials: %s (flags or env: %s / %s)",
 			strings.Join(missing, ", "),
 			strings.Join(selectedUsernameKeys, ", "),
 			strings.Join(passwordEnvKeys, ", "),
-			strings.Join(totpEnvKeys, ", "),
 		)
 	}
 

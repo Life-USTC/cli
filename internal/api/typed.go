@@ -1,7 +1,7 @@
 // Package api provides the HTTP client for the Life@USTC API.
 //
-// typed.go bridges the generated OpenAPI client with the existing
-// auth/token-refresh logic by injecting an authTransport into the
+// typed.go bridges the generated OpenAPI client with the shared
+// auth/token-refresh logic by injecting its transport into the
 // standard http.Client used by the generated code.
 package api
 
@@ -14,7 +14,8 @@ import (
 	"net/http"
 	"strings"
 
-	openapi "github.com/Life-USTC/CLI/internal/openapi"
+	coreserver "github.com/Life-USTC/client-core/server"
+	"github.com/Life-USTC/client-core/server/openapi"
 )
 
 // TypedClient wraps the generated OpenAPI client with auth support.
@@ -28,12 +29,7 @@ func NewTypedClient(server string, requireAuth bool) (*TypedClient, error) {
 	if err != nil {
 		return nil, err
 	}
-	oapiClient, err := openapi.NewClient(client.Server, openapi.WithHTTPClient(client.HTTPClient))
-	if err != nil {
-		return nil, fmt.Errorf("failed to create API client: %w", err)
-	}
-
-	return &TypedClient{Client: oapiClient}, nil
+	return &TypedClient{Client: coreserver.NewRESTClient(client.Server, client.HTTPClient)}, nil
 }
 
 // ParseResponse decodes the generated response model before adapting it for

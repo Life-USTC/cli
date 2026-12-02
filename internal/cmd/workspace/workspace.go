@@ -20,8 +20,8 @@ import (
 	"github.com/Life-USTC/CLI/internal/cmd/upload"
 	"github.com/Life-USTC/CLI/internal/cmd/young_workspace"
 	"github.com/Life-USTC/CLI/internal/cmd/youngutil"
-	openapi "github.com/Life-USTC/CLI/internal/openapi"
 	"github.com/Life-USTC/CLI/internal/output"
+	openapi "github.com/Life-USTC/client-core/server/openapi"
 )
 
 func NewCmdWorkspace() *cobra.Command {

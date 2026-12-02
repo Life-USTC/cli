@@ -2,7 +2,7 @@ version: 2
 
 before:
   hooks:
-    - make check-openapi-provenance generate
+    - make generate
     - git diff --exit-code
 
 builds:

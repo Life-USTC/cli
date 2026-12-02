@@ -21,15 +21,15 @@ func TestAuthTransportRetriesWithFreshBody(t *testing.T) {
 	t.Setenv("LIFE_USTC_CONFIG_DIR", t.TempDir())
 
 	calls := 0
-	transport := &authTransport{
-		server: "https://example.test",
-		cred: &config.Credential{
+	transport, err := newAuthTransport(
+		"https://example.test",
+		&config.Credential{
 			ClientID:     "client",
 			AccessToken:  "old-token",
 			RefreshToken: "refresh-token",
 			ExpiresAt:    float64(time.Now().Add(time.Hour).Unix()),
 		},
-		refresh: func(server string, cred *config.Credential) (*config.Credential, error) {
+		func(server string, cred *config.Credential) (*config.Credential, error) {
 			return &config.Credential{
 				ClientID:     cred.ClientID,
 				AccessToken:  "new-token",
@@ -37,7 +37,7 @@ func TestAuthTransportRetriesWithFreshBody(t *testing.T) {
 				ExpiresAt:    float64(time.Now().Add(time.Hour).Unix()),
 			}, nil
 		},
-		base: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		roundTripFunc(func(req *http.Request) (*http.Response, error) {
 			calls++
 			body, err := io.ReadAll(req.Body)
 			if err != nil {
@@ -67,6 +67,9 @@ func TestAuthTransportRetriesWithFreshBody(t *testing.T) {
 				return nil, nil
 			}
 		}),
+	)
+	if err != nil {
+		t.Fatal(err)
 	}
 
 	req, err := http.NewRequest(http.MethodPost, "https://example.test/api/workspace/todos", strings.NewReader(`{"title":"first"}`))

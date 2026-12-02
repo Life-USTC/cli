@@ -10,7 +10,7 @@ import (
 
 	"github.com/Life-USTC/CLI/internal/api"
 	"github.com/Life-USTC/CLI/internal/config"
-	openapi "github.com/Life-USTC/CLI/internal/openapi"
+	openapi "github.com/Life-USTC/client-core/server/openapi"
 )
 
 func TestCalendarSubscriptionDetailsUseOnlyScopeGatedURL(t *testing.T) {

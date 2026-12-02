@@ -2,17 +2,14 @@
 package auth
 
 import (
-	"bytes"
 	"context"
 	"crypto/rand"
-	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
-	"io"
 	"net"
 	"net/http"
-	"net/url"
 	"os/exec"
 	"runtime"
 	"strings"
@@ -20,6 +17,7 @@ import (
 	"time"
 
 	"github.com/Life-USTC/CLI/internal/config"
+	coreserver "github.com/Life-USTC/client-core/server"
 	"golang.org/x/oauth2"
 )
 
@@ -28,14 +26,11 @@ func b64url(data []byte) string {
 }
 
 func generatePKCE() (verifier, challenge string, err error) {
-	b := make([]byte, 32)
-	if _, err := rand.Read(b); err != nil {
+	verifier, err = coreserver.OAuthCodeVerifier()
+	if err != nil {
 		return "", "", fmt.Errorf("failed to read secure random bytes: %w", err)
 	}
-	verifier = b64url(b)
-	h := sha256.Sum256([]byte(verifier))
-	challenge = b64url(h[:])
-	return verifier, challenge, nil
+	return verifier, coreserver.OAuthCodeChallenge(verifier), nil
 }
 
 func randomState() (string, error) {
@@ -48,37 +43,7 @@ func randomState() (string, error) {
 
 func discoverOAuthMetadata(server string) (map[string]any, error) {
 	client := &http.Client{Timeout: 15 * time.Second}
-
-	var lastErr error
-	for _, path := range []string{
-		"/.well-known/oauth-authorization-server/api/auth",
-		"/api/auth/.well-known/openid-configuration",
-		"/.well-known/oauth-authorization-server",
-		"/.well-known/openid-configuration",
-	} {
-		resp, err := client.Get(strings.TrimRight(server, "/") + path)
-		if err != nil {
-			lastErr = fmt.Errorf("%s: %w", path, err)
-			continue
-		}
-		if resp.StatusCode == 200 {
-			var meta map[string]any
-			decodeErr := json.NewDecoder(resp.Body).Decode(&meta)
-			_ = resp.Body.Close()
-			if decodeErr != nil {
-				lastErr = fmt.Errorf("%s: decode metadata: %w", path, decodeErr)
-				continue
-			}
-			return meta, nil
-		}
-		body, _ := io.ReadAll(resp.Body)
-		lastErr = fmt.Errorf("%s returned %d: %s", path, resp.StatusCode, strings.TrimSpace(string(body)))
-		_ = resp.Body.Close()
-	}
-	if lastErr != nil {
-		return nil, fmt.Errorf("could not discover OAuth metadata from %s: %w", server, lastErr)
-	}
-	return nil, fmt.Errorf("could not discover OAuth metadata from %s", server)
+	return coreserver.DiscoverOAuthMetadataWithFallback[map[string]any](context.Background(), client, server)
 }
 
 func oauthResource(server string, meta map[string]any) string {
@@ -144,35 +109,16 @@ func oauthScopesFromMetadata(meta map[string]any) ([]string, error) {
 }
 
 func registerPublicClient(endpoint string, scopes, redirectURIs, grantTypes, responseTypes []string) (map[string]any, error) {
-	body := map[string]any{
-		"client_name":                "life-ustc-cli",
-		"application_type":           "native",
-		"token_endpoint_auth_method": "none",
-		"grant_types":                grantTypes,
-		"scope":                      strings.Join(scopes, " "),
-	}
-	if len(redirectURIs) > 0 {
-		body["redirect_uris"] = redirectURIs
-	}
-	if len(responseTypes) > 0 {
-		body["response_types"] = responseTypes
-	}
-	data, _ := json.Marshal(body)
 	client := &http.Client{Timeout: 15 * time.Second}
-	resp, err := client.Post(endpoint, "application/json", bytes.NewReader(data))
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = resp.Body.Close() }()
-	if resp.StatusCode != 200 && resp.StatusCode != 201 {
-		b, _ := io.ReadAll(resp.Body)
-		return nil, fmt.Errorf("client registration failed (%d): %s", resp.StatusCode, string(b))
-	}
-	var result map[string]any
-	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
-		return nil, fmt.Errorf("failed to decode client registration response: %w", err)
-	}
-	return result, nil
+	return coreserver.RegisterOAuthClient[map[string]any](context.Background(), client, endpoint, coreserver.OAuthClientRegistration{
+		ClientName:              "life-ustc-cli",
+		ApplicationType:         "native",
+		TokenEndpointAuthMethod: "none",
+		GrantTypes:              grantTypes,
+		Scope:                   strings.Join(scopes, " "),
+		RedirectURIs:            redirectURIs,
+		ResponseTypes:           responseTypes,
+	})
 }
 
 func registerClient(endpoint, redirectURI string, scopes []string) (map[string]any, error) {
@@ -186,69 +132,22 @@ func registerClient(endpoint, redirectURI string, scopes []string) (map[string]a
 }
 
 func refreshTokenRequest(ctx context.Context, client *http.Client, endpoint, clientID, refreshToken, scope, resource string) (*oauth2.Token, error) {
-	form := url.Values{}
-	form.Set("grant_type", "refresh_token")
-	form.Set("refresh_token", refreshToken)
-	form.Set("client_id", clientID)
-	if scope = strings.TrimSpace(scope); scope != "" {
-		form.Set("scope", scope)
-	}
-	if resource = strings.TrimSpace(resource); resource != "" {
-		form.Set("resource", resource)
-	}
-
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, strings.NewReader(form.Encode()))
-	if err != nil {
-		return nil, err
-	}
-	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	req.Header.Set("Accept", "application/json")
-
-	resp, err := client.Do(req)
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = resp.Body.Close() }()
-
-	body, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return nil, err
-	}
-	var raw map[string]any
-	if err := json.Unmarshal(body, &raw); err != nil {
-		return nil, fmt.Errorf("token refresh returned %d with invalid JSON", resp.StatusCode)
-	}
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		if desc, _ := raw["error_description"].(string); strings.TrimSpace(desc) != "" {
-			return nil, fmt.Errorf("%s", strings.TrimSpace(desc))
+	form := coreserver.OAuthRefreshForm(clientID, refreshToken, scope, []string{resource})
+	token, err := coreserver.OAuthTokenRequest(ctx, client, endpoint, form, time.Now)
+	var rejected *oauth2.RetrieveError
+	if errors.As(err, &rejected) {
+		if !json.Valid(rejected.Body) {
+			return nil, fmt.Errorf("token refresh returned %d with invalid JSON", rejected.Response.StatusCode)
 		}
-		if code, _ := raw["error"].(string); strings.TrimSpace(code) != "" {
-			return nil, fmt.Errorf("%s", strings.TrimSpace(code))
+		if desc := strings.TrimSpace(rejected.ErrorDescription); desc != "" {
+			return nil, fmt.Errorf("%s", desc)
 		}
-		return nil, fmt.Errorf("token refresh failed with status %d", resp.StatusCode)
+		if code := strings.TrimSpace(rejected.ErrorCode); code != "" {
+			return nil, fmt.Errorf("%s", code)
+		}
+		return nil, fmt.Errorf("token refresh failed with status %d", rejected.Response.StatusCode)
 	}
-
-	accessToken, _ := raw["access_token"].(string)
-	tokenType, _ := raw["token_type"].(string)
-	nextRefreshToken, _ := raw["refresh_token"].(string)
-	expiresIn := tokenExpiresInFromRaw(raw)
-	tok := &oauth2.Token{
-		AccessToken:  strings.TrimSpace(accessToken),
-		TokenType:    strings.TrimSpace(tokenType),
-		RefreshToken: strings.TrimSpace(nextRefreshToken),
-		ExpiresIn:    int64(expiresIn),
-	}
-	if expiresIn > 0 {
-		tok.Expiry = time.Now().Add(time.Duration(expiresIn) * time.Second)
-	}
-	return tok.WithExtra(raw), nil
-}
-
-func tokenExpiresInFromRaw(raw map[string]any) int {
-	if seconds, ok := oauthExpiresInSeconds(raw["expires_in"]); ok {
-		return seconds
-	}
-	return 0
+	return token, err
 }
 
 func openBrowser(url string) error {

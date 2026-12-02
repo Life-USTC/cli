@@ -230,10 +230,10 @@ func TestGlobalFlagsExist(t *testing.T) {
 func TestJSONFlagEquivalence(t *testing.T) {
 	cmd := NewCmdRoot()
 	jsonFlag := cmd.PersistentFlags().Lookup("json")
-	if jsonFlag == nil {
+	switch {
+	case jsonFlag == nil:
 		t.Fatal("--json flag missing")
-	}
-	if jsonFlag.Usage != "Output as JSON (shorthand for --format json)" {
+	case jsonFlag.Usage != "Output as JSON (shorthand for --format json)":
 		t.Errorf("--json flag usage = %q", jsonFlag.Usage)
 	}
 }
