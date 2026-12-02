@@ -8,7 +8,7 @@ import (
 	"time"
 
 	"github.com/Life-USTC/CLI/internal/config"
-	"golang.org/x/oauth2"
+	coreserver "github.com/Life-USTC/client-core/server"
 )
 
 // LoginDeviceCode runs the RFC 8628 Device Authorization Grant flow.
@@ -33,7 +33,7 @@ func LoginDeviceCode(server string) (*config.Credential, error) {
 	if regEndpoint == "" {
 		return nil, fmt.Errorf("server does not advertise a registration_endpoint")
 	}
-	resource := oauthResource(server, meta)
+	resource := coreserver.OAuthResourceFromMetadata(server, meta)
 	scopes, err := oauthScopesFromMetadata(meta)
 	if err != nil {
 		return nil, err
@@ -42,28 +42,22 @@ func LoginDeviceCode(server string) (*config.Credential, error) {
 
 	// Register client
 	clientInfo, err := registerPublicClient(
-		regEndpoint,
-		scopes,
-		nil,
-		[]string{"urn:ietf:params:oauth:grant-type:device_code", "refresh_token"},
-		nil,
+		regEndpoint, coreserver.OAuthNativeDeviceRegistration(cliOAuthClientName, scopes),
 	)
 	if err != nil {
 		return nil, err
 	}
 	clientID, _ := clientInfo["client_id"].(string)
 
-	conf := &oauth2.Config{
-		ClientID: clientID,
-		Scopes:   scopes,
-		Endpoint: oauth2.Endpoint{
-			DeviceAuthURL: deviceEndpoint,
-			TokenURL:      tokenEndpoint,
-		},
-	}
-
-	ctx := oauth2Context(context.Background(), &http.Client{Timeout: 15 * time.Second})
-	res, err := conf.DeviceAuth(ctx, oauth2.SetAuthURLParam("resource", resource))
+	grant := coreserver.NewOAuthPublicGrant(&http.Client{Timeout: 15 * time.Second}, coreserver.OAuthPublicGrantConfig{
+		DeviceAuthorizationEndpoint: deviceEndpoint,
+		TokenEndpoint:               tokenEndpoint,
+		ClientID:                    clientID,
+		Scopes:                      scopes,
+		Resource:                    resource,
+	})
+	ctx := context.Background()
+	res, err := grant.RequestDeviceCode(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("device authorization request failed: %w", err)
 	}
@@ -88,7 +82,7 @@ func LoginDeviceCode(server string) (*config.Credential, error) {
 
 	fmt.Println("Waiting for authorization...")
 
-	tok, err := conf.DeviceAccessToken(ctx, res, oauth2.SetAuthURLParam("resource", resource))
+	tok, err := grant.PollDeviceToken(ctx, res)
 	if err != nil {
 		return nil, fmt.Errorf("device authorization failed: %w", err)
 	}

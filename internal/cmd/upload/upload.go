@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"io"
-	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -16,6 +15,7 @@ import (
 	"github.com/Life-USTC/CLI/internal/cmd/cmdutil"
 	"github.com/Life-USTC/CLI/internal/cmd/youngutil"
 	"github.com/Life-USTC/CLI/internal/output"
+	coreserver "github.com/Life-USTC/client-core/server"
 	openapi "github.com/Life-USTC/client-core/server/openapi"
 )
 
@@ -104,56 +104,18 @@ func newCmdFile() *cobra.Command {
 				return err
 			}
 
-			// Step 1: Create upload
-			size := openapi.UploadCreateRequestSchema_Size{}
-			_ = size.FromUploadCreateRequestSchemaSize0(fmt.Sprintf("%d", stat.Size()))
-			reqBody := openapi.CreateUploadJSONRequestBody{
-				Filename: filepath.Base(filePath),
-				Size:     size,
-			}
-			if contentType != "" {
-				reqBody.ContentType = &contentType
-			}
-			createResp, err := api.ParseResponse[openapi.UploadCreateResponseSchema](c.CreateUpload(api.Ctx(), reqBody))
-			if err != nil {
-				return err
-			}
-			cm := cmdutil.AsMap(createResp)
-			uploadKey, _ := cm["key"].(string)
-
-			if uploadKey == "" {
-				return fmt.Errorf("server did not return an upload key")
-			}
-
-			// Step 2: PUT through the authenticated object upload endpoint.
-			_, err = api.ParseResponse[openapi.SuccessResponseSchema](c.PutApiUploadsObjectWithBody(
-				api.Ctx(),
-				&openapi.PutApiUploadsObjectParams{Key: uploadKey},
-				contentType,
-				f,
-				func(_ context.Context, req *http.Request) error {
-					req.ContentLength = stat.Size()
-					return nil
-				},
-			))
+			filename := filepath.Base(filePath)
+			result, err := coreserver.UploadFile(cmd.Context(), c, coreserver.UploadInput{
+				Filename:    filename,
+				ContentType: contentType,
+				Size:        stat.Size(),
+				Body:        f,
+			})
 			if err != nil {
 				return err
 			}
 
-			// Step 3: Complete
-			completeBody := openapi.CompleteUploadJSONRequestBody{
-				Key:      uploadKey,
-				Filename: filepath.Base(filePath),
-			}
-			if contentType != "" {
-				completeBody.ContentType = &contentType
-			}
-			_, err = api.ParseResponse[openapi.UploadCompleteResponseSchema](c.CompleteUpload(api.Ctx(), completeBody))
-			if err != nil {
-				return err
-			}
-
-			output.Success(fmt.Sprintf("Uploaded %s (key: %s)", filepath.Base(filePath), uploadKey))
+			output.Success(fmt.Sprintf("Uploaded %s (key: %s)", filename, result.Key))
 			return nil
 		},
 	}

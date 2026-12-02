@@ -2,10 +2,19 @@ package upload
 
 import (
 	"context"
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/Life-USTC/CLI/internal/config"
 	"github.com/Life-USTC/CLI/internal/specification"
 	"github.com/spf13/cobra"
-	"os"
-	"testing"
 )
 
 func TestSpecUploadCompleteList(t *testing.T) {
@@ -14,6 +23,60 @@ func TestSpecUploadCompleteList(t *testing.T) {
 func TestSpecUploadPicker(t *testing.T) {
 	t.Run("upload.cli-picker-complete-input", func(t *testing.T) { specification.Run(t, acceptanceAdapter) })
 }
+
+func TestUploadCreatePrintsReservationKey(t *testing.T) {
+	t.Setenv("LIFE_USTC_CONFIG_DIR", t.TempDir())
+	file := filepath.Join(t.TempDir(), "fixture.txt")
+	if err := os.WriteFile(file, []byte("hello"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer fixture-access" {
+			t.Errorf("missing fixture authorization for %s", r.URL.Path)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		switch r.Method + " " + r.URL.Path {
+		case "POST /api/workspace/uploads":
+			var body map[string]any
+			if err := json.NewDecoder(r.Body).Decode(&body); err != nil ||
+				body["filename"] != "fixture.txt" || body["size"] != "5" || body["contentType"] != "text/plain" {
+				t.Errorf("unexpected reservation payload %v (%v)", body, err)
+			}
+			_, _ = io.WriteString(w, `{"key":"reserved-key"}`)
+		case "PUT /api/workspace/uploads/object":
+			body, err := io.ReadAll(r.Body)
+			if err != nil || string(body) != "hello" || r.ContentLength != 5 ||
+				r.URL.Query().Get("key") != "reserved-key" || r.Header.Get("Content-Type") != "text/plain" {
+				t.Errorf("unexpected upload object request %s (%v)", r.URL, err)
+			}
+			_, _ = io.WriteString(w, `{"success":true}`)
+		case "POST /api/workspace/uploads/complete":
+			var body map[string]any
+			if err := json.NewDecoder(r.Body).Decode(&body); err != nil ||
+				body["filename"] != "fixture.txt" || body["key"] != "reserved-key" || body["contentType"] != "text/plain" {
+				t.Errorf("unexpected completion payload %v (%v)", body, err)
+			}
+			_, _ = io.WriteString(w, `{"upload":{"key":"completed-key"}}`)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(server.Close)
+	if err := config.SaveCredentials(server.URL, &config.Credential{
+		AccessToken: "fixture-access",
+		ExpiresAt:   float64(time.Now().Add(time.Hour).Unix()),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	result := specification.Execute(t, NewCmdUpload(), specification.Input{
+		ServerURL: server.URL,
+		Arguments: []string{"create", file},
+	})
+	if result.Err != nil || !strings.Contains(result.Output, "Uploaded fixture.txt (key: reserved-key)") {
+		t.Fatalf("unexpected output %q (%v)", result.Output, result.Err)
+	}
+}
+
 func acceptanceAdapter(t *testing.T, in specification.Input) specification.Observation {
 	if in.Action == "upload" {
 		return specification.Execute(t, NewCmdUpload(), in)
