@@ -3,17 +3,18 @@ package api
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"net/url"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/Life-USTC/CLI/internal/auth"
 	"github.com/Life-USTC/CLI/internal/config"
 	"github.com/Life-USTC/CLI/internal/output"
+	coreserver "github.com/Life-USTC/client-core/server"
 )
 
 // Client wraps net/http with automatic auth header injection and token refresh.
@@ -24,16 +25,6 @@ type Client struct {
 }
 
 type refreshTokenFunc func(server string, cred *config.Credential) (*config.Credential, error)
-
-// authTransport implements http.RoundTripper.
-// It injects the Bearer token and retries once on 401 after a token refresh.
-type authTransport struct {
-	mu      sync.Mutex
-	server  string
-	cred    *config.Credential
-	base    http.RoundTripper
-	refresh refreshTokenFunc
-}
 
 // NewClient creates a client, optionally requiring auth.
 func NewClient(server string, requireAuth bool) (*Client, error) {
@@ -52,78 +43,63 @@ func NewClientWithRefresh(server string, requireAuth bool, refresh refreshTokenF
 	if requireAuth && cred == nil {
 		return nil, fmt.Errorf("not logged in. Run `life-ustc account login` first")
 	}
-	httpClient := &http.Client{
-		Timeout: 30 * time.Second,
-		Transport: &authTransport{
-			server:  server,
-			cred:    cred,
-			base:    http.DefaultTransport,
-			refresh: refresh,
-		},
+	transport, err := newAuthTransport(server, cred, refresh, http.DefaultTransport)
+	if err != nil {
+		return nil, err
 	}
+	httpClient := &http.Client{Timeout: 30 * time.Second, Transport: transport}
 	return &Client{Server: server, HTTPClient: httpClient}, nil
 }
 
-func (t *authTransport) RoundTrip(req *http.Request) (*http.Response, error) {
-	refreshed := t.ensureToken()
-
-	t.mu.Lock()
-	cred := t.cred
-	t.mu.Unlock()
-
-	if cred != nil {
-		req.Header.Set("Authorization", "Bearer "+cred.AccessToken)
+func newAuthTransport(server string, cred *config.Credential, refresh refreshTokenFunc, base http.RoundTripper) (http.RoundTripper, error) {
+	if refresh == nil {
+		refresh = auth.RefreshToken
 	}
+	token := func(cred *config.Credential) *coreserver.BearerToken {
+		if cred == nil {
+			return nil
+		}
+		return &coreserver.BearerToken{
+			Value:     cred.AccessToken,
+			ExpiresAt: time.Unix(int64(cred.ExpiresAt), 0),
+		}
+	}
+	client, err := coreserver.NewBearerTransport(server, base, token(cred), func(_ context.Context) (*coreserver.BearerToken, error) {
+		newCred, err := refresh(server, cred)
+		if err != nil || newCred == nil {
+			return nil, err
+		}
+		cred = newCred
+		_ = config.SaveCredentials(server, newCred)
+		return token(newCred), nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return loggingTransport{base: client}, nil
+}
 
+type loggingTransport struct {
+	base http.RoundTripper
+}
+
+func (t loggingTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	output.VerboseF("→ %s %s", req.Method, redactedRequestURL(req.URL))
 	start := time.Now()
-
 	resp, err := t.base.RoundTrip(req)
+	switch {
+	case errors.Is(err, coreserver.ErrSessionExpired):
+		err = fmt.Errorf("session expired. Please run `life-ustc account login` again")
+	case errors.Is(err, coreserver.ErrRefreshFailed):
+		err = fmt.Errorf("session expired while refreshing token. Please run `life-ustc account login` again")
+	case errors.Is(err, coreserver.ErrBodyNotReplayable):
+		err = fmt.Errorf("session expired while sending a non-replayable request body; please retry")
+	}
 	if err != nil {
 		output.VerboseF("← error: %s (%dms)", err, time.Since(start).Milliseconds())
 		return nil, err
 	}
-
 	output.VerboseF("← %d %s (%dms)", resp.StatusCode, http.StatusText(resp.StatusCode), time.Since(start).Milliseconds())
-
-	if resp.StatusCode == 401 && cred != nil {
-		_ = resp.Body.Close()
-		if refreshed {
-			return nil, fmt.Errorf("session expired. Please run `life-ustc account login` again")
-		}
-		t.mu.Lock()
-		newCred, refreshErr := t.refreshToken()
-		if refreshErr == nil && newCred != nil {
-			t.cred = newCred
-			_ = config.SaveCredentials(t.server, newCred)
-		}
-		t.mu.Unlock()
-		if refreshErr != nil || newCred == nil {
-			return nil, fmt.Errorf("session expired while refreshing token. Please run `life-ustc account login` again")
-		}
-
-		// Clone the request with a fresh body and the new token.
-		req2 := req.Clone(req.Context())
-		if req.GetBody != nil {
-			body, bodyErr := req.GetBody()
-			if bodyErr != nil {
-				return nil, bodyErr
-			}
-			req2.Body = body
-		} else if req.Body != nil {
-			return nil, fmt.Errorf("session expired while sending a non-replayable request body; please retry")
-		}
-		req2.Header.Set("Authorization", "Bearer "+t.cred.AccessToken)
-		resp, err = t.base.RoundTrip(req2)
-		if err != nil {
-			return nil, err
-		}
-		if resp.StatusCode == 401 {
-			_ = resp.Body.Close()
-			return nil, fmt.Errorf("session expired. Please run `life-ustc account login` again")
-		}
-	}
-
 	return resp, nil
 }
 
@@ -142,29 +118,6 @@ func redactedRequestURL(requestURL *url.URL) string {
 	return redacted.String()
 }
 
-func (t *authTransport) ensureToken() bool {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	if t.cred == nil || !config.IsTokenExpired(t.cred) {
-		return false
-	}
-	newCred, err := t.refreshToken()
-	if err != nil || newCred == nil {
-		return false
-	}
-	t.cred = newCred
-	_ = config.SaveCredentials(t.server, newCred)
-	return true
-}
-
-func (t *authTransport) refreshToken() (*config.Credential, error) {
-	refresh := t.refresh
-	if refresh == nil {
-		refresh = auth.RefreshToken
-	}
-	return refresh(t.server, t.cred)
-}
-
 // DoRaw performs an HTTP request and returns the raw response.
 func (c *Client) DoRaw(ctx context.Context, method, path string, params url.Values, body io.Reader, contentType string, headers http.Header) (*http.Response, error) {
 	u := c.Server + path
@@ -172,15 +125,12 @@ func (c *Client) DoRaw(ctx context.Context, method, path string, params url.Valu
 		u += "?" + params.Encode()
 	}
 
-	req, err := http.NewRequestWithContext(ctx, method, u, body)
-	if err != nil {
-		return nil, err
-	}
-	for k, v := range headers {
-		req.Header[k] = append([]string(nil), v...)
+	requestHeaders := headers.Clone()
+	if requestHeaders == nil {
+		requestHeaders = make(http.Header)
 	}
 	if contentType != "" {
-		req.Header.Set("Content-Type", contentType)
+		requestHeaders.Set("Content-Type", contentType)
 	}
-	return c.HTTPClient.Do(req)
+	return coreserver.Do(ctx, c.HTTPClient, method, u, body, requestHeaders)
 }

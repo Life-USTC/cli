@@ -14,8 +14,8 @@ import (
 
 	"github.com/Life-USTC/CLI/internal/api"
 	"github.com/Life-USTC/CLI/internal/cmd/cmdutil"
-	openapi "github.com/Life-USTC/CLI/internal/openapi"
 	"github.com/Life-USTC/CLI/internal/output"
+	openapi "github.com/Life-USTC/client-core/server/openapi"
 	"github.com/spf13/cobra"
 )
 

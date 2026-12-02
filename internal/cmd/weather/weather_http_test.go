@@ -7,7 +7,7 @@ import (
 	"testing"
 
 	"github.com/Life-USTC/CLI/internal/api"
-	openapi "github.com/Life-USTC/CLI/internal/openapi"
+	openapi "github.com/Life-USTC/client-core/server/openapi"
 )
 
 func TestFetchWeatherUsesCanonicalLocationKey(t *testing.T) {

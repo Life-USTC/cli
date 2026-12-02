@@ -2,7 +2,7 @@ package young_organizer
 
 import (
 	"context"
-	"github.com/Life-USTC/CLI/internal/openapi"
+	"github.com/Life-USTC/client-core/server/openapi"
 	"net/url"
 	"strings"
 

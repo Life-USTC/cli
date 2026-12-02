@@ -8,6 +8,7 @@ import (
 	"go/parser"
 	"go/token"
 	"io/fs"
+	"os/exec"
 	"path/filepath"
 	"strings"
 )
@@ -18,7 +19,11 @@ func auditGeneratedBusinessCalls() (int, []string) {
 	issues := []string{}
 	root := filepath.Join("..", "..", "..")
 	fset := token.NewFileSet()
-	generated, err := parser.ParseFile(fset, filepath.Join(root, "internal/openapi/client.gen.go"), nil, 0)
+	directory, err := exec.Command("go", "list", "-f", "{{.Dir}}", "github.com/Life-USTC/client-core/server/openapi").Output()
+	if err != nil {
+		return 0, []string{fmt.Sprintf("resolve Client Core OpenAPI source: %v", err)}
+	}
+	generated, err := parser.ParseFile(fset, filepath.Join(strings.TrimSpace(string(directory)), "client.gen.go"), nil, 0)
 	if err != nil {
 		return 0, []string{err.Error()}
 	}

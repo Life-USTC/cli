@@ -1,7 +1,7 @@
 package me
 
 import (
-	"github.com/Life-USTC/CLI/internal/openapi"
+	"github.com/Life-USTC/client-core/server/openapi"
 	"github.com/spf13/cobra"
 
 	"github.com/Life-USTC/CLI/internal/api"

@@ -2,7 +2,7 @@ package publication
 
 import (
 	"fmt"
-	"github.com/Life-USTC/CLI/internal/openapi"
+	"github.com/Life-USTC/client-core/server/openapi"
 	"strings"
 
 	"github.com/spf13/cobra"

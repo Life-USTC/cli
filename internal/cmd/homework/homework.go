@@ -10,9 +10,9 @@ import (
 
 	"github.com/Life-USTC/CLI/internal/api"
 	"github.com/Life-USTC/CLI/internal/cmd/cmdutil"
-	openapi "github.com/Life-USTC/CLI/internal/openapi"
 	"github.com/Life-USTC/CLI/internal/output"
 	"github.com/Life-USTC/CLI/internal/timeutil"
+	openapi "github.com/Life-USTC/client-core/server/openapi"
 )
 
 // NewCmdSectionHomework returns homework commands scoped to a section.

@@ -7,7 +7,7 @@ import (
 	"github.com/Life-USTC/CLI/internal/api"
 	"github.com/Life-USTC/CLI/internal/cmd/cmdutil"
 	"github.com/Life-USTC/CLI/internal/cmd/youngutil"
-	"github.com/Life-USTC/CLI/internal/openapi"
+	"github.com/Life-USTC/client-core/server/openapi"
 )
 
 // Local homework filters and picking operate on the complete server collection.

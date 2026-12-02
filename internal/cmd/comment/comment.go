@@ -11,8 +11,8 @@ import (
 	"github.com/Life-USTC/CLI/internal/api"
 	"github.com/Life-USTC/CLI/internal/cmd/cmdutil"
 	"github.com/Life-USTC/CLI/internal/cmd/youngutil"
-	openapi "github.com/Life-USTC/CLI/internal/openapi"
 	"github.com/Life-USTC/CLI/internal/output"
+	openapi "github.com/Life-USTC/client-core/server/openapi"
 )
 
 var targetTypes = []string{"section", "course", "teacher", "section-teacher", "homework", "young-event"}

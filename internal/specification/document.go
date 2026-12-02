@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/Life-USTC/client-core/server/openapi"
 	"github.com/getkin/kin-openapi/openapi3"
 	"github.com/getkin/kin-openapi/routers"
 	"github.com/getkin/kin-openapi/routers/legacy"
@@ -173,27 +174,12 @@ func Load(root string) (*Repository, error) {
 	if err != nil {
 		return nil, err
 	}
-	rawAPI, err := os.ReadFile(filepath.Join(root, document.Source.OpenAPI))
+	rawAPI, pin, err := openapi.Source()
 	if err != nil {
 		return nil, err
-	}
-	rawPin, err := os.ReadFile(filepath.Join(root, document.Source.Provenance))
-	if err != nil {
-		return nil, err
-	}
-	var pin struct {
-		Repository string `json:"repository"`
-		Commit     string `json:"commit"`
-		SHA256     string `json:"sha256"`
-	}
-	if err := decode(rawPin, &pin); err != nil {
-		return nil, err
-	}
-	if pin.Repository != "Life-USTC/server" || len(pin.Commit) != 40 || pin.SHA256 != digest(rawAPI) {
-		return nil, fmt.Errorf("OpenAPI provenance mismatch")
 	}
 	loader := openapi3.NewLoader()
-	api, err := loader.LoadFromFile(filepath.Join(root, document.Source.OpenAPI))
+	api, err := loader.LoadFromData(rawAPI)
 	if err != nil {
 		return nil, err
 	}
