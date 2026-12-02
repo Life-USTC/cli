@@ -473,7 +473,7 @@ func newCmdSchoolSync() *cobra.Command {
 func addAuthFlags(cmd *cobra.Command, auth *authFlags) {
 	cmd.Flags().StringVar(&auth.username, "username", "", "USTC passport username (env: PASSPORT_UNDERGRADUATE_USERNAME or PASSPORT_GRADUATE_USERNAME)")
 	cmd.Flags().StringVar(&auth.password, "password", "", "USTC passport password (env: PASSPORT_PASSWORD)")
-	cmd.Flags().StringVar(&auth.totp, "totp", "", "Optional TOTP configuration (env: PASSPORT_TOTP); CLI HTTP login does not submit OTP challenges")
+	cmd.Flags().StringVar(&auth.totp, "totp", "", "Optional TOTP source for school challenges (env: PASSPORT_TOTP); Chrome or Chromium is used when required (optional executable: LIFE_USTC_CHROME)")
 	cmd.Flags().BoolVar(&auth.undergraduate, "undergraduate", false, "Use undergraduate-system credentials and endpoints")
 	cmd.Flags().BoolVar(&auth.graduate, "graduate", false, "Use graduate-system credentials and endpoints")
 }

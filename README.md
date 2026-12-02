@@ -57,6 +57,12 @@ life-ustc community user get <username-or-id>
 Young 活动的 `catalog young-event date day|week|month` 会遍历该范围的所有分页。
 要订阅 iCal 日历，请使用 `workspace calendar feed`，并将返回的 URL 导入日历应用。
 
+## 直连学校
+
+`workspace school` 默认使用学校 CAS 的密码登录。校方要求动态口令时，Client Core
+使用独立的 Chrome 或 Chromium 会话完成挑战。可以在本机环境配置 TOTP，并用
+`LIFE_USTC_CHROME` 指定浏览器可执行文件。无需二次验证的请求仍使用 HTTP 会话。
+
 ## OpenAPI 契约
 
 CLI 使用 Client Core 的 Server OpenAPI 客户端。Client Core 固定 Server 提交和

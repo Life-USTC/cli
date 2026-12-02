@@ -8,7 +8,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net"
 	"net/http"
 	"os/exec"
@@ -44,37 +43,7 @@ func randomState() (string, error) {
 
 func discoverOAuthMetadata(server string) (map[string]any, error) {
 	client := &http.Client{Timeout: 15 * time.Second}
-
-	var lastErr error
-	for _, path := range []string{
-		"/.well-known/oauth-authorization-server/api/auth",
-		"/api/auth/.well-known/openid-configuration",
-		"/.well-known/oauth-authorization-server",
-		"/.well-known/openid-configuration",
-	} {
-		resp, err := client.Get(strings.TrimRight(server, "/") + path)
-		if err != nil {
-			lastErr = fmt.Errorf("%s: %w", path, err)
-			continue
-		}
-		if resp.StatusCode == 200 {
-			var meta map[string]any
-			decodeErr := json.NewDecoder(resp.Body).Decode(&meta)
-			_ = resp.Body.Close()
-			if decodeErr != nil {
-				lastErr = fmt.Errorf("%s: decode metadata: %w", path, decodeErr)
-				continue
-			}
-			return meta, nil
-		}
-		body, _ := io.ReadAll(resp.Body)
-		lastErr = fmt.Errorf("%s returned %d: %s", path, resp.StatusCode, strings.TrimSpace(string(body)))
-		_ = resp.Body.Close()
-	}
-	if lastErr != nil {
-		return nil, fmt.Errorf("could not discover OAuth metadata from %s: %w", server, lastErr)
-	}
-	return nil, fmt.Errorf("could not discover OAuth metadata from %s", server)
+	return coreserver.DiscoverOAuthMetadataWithFallback[map[string]any](context.Background(), client, server)
 }
 
 func oauthResource(server string, meta map[string]any) string {
