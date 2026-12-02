@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/Life-USTC/CLI/internal/config"
+	coreserver "github.com/Life-USTC/client-core/server"
 	"golang.org/x/oauth2"
 )
 
@@ -33,10 +34,8 @@ func TestRegisterPublicClientUsesNativeApplicationType(t *testing.T) {
 
 	_, err := registerPublicClient(
 		server.URL,
-		[]string{"offline_access", "workspace.todo:read"},
-		[]string{"http://127.0.0.1:46289/callback"},
-		[]string{"authorization_code", "refresh_token"},
-		[]string{"code"},
+		coreserver.OAuthNativeCodeRegistration(cliOAuthClientName, "http://127.0.0.1:46289/callback",
+			[]string{"offline_access", "workspace.todo:read"}),
 	)
 	if err != nil {
 		t.Fatal(err)
@@ -70,10 +69,7 @@ func TestRegisterPublicClientOmitsUnusedDeviceRedirectMetadata(t *testing.T) {
 
 	_, err := registerPublicClient(
 		server.URL,
-		[]string{"offline_access", "workspace.todo:read"},
-		nil,
-		[]string{"urn:ietf:params:oauth:grant-type:device_code", "refresh_token"},
-		nil,
+		coreserver.OAuthNativeDeviceRegistration(cliOAuthClientName, []string{"offline_access", "workspace.todo:read"}),
 	)
 	if err != nil {
 		t.Fatal(err)
@@ -177,8 +173,8 @@ func TestOAuthScopesFromMetadataRejectsMissingOrInvalidScopes(t *testing.T) {
 func TestLoginDeviceCodeAcceptsOAuthTokenWithoutIDToken(t *testing.T) {
 	t.Setenv("PATH", t.TempDir())
 	registrationScopes := make(chan string, 1)
-	deviceScopes := make(chan string, 1)
-	tokenScopes := make(chan string, 1)
+	deviceForm := make(chan url.Values, 1)
+	tokenForm := make(chan url.Values, 1)
 
 	var server *httptest.Server
 	server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -207,7 +203,7 @@ func TestLoginDeviceCodeAcceptsOAuthTokenWithoutIDToken(t *testing.T) {
 				http.Error(w, err.Error(), http.StatusBadRequest)
 				return
 			}
-			deviceScopes <- r.Form.Get("scope")
+			deviceForm <- r.PostForm
 			_ = json.NewEncoder(w).Encode(map[string]any{
 				"device_code":               "device-code",
 				"user_code":                 "TEST-CODE",
@@ -221,7 +217,7 @@ func TestLoginDeviceCodeAcceptsOAuthTokenWithoutIDToken(t *testing.T) {
 				http.Error(w, err.Error(), http.StatusBadRequest)
 				return
 			}
-			tokenScopes <- r.Form.Get("scope")
+			tokenForm <- r.PostForm
 			_ = json.NewEncoder(w).Encode(map[string]any{
 				"access_token":  "device-access",
 				"refresh_token": "device-refresh",
@@ -246,32 +242,21 @@ func TestLoginDeviceCodeAcceptsOAuthTokenWithoutIDToken(t *testing.T) {
 	if got := <-registrationScopes; got != wantScope {
 		t.Fatalf("registration scope = %q, want %q", got, wantScope)
 	}
-	if got := <-deviceScopes; got != wantScope {
-		t.Fatalf("device authorization scope = %q, want %q", got, wantScope)
+	deviceRequest := <-deviceForm
+	if deviceRequest.Get("scope") != wantScope ||
+		deviceRequest.Get("resource") != server.URL+"/api/auth" ||
+		deviceRequest.Get("client_id") != "device-client" {
+		t.Fatalf("device authorization form = %v", deviceRequest)
 	}
-	if got := <-tokenScopes; got != wantScope {
-		t.Fatalf("token scope = %q, want %q", got, wantScope)
+	tokenRequest := <-tokenForm
+	if tokenRequest.Get("scope") != wantScope ||
+		tokenRequest.Get("resource") != server.URL+"/api/auth" ||
+		tokenRequest.Get("grant_type") != "urn:ietf:params:oauth:grant-type:device_code" ||
+		tokenRequest.Get("device_code") != "device-code" {
+		t.Fatalf("device token form = %v", tokenRequest)
 	}
 	if cred.Scope != wantScope {
 		t.Fatalf("credential scope = %q, want %q", cred.Scope, wantScope)
-	}
-}
-
-func TestBrowserAuthorizationURLForcesFreshLogin(t *testing.T) {
-	conf := &oauth2.Config{
-		ClientID: "client-1",
-		Endpoint: oauth2.Endpoint{AuthURL: "https://example.test/oauth/authorize"},
-	}
-	authURL, err := url.Parse(browserAuthorizationURL(conf, "state-1", "challenge-1"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	query := authURL.Query()
-	if query.Get("prompt") != "login" {
-		t.Fatalf("prompt = %q, want login", query.Get("prompt"))
-	}
-	if query.Get("code_challenge") != "challenge-1" || query.Get("code_challenge_method") != "S256" {
-		t.Fatalf("PKCE query = %q", authURL.RawQuery)
 	}
 }
 

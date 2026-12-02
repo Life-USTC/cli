@@ -46,12 +46,7 @@ func discoverOAuthMetadata(server string) (map[string]any, error) {
 	return coreserver.DiscoverOAuthMetadataWithFallback[map[string]any](context.Background(), client, server)
 }
 
-func oauthResource(server string, meta map[string]any) string {
-	if issuer := strings.TrimRight(stringFromMap(meta, "issuer"), "/"); issuer != "" {
-		return issuer
-	}
-	return strings.TrimRight(server, "/")
-}
+const cliOAuthClientName = "life-ustc-cli"
 
 var cliOAuthScopes = []string{
 	"email",
@@ -85,50 +80,12 @@ var cliOAuthScopes = []string{
 }
 
 func oauthScopesFromMetadata(meta map[string]any) ([]string, error) {
-	rawScopes, ok := meta["scopes_supported"].([]any)
-	if !ok || len(rawScopes) == 0 {
-		return nil, fmt.Errorf("server OAuth metadata does not advertise scopes_supported")
-	}
-
-	seen := make(map[string]struct{}, len(rawScopes))
-	for _, rawScope := range rawScopes {
-		scope, ok := rawScope.(string)
-		if !ok || strings.TrimSpace(scope) == "" {
-			return nil, fmt.Errorf("server OAuth metadata contains an invalid supported scope")
-		}
-		scope = strings.TrimSpace(scope)
-		seen[scope] = struct{}{}
-	}
-
-	for _, scope := range cliOAuthScopes {
-		if _, supported := seen[scope]; !supported {
-			return nil, fmt.Errorf("server OAuth metadata does not advertise required scope %q", scope)
-		}
-	}
-	return append([]string(nil), cliOAuthScopes...), nil
+	return coreserver.OAuthScopesFromMetadata(meta, cliOAuthScopes)
 }
 
-func registerPublicClient(endpoint string, scopes, redirectURIs, grantTypes, responseTypes []string) (map[string]any, error) {
+func registerPublicClient(endpoint string, registration coreserver.OAuthClientRegistration) (map[string]any, error) {
 	client := &http.Client{Timeout: 15 * time.Second}
-	return coreserver.RegisterOAuthClient[map[string]any](context.Background(), client, endpoint, coreserver.OAuthClientRegistration{
-		ClientName:              "life-ustc-cli",
-		ApplicationType:         "native",
-		TokenEndpointAuthMethod: "none",
-		GrantTypes:              grantTypes,
-		Scope:                   strings.Join(scopes, " "),
-		RedirectURIs:            redirectURIs,
-		ResponseTypes:           responseTypes,
-	})
-}
-
-func registerClient(endpoint, redirectURI string, scopes []string) (map[string]any, error) {
-	return registerPublicClient(
-		endpoint,
-		scopes,
-		[]string{redirectURI},
-		[]string{"authorization_code", "refresh_token"},
-		[]string{"code"},
-	)
+	return coreserver.RegisterOAuthClient[map[string]any](context.Background(), client, endpoint, registration)
 }
 
 func refreshTokenRequest(ctx context.Context, client *http.Client, endpoint, clientID, refreshToken, scope, resource string) (*oauth2.Token, error) {
@@ -167,14 +124,6 @@ func openBrowser(url string) error {
 
 func callbackRedirectURI(addr net.Addr) string {
 	return fmt.Sprintf("http://%s/callback", addr.String())
-}
-
-func browserAuthorizationURL(conf *oauth2.Config, state, challenge string) string {
-	return conf.AuthCodeURL(state,
-		oauth2.SetAuthURLParam("code_challenge", challenge),
-		oauth2.SetAuthURLParam("code_challenge_method", "S256"),
-		oauth2.SetAuthURLParam("prompt", "login"),
-	)
 }
 
 type callbackResult struct {
@@ -223,7 +172,7 @@ func Login(server string) (*config.Credential, error) {
 	if regEndpoint == "" {
 		return nil, fmt.Errorf("server does not advertise a registration_endpoint")
 	}
-	resource := oauthResource(server, meta)
+	resource := coreserver.OAuthResourceFromMetadata(server, meta)
 	scopes, err := oauthScopesFromMetadata(meta)
 	if err != nil {
 		return nil, err
@@ -239,7 +188,9 @@ func Login(server string) (*config.Credential, error) {
 	redirectURI := callbackRedirectURI(listener.Addr())
 
 	// Register client
-	clientInfo, err := registerClient(regEndpoint, redirectURI, scopes)
+	clientInfo, err := registerPublicClient(
+		regEndpoint, coreserver.OAuthNativeCodeRegistration(cliOAuthClientName, redirectURI, scopes),
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -255,19 +206,15 @@ func Login(server string) (*config.Credential, error) {
 		return nil, err
 	}
 
-	conf := &oauth2.Config{
-		ClientID:    clientID,
-		RedirectURL: redirectURI,
-		Scopes:      scopes,
-		Endpoint: oauth2.Endpoint{
-			AuthURL:  authEndpoint,
-			TokenURL: tokenEndpoint,
-		},
-	}
-
-	ctx := oauth2Context(context.Background(), &http.Client{Timeout: 15 * time.Second})
-
-	authURL := browserAuthorizationURL(conf, state, challenge)
+	grant := coreserver.NewOAuthPublicGrant(&http.Client{Timeout: 15 * time.Second}, coreserver.OAuthPublicGrantConfig{
+		AuthorizationEndpoint: authEndpoint,
+		TokenEndpoint:         tokenEndpoint,
+		ClientID:              clientID,
+		RedirectURI:           redirectURI,
+		Scopes:                scopes,
+		Resource:              resource,
+	})
+	authURL := grant.AuthorizationURL(state, challenge)
 
 	ch := make(chan callbackResult, 1)
 
@@ -305,10 +252,7 @@ func Login(server string) (*config.Credential, error) {
 		return nil, fmt.Errorf("state mismatch — possible CSRF attack")
 	}
 
-	tok, err := conf.Exchange(ctx, result.code,
-		oauth2.VerifierOption(verifier),
-		oauth2.SetAuthURLParam("resource", resource),
-	)
+	tok, err := grant.ExchangeCode(context.Background(), result.code, verifier)
 	if err != nil {
 		return nil, fmt.Errorf("token exchange failed: %w", err)
 	}
@@ -330,7 +274,7 @@ func RefreshToken(server string, cred *config.Credential) (*config.Credential, e
 	tokenEndpoint := stringFromMap(meta, "token_endpoint")
 	resource := strings.TrimSpace(cred.Resource)
 	if resource == "" {
-		resource = oauthResource(server, meta)
+		resource = coreserver.OAuthResourceFromMetadata(server, meta)
 	}
 
 	client := &http.Client{Timeout: 15 * time.Second}

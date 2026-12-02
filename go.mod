@@ -3,7 +3,7 @@ module github.com/Life-USTC/CLI
 go 1.26.0
 
 require (
-	github.com/Life-USTC/client-core v0.9.0
+	github.com/Life-USTC/client-core v0.10.1-0.20261202110258-d648f309f23b
 	github.com/PuerkitoBio/goquery v1.14.0
 	github.com/charmbracelet/bubbles v1.0.0
 	github.com/charmbracelet/bubbletea v1.3.10

@@ -8,11 +8,7 @@ package api
 import (
 	"context"
 	"encoding/json"
-	"fmt"
-	"io"
-	"mime"
 	"net/http"
-	"strings"
 
 	coreserver "github.com/Life-USTC/client-core/server"
 	"github.com/Life-USTC/client-core/server/openapi"
@@ -48,21 +44,7 @@ func ParseResponse[T any](resp *http.Response, err error) (any, error) {
 
 // ReadTypedResponse retains the generated model for callers that derive another request.
 func ReadTypedResponse[T any](resp *http.Response, err error) (*T, error) {
-	body, ct, err := ReadResponse(resp, err)
-	if err != nil {
-		return nil, err
-	}
-	if !IsJSONContentType(ct) {
-		return nil, fmt.Errorf("expected a JSON API response, got %q", ct)
-	}
-	var model *T
-	if err := json.Unmarshal(body, &model); err != nil {
-		return nil, err
-	}
-	if model == nil {
-		return nil, fmt.Errorf("expected a JSON API value")
-	}
-	return model, nil
+	return coreserver.ReadJSONResponse[T](resp, err)
 }
 
 func DecodeResponseBody(body []byte, contentType string, fallbackToText bool) (any, error) {
@@ -80,52 +62,11 @@ func DecodeResponseBody(body []byte, contentType string, fallbackToText bool) (a
 }
 
 func ReadResponse(resp *http.Response, err error) ([]byte, string, error) {
-	if err != nil {
-		return nil, "", err
-	}
-	defer func() { _ = resp.Body.Close() }()
-
-	body, readErr := io.ReadAll(resp.Body)
-	if readErr != nil {
-		return nil, "", readErr
-	}
-
-	if resp.StatusCode >= 400 {
-		msg := extractErrorMessage(body, resp.StatusCode, resp.Request.Method, resp.Request.URL.Path)
-		return nil, "", fmt.Errorf("%s", msg)
-	}
-	return body, resp.Header.Get("Content-Type"), nil
+	return coreserver.ReadAPIResponse(resp, err)
 }
 
 func IsJSONContentType(contentType string) bool {
-	mediaType, _, err := mime.ParseMediaType(contentType)
-	if err != nil {
-		mediaType = strings.TrimSpace(strings.Split(contentType, ";")[0])
-	}
-	mediaType = strings.ToLower(mediaType)
-	return mediaType == "application/json" || strings.HasSuffix(mediaType, "+json")
-}
-
-func extractErrorMessage(body []byte, status int, method, path string) string {
-	var parsed map[string]any
-	msg := ""
-	if json.Unmarshal(body, &parsed) == nil {
-		if m, ok := parsed["message"].(string); ok {
-			msg = m
-		} else if e, ok := parsed["error"].(string); ok {
-			msg = e
-		}
-	}
-	if msg == "" && len(body) > 0 {
-		msg = string(body)
-		if len(msg) > 200 {
-			msg = msg[:200]
-		}
-	}
-	if msg != "" {
-		return fmt.Sprintf("%s %s → %d: %s", method, path, status, msg)
-	}
-	return fmt.Sprintf("%s %s → %d", method, path, status)
+	return coreserver.IsJSONContentType(contentType)
 }
 
 // Ctx returns a background context (convenience for CLI commands).

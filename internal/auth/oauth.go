@@ -1,10 +1,8 @@
 package auth
 
 import (
-	"context"
 	"errors"
 	"math"
-	"net/http"
 	"strconv"
 	"strings"
 	"time"
@@ -107,10 +105,6 @@ func oauthTokenToCredential(clientID, resource string, token *oauthToken, fallba
 		Scope:        scope,
 		Resource:     resource,
 	}, nil
-}
-
-func oauth2Context(ctx context.Context, client *http.Client) context.Context {
-	return context.WithValue(ctx, oauth2.HTTPClient, client)
 }
 
 func stringFromMap(m map[string]any, key string) string {
