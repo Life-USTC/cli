@@ -111,4 +111,4 @@ go install github.com/Life-USTC/CLI/cmd/life-ustc@latest
 
 管理功能仅支持站点管理员浏览器会话，请在 Web 管理页面操作。CLI 的 OAuth 授权不授予管理接口访问权。
 
-公开考试数据中的 `monitors.jwId` 是监考人员的校方标识，用于关联和区分同名人员；CLI JSON 输出保留该标识。Young 活动详情保留报名范围、附件要求、联系人、线上会议信息和上游标识，供参与者判断报名条件、准备材料和联系主办方；`rawJson` 保留上游详情，供核对来源。使用 `--json` 或 `--jq` 可读取这些完整字段。
+公开考试数据中的 `monitors.jwId` 是监考人员的校方标识，用于关联和区分同名人员。CLI JSON 输出保留该标识。Young 活动详情包含报名范围、附件要求、联系人、线上会议信息和上游标识。终端详情默认读取结构化数据。`--json` 和 `--jq` 默认保留用于核对来源的 `rawJson`，加上 `--structured` 可只读取结构化字段。
