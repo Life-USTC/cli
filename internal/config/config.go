@@ -25,18 +25,19 @@ var (
 	configDirOnce sync.Once
 )
 
-// Dir returns the configuration directory, creating it if needed.
+// Dir returns the configuration directory, creating it if needed. Only cache
+// the platform default so an explicit override is honored on every call.
 func Dir() string {
+	if dir := os.Getenv("LIFE_USTC_CONFIG_DIR"); dir != "" {
+		_ = os.MkdirAll(dir, 0o755)
+		return dir
+	}
 	configDirOnce.Do(func() {
-		if d := os.Getenv("LIFE_USTC_CONFIG_DIR"); d != "" {
-			configDir = d
-		} else {
-			base, err := os.UserConfigDir()
-			if err != nil {
-				base = filepath.Join(os.Getenv("HOME"), ".config")
-			}
-			configDir = filepath.Join(base, AppName)
+		base, err := os.UserConfigDir()
+		if err != nil {
+			base = filepath.Join(os.Getenv("HOME"), ".config")
 		}
+		configDir = filepath.Join(base, AppName)
 		_ = os.MkdirAll(configDir, 0o755)
 	})
 	return configDir
