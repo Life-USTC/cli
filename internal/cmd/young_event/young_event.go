@@ -2,8 +2,9 @@ package young_event
 
 import (
 	"context"
+	"errors"
 	"fmt"
-	"github.com/Life-USTC/client-core/server/openapi"
+	"net/http"
 	"net/url"
 	"strings"
 	"time"
@@ -15,6 +16,7 @@ import (
 	"github.com/Life-USTC/CLI/internal/cmd/cmdutil"
 	"github.com/Life-USTC/CLI/internal/cmd/youngutil"
 	"github.com/Life-USTC/CLI/internal/output"
+	"github.com/Life-USTC/client-core/server/openapi"
 	"github.com/Life-USTC/client-core/young"
 )
 
@@ -232,7 +234,8 @@ func normalizeBooleanFilter(flag, value string) (string, error) {
 }
 
 func newCmdGet() *cobra.Command {
-	return &cobra.Command{
+	var structured bool
+	cmd := &cobra.Command{
 		Use:     "get <young-id>",
 		Aliases: []string{"show"},
 		Short:   "View a Young event",
@@ -246,7 +249,7 @@ func newCmdGet() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			data, err := api.ParseResponse[openapi.YoungEventDetailSchema](client.GetApiCatalogYoungEventsYoungId(cmd.Context(), youngID))
+			data, err := fetchYoungDetail(cmd.Context(), client, youngID, structured || !output.IsJSON())
 			if err != nil {
 				return err
 			}
@@ -304,6 +307,23 @@ func newCmdGet() *cobra.Command {
 			}, "Young event")
 		},
 	}
+	cmd.Flags().BoolVar(&structured, "structured", false, "Omit the upstream raw payload from JSON and jq output")
+	return cmd
+}
+
+func fetchYoungDetail(ctx context.Context, client *api.TypedClient, youngID string, structured bool) (any, error) {
+	if structured {
+		data, err := api.ParseResponse[openapi.YoungEventStructuredDetailSchema](client.GetApiCatalogYoungEventsByIdYoungId(ctx, youngID))
+		var status *api.ResponseStatusError
+		if !errors.As(err, &status) || status.StatusCode != http.StatusNotFound {
+			return data, err
+		}
+	}
+	data, err := api.ParseResponse[openapi.YoungEventDetailSchema](client.GetApiCatalogYoungEventsYoungId(ctx, youngID))
+	if event, ok := data.(map[string]any); structured && ok {
+		delete(event, "rawJson")
+	}
+	return data, err
 }
 
 type dateOpts struct {

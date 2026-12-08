@@ -19,6 +19,15 @@ type TypedClient struct {
 	*openapi.Client
 }
 
+// ResponseStatusError adds the HTTP status to a failed typed response.
+type ResponseStatusError struct {
+	StatusCode int
+	err        error
+}
+
+func (e *ResponseStatusError) Error() string { return e.err.Error() }
+func (e *ResponseStatusError) Unwrap() error { return e.err }
+
 // NewTypedClient creates a TypedClient with auth, using the generated OpenAPI client.
 func NewTypedClient(server string, requireAuth bool) (*TypedClient, error) {
 	client, err := NewClientWithRefresh(server, requireAuth, nil)
@@ -44,7 +53,11 @@ func ParseResponse[T any](resp *http.Response, err error) (any, error) {
 
 // ReadTypedResponse retains the generated model for callers that derive another request.
 func ReadTypedResponse[T any](resp *http.Response, err error) (*T, error) {
-	return coreserver.ReadJSONResponse[T](resp, err)
+	model, responseErr := coreserver.ReadJSONResponse[T](resp, err)
+	if err == nil && responseErr != nil && resp != nil && resp.StatusCode >= http.StatusBadRequest {
+		return nil, &ResponseStatusError{StatusCode: resp.StatusCode, err: responseErr}
+	}
+	return model, responseErr
 }
 
 func DecodeResponseBody(body []byte, contentType string, fallbackToText bool) (any, error) {
