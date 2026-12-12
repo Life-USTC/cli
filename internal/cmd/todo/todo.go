@@ -1,8 +1,9 @@
 package todo
 
 import (
+	"cmp"
 	"fmt"
-	"sort"
+	"slices"
 	"strings"
 	"time"
 
@@ -25,16 +26,15 @@ func NewCmdTodo() *cobra.Command {
 		Example: `  # List all pending todos
   life-ustc workspace todo --pending
 
-  # Create a new todo
-  life-ustc workspace todo create --title "Review notes" --priority high --due 2025-06-01
+  # Create a todo and print just its ID
+  life-ustc workspace todo create --title "Review notes" --priority high --jq '.id'
 
   # Mark a todo as done (omit ID to pick interactively)
   life-ustc workspace todo complete
   life-ustc workspace todo complete <id>
 
-  # Delete a todo (omit ID to pick interactively)
-  life-ustc workspace todo delete
-  life-ustc workspace todo delete <id>
+  # Review pending items with the nearest deadline first
+  life-ustc workspace todo list --pending --sort due --limit 10
 
   # Get todo IDs for scripting
   life-ustc workspace todo --jq '.todos[].id'`,
@@ -65,8 +65,10 @@ type todoListOpts struct {
 }
 
 func runTodoList(cmd *cobra.Command, opts todoListOpts) error {
-	c, err := api.NewTypedClient(cmdutil.ServerFromCmd(cmd), true)
-	if err != nil {
+	if err := cmdutil.ValidateClientPage(opts.page, opts.limit); err != nil {
+		return err
+	}
+	if _, err := todoOrder(opts.sort); err != nil {
 		return err
 	}
 
@@ -83,14 +85,14 @@ func runTodoList(cmd *cobra.Command, opts todoListOpts) error {
 		v := openapi.ListTodosParamsCompleted("false")
 		params.Completed = &v
 	}
-	if opts.priority != "" {
+	if opts.priority != "" || cmd.Flags().Changed("priority") {
 		if !validTodoPriority(opts.priority) {
 			return fmt.Errorf("invalid --priority %q (use low, medium, or high)", opts.priority)
 		}
 		v := openapi.ListTodosParamsPriority(opts.priority)
 		params.Priority = &v
 	}
-	if opts.before != "" {
+	if opts.before != "" || cmd.Flags().Changed("before") {
 		t, err := timeutil.ParseUserDateTime(opts.before, true)
 		if err != nil {
 			return fmt.Errorf("invalid --before date: %w", err)
@@ -98,7 +100,7 @@ func runTodoList(cmd *cobra.Command, opts todoListOpts) error {
 		s := t.Format(time.RFC3339)
 		params.DueBefore = &s
 	}
-	if opts.after != "" {
+	if opts.after != "" || cmd.Flags().Changed("after") {
 		t, err := timeutil.ParseUserDateTime(opts.after, false)
 		if err != nil {
 			return fmt.Errorf("invalid --after date: %w", err)
@@ -107,6 +109,10 @@ func runTodoList(cmd *cobra.Command, opts todoListOpts) error {
 		params.DueAfter = &s
 	}
 
+	c, err := api.NewTypedClient(cmdutil.ServerFromCmd(cmd), true)
+	if err != nil {
+		return err
+	}
 	data, err := api.ParseResponse[openapi.TodosListResponseSchema](c.ListTodos(api.Ctx(), params))
 	if err != nil {
 		return err
@@ -195,31 +201,43 @@ func annotateTodoRows(rows []map[string]any) {
 	}
 }
 
-func sortTodoRows(rows []map[string]any, sortKey string) ([]map[string]any, error) {
-	switch sortKey {
+func todoOrder(key string) (func(a, b map[string]any) int, error) {
+	switch key {
 	case "":
-		return rows, nil
+		return nil, nil
 	case "created":
-		sort.SliceStable(rows, func(i, j int) bool { return stringValue(rows[i], "createdAt") < stringValue(rows[j], "createdAt") })
+		return func(a, b map[string]any) int {
+			return strings.Compare(stringValue(a, "createdAt"), stringValue(b, "createdAt"))
+		}, nil
 	case "due":
-		sort.SliceStable(rows, func(i, j int) bool {
-			left, leftOK := todoDueTime(rows[i])
-			right, rightOK := todoDueTime(rows[j])
+		return func(a, b map[string]any) int {
+			left, leftOK := todoDueTime(a)
+			right, rightOK := todoDueTime(b)
 			switch {
-			case leftOK && rightOK:
-				return left.Before(right)
-			case leftOK != rightOK:
-				return leftOK
+			case leftOK && !rightOK:
+				return -1
+			case !leftOK && rightOK:
+				return 1
 			default:
-				return false
+				return left.Compare(right)
 			}
-		})
+		}, nil
 	case "priority":
-		sort.SliceStable(rows, func(i, j int) bool {
-			return priorityRank(stringValue(rows[i], "priority")) > priorityRank(stringValue(rows[j], "priority"))
-		})
+		return func(a, b map[string]any) int {
+			return cmp.Compare(priorityRank(stringValue(b, "priority")), priorityRank(stringValue(a, "priority")))
+		}, nil
 	default:
-		return nil, fmt.Errorf("invalid --sort %q (use created, due, or priority)", sortKey)
+		return nil, fmt.Errorf("invalid --sort %q (use created, due, or priority)", key)
+	}
+}
+
+func sortTodoRows(rows []map[string]any, sortKey string) ([]map[string]any, error) {
+	order, err := todoOrder(sortKey)
+	if err != nil {
+		return nil, err
+	}
+	if order != nil {
+		slices.SortStableFunc(rows, order)
 	}
 	return rows, nil
 }
@@ -350,9 +368,10 @@ func newCmdList() *cobra.Command {
 		Use:     "list",
 		Aliases: []string{"ls"},
 		Short:   "List your todos",
+		Args:    cobra.NoArgs,
 		Example: `  life-ustc workspace todo list --pending --priority high
   life-ustc workspace todo list --done --sort due
-  life-ustc workspace todo list --before 2025-06-01 --limit 10`,
+  life-ustc workspace todo list --pending --limit 10 --jq '.todos[].title'`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return runTodoList(cmd, opts)
 		},
@@ -369,10 +388,16 @@ func newCmdCreate() *cobra.Command {
 		Use:     "create",
 		Aliases: []string{"new"},
 		Short:   "Create a todo",
-		Long:    "Create a todo. When run interactively without --title, prompts for input.",
+		Args:    cobra.NoArgs,
+		Example: `  life-ustc workspace todo create --title "Review lecture notes" --due 2027-01-08T18:00:00+08:00
+  life-ustc workspace todo create --title "Return library books" --jq '.id'`,
+		Long: "Create a todo. When run interactively without --title, prompts for input.",
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if err := validateTodoFields(cmd, title, content, priority, due); err != nil {
+				return err
+			}
 			if title == "" {
-				if !cmdutil.IsInteractive() {
+				if output.IsJSON() || !cmdutil.IsInteractive() {
 					return fmt.Errorf("--title is required in non-interactive mode")
 				}
 				output.Panel("New todo", "Add the title first; optional details can be left blank.")
@@ -389,27 +414,29 @@ func newCmdCreate() *cobra.Command {
 				if due == "" {
 					due = cmdutil.PromptText("Due date (optional, YYYY-MM-DD or RFC3339)")
 				}
+				if err := validateTodoFields(cmd, title, content, priority, due); err != nil {
+					return err
+				}
 			}
 
-			c, err := api.NewTypedClient(cmdutil.ServerFromCmd(cmd), true)
-			if err != nil {
-				return err
-			}
-			body := openapi.CreateTodoJSONRequestBody{Title: title}
+			body := openapi.CreateTodoJSONRequestBody{Title: strings.TrimSpace(title)}
 			if content != "" {
 				body.Content = &content
 			}
 			if priority != "" {
-				if !validTodoPriority(priority) {
-					return fmt.Errorf("invalid --priority %q (use low, medium, or high)", priority)
-				}
 				p := openapi.TodoCreateRequestSchemaPriority(priority)
 				body.Priority = &p
 			}
 			if due != "" {
 				dueAt := openapi.TodoCreateRequestSchema_DueAt{}
-				_ = dueAt.FromTodoCreateRequestSchemaDueAt1(openapi.TodoCreateRequestSchemaDueAt1(due))
+				if err := dueAt.FromTodoCreateRequestSchemaDueAt1(openapi.TodoCreateRequestSchemaDueAt1(strings.TrimSpace(due))); err != nil {
+					return err
+				}
 				body.DueAt = &dueAt
+			}
+			c, err := api.NewTypedClient(cmdutil.ServerFromCmd(cmd), true)
+			if err != nil {
+				return err
 			}
 			data, err := api.ParseResponse[openapi.IdResponseSchema](c.CreateTodo(api.Ctx(), body))
 			if err != nil {
@@ -417,14 +444,20 @@ func newCmdCreate() *cobra.Command {
 			}
 			m := cmdutil.AsMap(data)
 			id, _ := m["id"].(string)
-			output.Success(fmt.Sprintf("Created todo %s: %s", id, title))
+			if id == "" {
+				return fmt.Errorf("the server returned no todo ID. Check your list before retrying")
+			}
+			if output.IsJSON() {
+				return writeTodoResult(data)
+			}
+			output.Success(fmt.Sprintf("Created todo %s: %s", id, body.Title))
 			return nil
 		},
 	}
 	cmd.Flags().StringVarP(&title, "title", "t", "", "Todo title")
 	cmd.Flags().StringVar(&content, "content", "", "Content")
 	cmd.Flags().StringVar(&priority, "priority", "", "Priority (low, medium, high)")
-	cmd.Flags().StringVar(&due, "due", "", "Due date (YYYY-MM-DD or RFC3339)")
+	cmd.Flags().StringVar(&due, "due", "", "Due date (YYYY-MM-DD), Shanghai local time, or RFC3339 timestamp")
 	return cmd
 }
 
@@ -449,7 +482,7 @@ func newCmdCompletion(completed bool) *cobra.Command {
 					ids[i] = strings.TrimSpace(arg)
 				}
 			} else {
-				if !cmdutil.IsInteractive() {
+				if output.IsJSON() || !cmdutil.IsInteractive() {
 					return fmt.Errorf("todo id is required in non-interactive mode")
 				}
 				opts := todoListOpts{sort: "due", limit: 20}
@@ -476,6 +509,9 @@ func newCmdCompletion(completed bool) *cobra.Command {
 }
 
 func setTodosCompleted(cmd *cobra.Command, ids []string, rows []map[string]any, completed bool) error {
+	if err := validateTodoIDs(ids); err != nil {
+		return err
+	}
 	c, err := api.NewTypedClient(cmdutil.ServerFromCmd(cmd), true)
 	if err != nil {
 		return err
@@ -493,10 +529,10 @@ func setTodosCompleted(cmd *cobra.Command, ids []string, rows []map[string]any, 
 	if err != nil {
 		return err
 	}
-	return reportTodoBatchResults(data, rows, completed)
+	return reportTodoBatchResults(data, ids, rows, completed)
 }
 
-func reportTodoBatchResults(data any, rows []map[string]any, completed bool) error {
+func reportTodoBatchResults(data any, ids []string, rows []map[string]any, completed bool) error {
 	labels := make(map[string]string, len(rows))
 	for _, row := range rows {
 		id, _ := row["id"].(string)
@@ -510,16 +546,23 @@ func reportTodoBatchResults(data any, rows []map[string]any, completed bool) err
 		return fmt.Errorf("unexpected batch response format")
 	}
 	results, _ := m["results"].([]any)
+	if err := validateBatchResults(ids, results); err != nil {
+		return err
+	}
+	if output.IsJSON() {
+		if err := writeTodoResult(data); err != nil {
+			return err
+		}
+	}
 
 	var failures []string
 	for _, r := range results {
-		result, ok := r.(map[string]any)
-		if !ok {
-			continue
-		}
-		id, _ := result["todoId"].(string)
-		success, _ := result["success"].(bool)
-		if success {
+		result := r.(map[string]any)
+		id := result["todoId"].(string)
+		if result["success"].(bool) {
+			if output.IsJSON() {
+				continue
+			}
 			label := labels[id]
 			if label == "" {
 				label = id
@@ -557,30 +600,13 @@ func newCmdUpdate() *cobra.Command {
 		Long:  "Update a todo. When run interactively without an ID, shows your todos and lets you pick one.",
 		Args:  cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			id := ""
-			if len(args) == 1 {
-				id = strings.TrimSpace(args[0])
-			}
-			if id == "" {
-				if !cmdutil.IsInteractive() {
-					return fmt.Errorf("todo id is required in non-interactive mode")
-				}
-				picked, err := promptTodoPick(cmd, todoListOpts{sort: "due", limit: 20}, "Pick a todo to update")
-				if err != nil {
-					return err
-				}
-				if picked == nil {
-					return nil
-				}
-				id, _ = picked["id"].(string)
-			}
-			c, err := api.NewTypedClient(cmdutil.ServerFromCmd(cmd), true)
-			if err != nil {
+			if err := validateTodoFields(cmd, title, content, priority, due); err != nil {
 				return err
 			}
 			body := openapi.UpdateTodoJSONRequestBody{}
 			hasUpdate := false
 			if title != "" {
+				title = strings.TrimSpace(title)
 				body.Title = &title
 				hasUpdate = true
 			}
@@ -589,16 +615,15 @@ func newCmdUpdate() *cobra.Command {
 				hasUpdate = true
 			}
 			if priority != "" {
-				if !validTodoPriority(priority) {
-					return fmt.Errorf("invalid --priority %q (use low, medium, or high)", priority)
-				}
 				p := openapi.TodoUpdateRequestSchemaPriority(priority)
 				body.Priority = &p
 				hasUpdate = true
 			}
 			if due != "" {
 				dueAt := openapi.TodoUpdateRequestSchema_DueAt{}
-				_ = dueAt.FromTodoUpdateRequestSchemaDueAt1(openapi.TodoUpdateRequestSchemaDueAt1(due))
+				if err := dueAt.FromTodoUpdateRequestSchemaDueAt1(openapi.TodoUpdateRequestSchemaDueAt1(strings.TrimSpace(due))); err != nil {
+					return err
+				}
 				body.DueAt = &dueAt
 				hasUpdate = true
 			}
@@ -618,18 +643,41 @@ func newCmdUpdate() *cobra.Command {
 			if !hasUpdate {
 				return fmt.Errorf("nothing to update — specify at least one flag (e.g. --title, --completed)")
 			}
-			_, err = api.ParseResponse[openapi.TodoUpdateResponseSchema](c.UpdateTodo(api.Ctx(), id, body))
+			id := ""
+			if len(args) == 1 {
+				id = strings.TrimSpace(args[0])
+				if id == "" {
+					return fmt.Errorf("todo ID cannot be blank")
+				}
+			}
+			if id == "" {
+				if output.IsJSON() || !cmdutil.IsInteractive() {
+					return fmt.Errorf("todo id is required in non-interactive mode")
+				}
+				picked, err := promptTodoPick(cmd, todoListOpts{sort: "due", limit: 20}, "Pick a todo to update")
+				if err != nil {
+					return err
+				}
+				if picked == nil {
+					return nil
+				}
+				id, _ = picked["id"].(string)
+			}
+			c, err := api.NewTypedClient(cmdutil.ServerFromCmd(cmd), true)
 			if err != nil {
 				return err
 			}
-			output.Success("Todo updated.")
-			return nil
+			data, err := api.ParseResponse[openapi.TodoUpdateResponseSchema](c.UpdateTodo(api.Ctx(), id, body))
+			if err != nil {
+				return err
+			}
+			return reportTodoWrite(data, "Todo updated.")
 		},
 	}
 	cmd.Flags().StringVarP(&title, "title", "t", "", "Title")
 	cmd.Flags().StringVar(&content, "content", "", "Content")
 	cmd.Flags().StringVar(&priority, "priority", "", "Priority")
-	cmd.Flags().StringVar(&due, "due", "", "Due date")
+	cmd.Flags().StringVar(&due, "due", "", "Due date (YYYY-MM-DD), Shanghai local time, or RFC3339 timestamp")
 	cmd.Flags().BoolVar(&completed, "completed", false, "Mark completed")
 	cmd.Flags().BoolVar(&notCompleted, "not-completed", false, "Mark not completed")
 	return cmd
@@ -641,16 +689,19 @@ func newCmdDelete() *cobra.Command {
 		Use:     "delete [todo-id]",
 		Aliases: []string{"rm"},
 		Short:   "Delete a todo",
-		Long:    "Delete a todo. When run interactively without an ID, shows your todos and lets you pick one.",
+		Long:    "Delete a todo. In a terminal, omit the ID to choose a todo. Scripts using --json or --jq must supply an ID and --yes.",
 		Args:    cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			id := ""
 			var row map[string]any
 			if len(args) == 1 {
 				id = strings.TrimSpace(args[0])
+				if id == "" {
+					return fmt.Errorf("todo ID cannot be blank")
+				}
 			}
 			if id == "" {
-				if !cmdutil.IsInteractive() {
+				if output.IsJSON() || !cmdutil.IsInteractive() {
 					return fmt.Errorf("todo id is required in non-interactive mode")
 				}
 				picked, err := promptTodoPick(cmd, todoListOpts{sort: "due", limit: 20}, "Pick a todo to delete")
@@ -666,6 +717,9 @@ func newCmdDelete() *cobra.Command {
 				row = map[string]any{"id": id}
 			}
 			label := todoTitleFromRow(row)
+			if output.IsJSON() && !yes {
+				return fmt.Errorf("deleting a todo in script mode requires --yes")
+			}
 			if !cmdutil.Confirm(fmt.Sprintf("Delete %s?", label), yes) {
 				return nil
 			}
@@ -673,12 +727,11 @@ func newCmdDelete() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			_, err = api.ParseResponse[openapi.SuccessResponseSchema](c.DeleteTodo(api.Ctx(), id))
+			data, err := api.ParseResponse[openapi.SuccessResponseSchema](c.DeleteTodo(api.Ctx(), id))
 			if err != nil {
 				return err
 			}
-			output.Success(fmt.Sprintf("Deleted: %s", label))
-			return nil
+			return reportTodoWrite(data, fmt.Sprintf("Deleted: %s", label))
 		},
 	}
 	cmd.Flags().BoolVarP(&yes, "yes", "y", false, "Skip confirmation")

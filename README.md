@@ -61,6 +61,20 @@ life-ustc account client activity --limit 20
 life-ustc community user get <username-or-id>
 ```
 
+### 待办与脚本
+
+先用 `life-ustc account login` 登录。日期可写为 `YYYY-MM-DD`，无时区的日期时间按上海时间解释。脚本中可直接使用带时区的时刻。
+
+```bash
+life-ustc workspace todo list --pending --sort due --limit 10
+id=$(life-ustc workspace todo create --title "归还图书" --due 2027-01-08T18:00:00+08:00 --jq '.id') &&
+  life-ustc workspace todo update "$id" --priority high --json
+```
+
+创建、更新、完成、恢复和删除都支持 `--json` 与 `--jq`。脚本模式不会进入交互选择器，删除时还需明确提供 `--yes`。批量操作保留每条结果，部分失败时退出码非零。若回包缺失或筛选失败，请先查看待办列表再决定是否重试。
+
+### 校车
+
 校车站点编号与教务校区编号不同，请先用 `catalog bus campuses` 查看。
 `catalog bus next` 按上车站和下车站查询，末班车后会显示下次发车的上海日期。
 脚本可用 `--jq '.nextDeparture'`，没有班次时结果为 `null`。

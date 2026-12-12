@@ -347,7 +347,7 @@ func (r ListResult) WithRows(rows []map[string]any, total, page int) ListResult 
 // and table output show the same rows.
 func (r ListResult) FinalizeClientSide(page, limit int) (ListResult, error) {
 	var err error
-	if page > 0 || limit > 0 {
+	if page != 0 || limit != 0 {
 		r.Rows, r.Total, r.Page, err = PaginateRows(r.Rows, page, limit)
 		if err != nil {
 			return ListResult{}, err
@@ -390,17 +390,25 @@ func RowsFromAny(data any) []map[string]any {
 	return toRows(arr)
 }
 
+// ValidateClientPage checks pagination before an endpoint without native paging is queried.
+func ValidateClientPage(page, limit int) error {
+	if page < 0 {
+		return fmt.Errorf("--page must be non-negative")
+	}
+	if limit < 0 {
+		return fmt.Errorf("--limit must be non-negative")
+	}
+	if page > 0 && limit == 0 {
+		return fmt.Errorf("--page requires --limit for client-side pagination")
+	}
+	return nil
+}
+
 // PaginateRows applies client-side pagination for endpoints that do not expose
 // page/limit parameters. A zero page means page 1 when a limit is set.
 func PaginateRows(rows []map[string]any, page, limit int) ([]map[string]any, int, int, error) {
-	if page < 0 {
-		return nil, 0, 0, fmt.Errorf("--page must be non-negative")
-	}
-	if limit < 0 {
-		return nil, 0, 0, fmt.Errorf("--limit must be non-negative")
-	}
-	if page > 0 && limit == 0 {
-		return nil, 0, 0, fmt.Errorf("--page requires --limit for client-side pagination")
+	if err := ValidateClientPage(page, limit); err != nil {
+		return nil, 0, 0, err
 	}
 	total := len(rows)
 	if limit == 0 {
@@ -409,14 +417,12 @@ func PaginateRows(rows []map[string]any, page, limit int) ([]map[string]any, int
 	if page == 0 {
 		page = 1
 	}
-	start := (page - 1) * limit
-	if start >= total {
+	// Compare before multiplying, even for page numbers near MaxInt.
+	if total == 0 || page-1 > (total-1)/limit {
 		return []map[string]any{}, total, page, nil
 	}
-	end := start + limit
-	if end > total {
-		end = total
-	}
+	start := (page - 1) * limit
+	end := start + min(limit, total-start)
 	return rows[start:end], total, page, nil
 }
 
