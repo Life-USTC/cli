@@ -23,6 +23,18 @@ life-ustc workspace todo --pending
 
 客户端会在执行命令前检查 `--format` 和 `--jq` 的语法及函数名。依赖返回值的筛选错误仍可能发生在请求完成后，重试写入前请先核对结果。
 
+## 离线查询命令
+
+`help` 可逐级查看子命令、别名、选项和示例。查询帮助无需登录，不会执行目标命令。脚本可用 `--json` 获取结构，或在 `help` 命令后使用 `--jq` 只提取需要的字段。
+
+```bash
+life-ustc help --jq '.commands[].name'
+life-ustc help catalog bus next --jq '.flags[] | select(.required) | .name'
+life-ustc workspace todo create --help --json
+```
+
+`flags[].default` 是命令声明的默认值，`inherited` 标记继承的全局选项。未识别的帮助主题会返回非零退出码，并提示在哪一级查看可用命令。
+
 ## 命令域
 
 | 域 | 能做什么 |
