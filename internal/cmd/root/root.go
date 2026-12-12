@@ -47,7 +47,7 @@ func NewCmdRoot() *cobra.Command {
 		Short: "Life@USTC in your terminal",
 		Long: `Browse public campus information with 'life-ustc catalog'.
 Run 'life-ustc account login' to see your schedule, homework and todos.
-Use --json or --jq for scripts.`,
+Use --json or --jq for scripts, including 'life-ustc help <command> --json'.`,
 		Example: `  # Check the current semester without signing in
   life-ustc catalog semester current
 
@@ -62,6 +62,9 @@ Use --json or --jq for scripts.`,
   # Sign in and check pending todos
   life-ustc account login
   life-ustc workspace todo --pending
+
+  # Discover required flags without running a command
+  life-ustc help catalog bus next --jq '.flags[] | select(.required) | .name'
 
   # Install completion for your shell
   life-ustc completion install`,

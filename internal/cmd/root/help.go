@@ -1,6 +1,7 @@
 package root
 
 import (
+	"encoding/json"
 	"fmt"
 	"io"
 	"sort"
@@ -14,7 +15,29 @@ import (
 )
 
 func configureHelp(root *cobra.Command) {
-	root.SetHelpFunc(func(cmd *cobra.Command, args []string) {
+	// Keep Cobra's help completion and resolve the full path before rendering.
+	help := findCommand(root, "help")
+	help.Run = nil
+	help.RunE = runHelp
+	help.Short = "Show help for a command, with optional JSON or jq output"
+	help.Long = "Explore commands, aliases, flags and examples without making a request."
+	help.Example = `  life-ustc help catalog bus next
+  life-ustc help workspace todo create --json
+  life-ustc help catalog bus next --jq '.flags[] | select(.required) | .name'`
+
+	root.SetHelpFunc(func(cmd *cobra.Command, _ []string) {
+		// Cobra handles --help before PersistentPreRunE parses output options.
+		jsonOut, _ := cmd.Flags().GetBool("json")
+		format, _ := cmd.Flags().GetString("format")
+		if jsonOut || format == "json" {
+			encoder := json.NewEncoder(cmd.OutOrStdout())
+			encoder.SetEscapeHTML(false)
+			encoder.SetIndent("", "  ")
+			if err := encoder.Encode(describeCommand(cmd)); err != nil {
+				cmd.PrintErrln(err)
+			}
+			return
+		}
 		renderHelp(cmd.OutOrStdout(), cmd)
 	})
 }
