@@ -36,9 +36,24 @@ func TestSearchResultDefaultsLimit(t *testing.T) {
 
 func TestSearchResultRejectsInvalidLimit(t *testing.T) {
 	m := newTableModel(SearchTable{Form: SearchForm{Title: "Courses"}})
-	m.inputs[1].SetValue("many")
-	if _, err := m.resultFromInputs(); err == nil {
-		t.Fatal("expected invalid limit error")
+	for _, raw := range []string{"many", "-1", "0", "101"} {
+		m.inputs[1].SetValue(raw)
+		if _, err := m.resultFromInputs(); err == nil {
+			t.Errorf("expected invalid limit error for %q", raw)
+		}
+	}
+}
+
+func TestSearchTablePageBound(t *testing.T) {
+	m := newTableModel(SearchTable{})
+	m.result = TableResult{Page: 99, Total: 5000}
+	m.query.Limit = 20
+	if !m.canPageNext() {
+		t.Fatal("expected page 100 to be available")
+	}
+	m.result.Page++
+	if m.canPageNext() {
+		t.Fatal("the academic catalog rejects pages after 100")
 	}
 }
 

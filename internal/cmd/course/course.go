@@ -41,18 +41,14 @@ func NewCmdCourse() *cobra.Command {
 }
 
 type courseListOpts struct {
-	search           string
-	educationLevelID string
-	categoryID       string
-	classTypeID      string
-	interactive      bool
-	noInteractive    bool
-	page             int
-	limit            int
+	cmdutil.CatalogListOptions
+	educationLevelID cmdutil.CatalogID
+	categoryID       cmdutil.CatalogID
+	classTypeID      cmdutil.CatalogID
 }
 
 func runCourseList(cmd *cobra.Command, opts courseListOpts) error {
-	useInteractive, err := cmdutil.ShouldUseInteractive(cmd, opts.interactive, opts.noInteractive, "search", "education-level-id", "category-id", "class-type-id", "page", "limit")
+	useInteractive, err := opts.UseInteractive(cmd)
 	if err != nil {
 		return err
 	}
@@ -66,15 +62,15 @@ func runCourseList(cmd *cobra.Command, opts courseListOpts) error {
 				Title:       "Course Search",
 				Description: "Search by course name, code, category, or leave blank for recent results.",
 				SearchLabel: "Course",
-				Search:      opts.search,
-				Limit:       opts.limit,
+				Search:      opts.Search,
+				Limit:       opts.Limit,
 			},
 			Columns: courseListColumns(),
 			Fetch: func(result tui.SearchResult) (tui.TableResult, error) {
 				next := opts
-				next.search = result.Search
-				next.limit = result.Limit
-				next.page = result.Page
+				next.Search = result.Search
+				next.Limit = result.Limit
+				next.Page = result.Page
 				list, err := fetchCourseList(c, next)
 				if err != nil {
 					return tui.TableResult{}, err
@@ -100,24 +96,17 @@ func runCourseList(cmd *cobra.Command, opts courseListOpts) error {
 
 func fetchCourseList(c *api.TypedClient, opts courseListOpts) (cmdutil.ListResult, error) {
 	params := openapi.ListCoursesParams{}
-	var err error
-	params.Search = cmdutil.StringPtrIfSet(opts.search)
-	if params.EducationLevelId, err = cmdutil.Int64PtrIfSet(opts.educationLevelID); err != nil {
-		return cmdutil.ListResult{}, err
-	}
-	if params.CategoryId, err = cmdutil.Int64PtrIfSet(opts.categoryID); err != nil {
-		return cmdutil.ListResult{}, err
-	}
-	if params.ClassTypeId, err = cmdutil.Int64PtrIfSet(opts.classTypeID); err != nil {
-		return cmdutil.ListResult{}, err
-	}
-	params.Page = cmdutil.Int64PtrIfPositive(opts.page)
-	params.PageSize = cmdutil.Int64PtrIfPositive(opts.limit)
+	params.Search = cmdutil.StringPtrIfSet(opts.Search)
+	params.EducationLevelId = opts.educationLevelID.Optional()
+	params.CategoryId = opts.categoryID.Optional()
+	params.ClassTypeId = opts.classTypeID.Optional()
+	params.Page = cmdutil.Int64PtrIfPositive(opts.Page)
+	params.PageSize = cmdutil.Int64PtrIfPositive(opts.Limit)
 	data, err := api.ParseResponse[openapi.PaginatedCourseResponseSchema](c.ListCourses(api.Ctx(), &params))
 	if err != nil {
 		return cmdutil.ListResult{}, err
 	}
-	return cmdutil.NewListResult(data, "data").FinalizeServerSide(opts.limit), nil
+	return cmdutil.NewListResult(data, "data").FinalizeServerSide(opts.Limit), nil
 }
 
 func courseListColumns() []output.Column {
@@ -130,13 +119,10 @@ func courseListColumns() []output.Column {
 }
 
 func addCourseListFlags(cmd *cobra.Command, opts *courseListOpts) {
-	cmd.Flags().StringVarP(&opts.search, "search", "s", "", "Search query")
-	cmd.Flags().StringVar(&opts.educationLevelID, "education-level-id", "", "Education level ID")
-	cmd.Flags().StringVar(&opts.categoryID, "category-id", "", "Category ID")
-	cmd.Flags().StringVar(&opts.classTypeID, "class-type-id", "", "Class type ID")
-	cmd.Flags().BoolVarP(&opts.interactive, "interactive", "i", false, "Open the interactive search form")
-	cmd.Flags().BoolVar(&opts.noInteractive, "no-interactive", false, "Skip the interactive search form")
-	cmdutil.AddListFlags(cmd, &opts.page, &opts.limit)
+	cmd.Flags().Var(&opts.educationLevelID, "education-level-id", "Education level ID")
+	cmd.Flags().Var(&opts.categoryID, "category-id", "Category ID")
+	cmd.Flags().Var(&opts.classTypeID, "class-type-id", "Class type ID")
+	opts.AddFlags(cmd)
 }
 
 func newCmdList() *cobra.Command {
@@ -144,6 +130,7 @@ func newCmdList() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:     "list",
 		Aliases: []string{"ls"},
+		Args:    cobra.NoArgs,
 		Short:   "List courses",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return runCourseList(cmd, opts)
@@ -166,15 +153,15 @@ func newCmdView() *cobra.Command {
 }
 
 func runCourseView(cmd *cobra.Command, id string) error {
+	jwID, err := cmdutil.ParseCatalogID("JW ID", id)
+	if err != nil {
+		return err
+	}
 	c, err := api.NewTypedClient(cmdutil.ServerFromCmd(cmd), false)
 	if err != nil {
 		return err
 	}
-	jwID, err := cmdutil.Int64PtrIfSet(id)
-	if err != nil {
-		return err
-	}
-	data, err := api.ParseResponse[openapi.CourseDetailSchema](c.GetCourse(api.Ctx(), *jwID, nil))
+	data, err := api.ParseResponse[openapi.CourseDetailSchema](c.GetCourse(api.Ctx(), jwID, nil))
 	if err != nil {
 		return err
 	}

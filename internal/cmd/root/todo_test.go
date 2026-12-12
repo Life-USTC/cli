@@ -21,7 +21,7 @@ func todoCommand(t *testing.T, url string, args ...string) specification.Observa
 	})
 }
 
-func todoCredentials(t *testing.T, url string) {
+func saveTestCredentials(t *testing.T, url string) {
 	t.Helper()
 	cred := &config.Credential{AccessToken: "fixture-token", ExpiresAt: float64(time.Now().Add(time.Hour).Unix())}
 	if err := config.SaveCredentials(url, cred); err != nil {
@@ -53,7 +53,7 @@ func TestInvalidTodoInputStopsBeforeCredentialsAndRequests(t *testing.T) {
 	}
 	for _, signedIn := range []bool{false, true} {
 		if signedIn {
-			todoCredentials(t, server.URL)
+			saveTestCredentials(t, server.URL)
 		}
 		for _, args := range cases {
 			got := todoCommand(t, server.URL, args...)
@@ -107,7 +107,7 @@ func TestTodoWritesRespectJSONAndJQ(t *testing.T) {
 				_, _ = fmt.Fprint(w, tt.response)
 			}))
 			defer server.Close()
-			todoCredentials(t, server.URL)
+			saveTestCredentials(t, server.URL)
 			got := todoCommand(t, server.URL, tt.args...)
 			if tt.args[len(tt.args)-1] == "error" && (got.Err == nil || !strings.Contains(got.Err.Error(), "before retrying")) {
 				t.Errorf("expected write recovery advice, got %v", got.Err)

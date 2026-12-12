@@ -11,6 +11,7 @@ import (
 	"github.com/Life-USTC/CLI/internal/config"
 	"github.com/Life-USTC/CLI/internal/output"
 	"github.com/spf13/cobra"
+	"github.com/spf13/pflag"
 	"golang.org/x/term"
 )
 
@@ -69,7 +70,13 @@ func Int64PtrIfSet(value string) (*int64, error) {
 //
 // Override with --interactive to force the TUI (requires a terminal), or
 // --no-interactive to suppress it (useful in aliases or scripts).
-func ShouldUseInteractive(cmd *cobra.Command, force, disabled bool, optionFlags ...string) (bool, error) {
+func ShouldUseInteractive(cmd *cobra.Command, force, disabled bool) (bool, error) {
+	if force && disabled {
+		return false, fmt.Errorf("--interactive and --no-interactive cannot be used together")
+	}
+	if force && output.IsJSON() {
+		return false, fmt.Errorf("--interactive requires table output")
+	}
 	if disabled {
 		return false, nil
 	}
@@ -82,12 +89,13 @@ func ShouldUseInteractive(cmd *cobra.Command, force, disabled bool, optionFlags 
 	if !IsInteractive() || output.IsJSON() {
 		return false, nil
 	}
-	for _, flag := range optionFlags {
-		if cmd.Flags().Changed(flag) {
-			return false, nil
+	hasFilter := false
+	cmd.LocalNonPersistentFlags().VisitAll(func(flag *pflag.Flag) {
+		if flag.Changed && flag.Name != "interactive" && flag.Name != "no-interactive" {
+			hasFilter = true
 		}
-	}
-	return true, nil
+	})
+	return !hasFilter, nil
 }
 
 // FormatWeekday converts API weekday values (1=Mon, 7=Sun) to short names.

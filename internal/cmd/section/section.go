@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"strings"
 
 	"github.com/spf13/cobra"
 
@@ -58,21 +59,28 @@ func NewCmdSection() *cobra.Command {
 }
 
 type sectionListOpts struct {
-	courseID      string
-	semesterID    string
-	campusID      string
-	departmentID  string
-	teacherID     string
-	search        string
-	ids           string
-	interactive   bool
-	noInteractive bool
-	page          int
-	limit         int
+	cmdutil.CatalogListOptions
+	courseID     cmdutil.CatalogID
+	semesterID   cmdutil.CatalogID
+	campusID     cmdutil.CatalogID
+	departmentID cmdutil.CatalogID
+	teacherID    cmdutil.CatalogID
+	ids          string
 }
 
 func runSectionList(cmd *cobra.Command, opts sectionListOpts) error {
-	useInteractive, err := cmdutil.ShouldUseInteractive(cmd, opts.interactive, opts.noInteractive, "course-id", "semester-id", "campus-id", "department-id", "teacher-id", "search", "ids", "page", "limit")
+	if cmd.Flags().Changed("ids") {
+		ids := strings.Split(opts.ids, ",")
+		if len(ids) > 100 {
+			return fmt.Errorf("--ids accepts at most 100 section IDs")
+		}
+		for _, id := range ids {
+			if _, err := cmdutil.ParseCatalogID("each section ID in --ids", id); err != nil {
+				return err
+			}
+		}
+	}
+	useInteractive, err := opts.UseInteractive(cmd)
 	if err != nil {
 		return err
 	}
@@ -86,15 +94,15 @@ func runSectionList(cmd *cobra.Command, opts sectionListOpts) error {
 				Title:       "Section Search",
 				Description: "Search by course name, section code, teacher, or leave blank for recent results.",
 				SearchLabel: "Section",
-				Search:      opts.search,
-				Limit:       opts.limit,
+				Search:      opts.Search,
+				Limit:       opts.Limit,
 			},
 			Columns: sectionListColumns(),
 			Fetch: func(result tui.SearchResult) (tui.TableResult, error) {
 				next := opts
-				next.search = result.Search
-				next.limit = result.Limit
-				next.page = result.Page
+				next.Search = result.Search
+				next.Limit = result.Limit
+				next.Page = result.Page
 				list, err := fetchSectionList(c, next)
 				if err != nil {
 					return tui.TableResult{}, err
@@ -120,31 +128,20 @@ func runSectionList(cmd *cobra.Command, opts sectionListOpts) error {
 
 func fetchSectionList(c *api.TypedClient, opts sectionListOpts) (cmdutil.ListResult, error) {
 	params := openapi.ListSectionsParams{}
-	var err error
-	if params.CourseId, err = cmdutil.Int64PtrIfSet(opts.courseID); err != nil {
-		return cmdutil.ListResult{}, err
-	}
-	if params.SemesterId, err = cmdutil.Int64PtrIfSet(opts.semesterID); err != nil {
-		return cmdutil.ListResult{}, err
-	}
-	if params.CampusId, err = cmdutil.Int64PtrIfSet(opts.campusID); err != nil {
-		return cmdutil.ListResult{}, err
-	}
-	if params.DepartmentId, err = cmdutil.Int64PtrIfSet(opts.departmentID); err != nil {
-		return cmdutil.ListResult{}, err
-	}
-	if params.TeacherId, err = cmdutil.Int64PtrIfSet(opts.teacherID); err != nil {
-		return cmdutil.ListResult{}, err
-	}
-	params.Search = cmdutil.StringPtrIfSet(opts.search)
+	params.CourseId = opts.courseID.Optional()
+	params.SemesterId = opts.semesterID.Optional()
+	params.CampusId = opts.campusID.Optional()
+	params.DepartmentId = opts.departmentID.Optional()
+	params.TeacherId = opts.teacherID.Optional()
+	params.Search = cmdutil.StringPtrIfSet(opts.Search)
 	params.Ids = cmdutil.StringPtrIfSet(opts.ids)
-	params.Page = cmdutil.Int64PtrIfPositive(opts.page)
-	params.PageSize = cmdutil.Int64PtrIfPositive(opts.limit)
+	params.Page = cmdutil.Int64PtrIfPositive(opts.Page)
+	params.PageSize = cmdutil.Int64PtrIfPositive(opts.Limit)
 	data, err := api.ParseResponse[openapi.PaginatedSectionResponseSchema](c.ListSections(api.Ctx(), &params))
 	if err != nil {
 		return cmdutil.ListResult{}, err
 	}
-	return cmdutil.NewListResult(data, "data").FinalizeServerSide(opts.limit), nil
+	return cmdutil.NewListResult(data, "data").FinalizeServerSide(opts.Limit), nil
 }
 
 func sectionListColumns() []output.Column {
@@ -158,16 +155,13 @@ func sectionListColumns() []output.Column {
 }
 
 func addSectionListFlags(cmd *cobra.Command, opts *sectionListOpts) {
-	cmd.Flags().StringVar(&opts.courseID, "course-id", "", "Course ID")
-	cmd.Flags().StringVar(&opts.semesterID, "semester-id", "", "Semester ID")
-	cmd.Flags().StringVar(&opts.campusID, "campus-id", "", "Campus ID")
-	cmd.Flags().StringVar(&opts.departmentID, "department-id", "", "Department ID")
-	cmd.Flags().StringVar(&opts.teacherID, "teacher-id", "", "Teacher ID")
-	cmd.Flags().StringVarP(&opts.search, "search", "s", "", "Search query")
-	cmd.Flags().StringVar(&opts.ids, "ids", "", "Comma-separated section IDs")
-	cmd.Flags().BoolVarP(&opts.interactive, "interactive", "i", false, "Open the interactive search form")
-	cmd.Flags().BoolVar(&opts.noInteractive, "no-interactive", false, "Skip the interactive search form")
-	cmdutil.AddListFlags(cmd, &opts.page, &opts.limit)
+	cmd.Flags().Var(&opts.courseID, "course-id", "Course ID")
+	cmd.Flags().Var(&opts.semesterID, "semester-id", "Semester ID")
+	cmd.Flags().Var(&opts.campusID, "campus-id", "Campus ID")
+	cmd.Flags().Var(&opts.departmentID, "department-id", "Department ID")
+	cmd.Flags().Var(&opts.teacherID, "teacher-id", "Teacher ID")
+	cmd.Flags().StringVar(&opts.ids, "ids", "", "Comma-separated section IDs (up to 100)")
+	opts.AddFlags(cmd)
 }
 
 func newCmdList() *cobra.Command {
@@ -175,6 +169,7 @@ func newCmdList() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:     "list",
 		Aliases: []string{"ls"},
+		Args:    cobra.NoArgs,
 		Short:   "List sections",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return runSectionList(cmd, opts)
@@ -197,15 +192,15 @@ func newCmdView() *cobra.Command {
 }
 
 func runSectionView(cmd *cobra.Command, id string) error {
+	jwID, err := cmdutil.ParseCatalogID("JW ID", id)
+	if err != nil {
+		return err
+	}
 	c, err := api.NewTypedClient(cmdutil.ServerFromCmd(cmd), false)
 	if err != nil {
 		return err
 	}
-	jwID, err := cmdutil.Int64PtrIfSet(id)
-	if err != nil {
-		return err
-	}
-	data, err := api.ParseResponse[openapi.SectionDetailSchema](c.GetSection(api.Ctx(), *jwID, nil))
+	data, err := api.ParseResponse[openapi.SectionDetailSchema](c.GetSection(api.Ctx(), jwID, nil))
 	if err != nil {
 		return err
 	}
@@ -257,15 +252,15 @@ func newCmdSchedules() *cobra.Command {
 		Short: "List schedules for a section",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			jwID, err := cmdutil.ParseCatalogID("JW ID", args[0])
+			if err != nil {
+				return err
+			}
 			c, err := api.NewTypedClient(cmdutil.ServerFromCmd(cmd), false)
 			if err != nil {
 				return err
 			}
-			jwID, err := cmdutil.Int64PtrIfSet(args[0])
-			if err != nil {
-				return err
-			}
-			data, err := api.ParseResponse[openapi.SectionSchedulesReadResponseSchema](c.GetSectionSchedules(api.Ctx(), *jwID, &openapi.GetSectionSchedulesParams{}))
+			data, err := api.ParseResponse[openapi.SectionSchedulesReadResponseSchema](c.GetSectionSchedules(api.Ctx(), jwID, &openapi.GetSectionSchedulesParams{}))
 			if err != nil {
 				return err
 			}
@@ -291,15 +286,15 @@ func newCmdCalendar() *cobra.Command {
 		Short: "Download ICS calendar for a section",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			jwID, err := cmdutil.ParseCatalogID("JW ID", args[0])
+			if err != nil {
+				return err
+			}
 			c, err := api.NewTypedClient(cmdutil.ServerFromCmd(cmd), false)
 			if err != nil {
 				return err
 			}
-			jwID, err := cmdutil.Int64PtrIfSet(args[0])
-			if err != nil {
-				return err
-			}
-			resp, err := c.GetSectionCalendar(api.Ctx(), *jwID)
+			resp, err := c.GetSectionCalendar(api.Ctx(), jwID)
 			if err != nil {
 				return err
 			}

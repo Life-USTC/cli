@@ -5,6 +5,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/Life-USTC/CLI/internal/cmd/cmdutil"
 	"github.com/Life-USTC/CLI/internal/output"
 	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
@@ -463,7 +464,7 @@ func (m tableModel) canPageNext() bool {
 	if m.result.Total <= 0 || m.query.Limit <= 0 {
 		return false
 	}
-	return m.currentPage()*m.query.Limit < m.result.Total
+	return m.currentPage() < cmdutil.CatalogMaxPage && m.currentPage()*m.query.Limit < m.result.Total
 }
 
 func (m tableModel) resultsHelpText(compact bool) string {
@@ -526,8 +527,8 @@ func (m tableModel) resultFromInputs() (SearchResult, error) {
 	limit := 20
 	if limitRaw != "" {
 		parsed, err := strconv.Atoi(limitRaw)
-		if err != nil || parsed < 0 {
-			return SearchResult{}, fmt.Errorf("limit must be a non-negative number")
+		if err != nil || parsed < 1 || parsed > cmdutil.CatalogMaxPageSize {
+			return SearchResult{}, fmt.Errorf("limit must be between 1 and %d", cmdutil.CatalogMaxPageSize)
 		}
 		limit = parsed
 	}
