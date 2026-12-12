@@ -50,6 +50,13 @@ func newCmdSectionList() *cobra.Command {
 		Short:   "List homeworks for a section",
 		Args:    cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			sectionID, err := cmdutil.ParseCatalogID("section ID", args[0])
+			if err != nil {
+				return err
+			}
+			if err := cmdutil.ValidateClientPage(page, limit); err != nil {
+				return err
+			}
 			c, err := api.NewTypedClient(cmdutil.ServerFromCmd(cmd), false)
 			if err != nil {
 				return err
@@ -61,11 +68,7 @@ func newCmdSectionList() *cobra.Command {
 				inclDel =
 					openapi.CommunitySectionHomeworkListParamsIncludeDeletedTrue
 			}
-			sectionID, err := cmdutil.Int64PtrIfSet(args[0])
-			if err != nil {
-				return err
-			}
-			data, err := fetchAllHomeworks(cmd.Context(), c, sectionID, &inclDel)
+			data, err := fetchAllHomeworks(cmd.Context(), c, &sectionID, &inclDel)
 			if err != nil {
 				return err
 			}
@@ -114,7 +117,11 @@ func newCmdSectionCreate() *cobra.Command {
 					return nil
 				}
 			}
-			if title == "" {
+			sectionID = strings.TrimSpace(sectionID)
+			if _, err := cmdutil.ParseCatalogID("section ID", sectionID); err != nil {
+				return err
+			}
+			if title == "" && !cmd.Flags().Changed("title") {
 				if !cmdutil.IsInteractive() {
 					return fmt.Errorf("--title is required in non-interactive mode")
 				}
@@ -126,6 +133,10 @@ func newCmdSectionCreate() *cobra.Command {
 				if submissionDue == "" {
 					submissionDue = cmdutil.PromptText("Submission due (optional, YYYY-MM-DD or RFC3339)")
 				}
+			}
+			title = strings.TrimSpace(title)
+			if title == "" {
+				return fmt.Errorf("--title cannot be blank")
 			}
 			c, err := api.NewTypedClient(cmdutil.ServerFromCmd(cmd), true)
 			if err != nil {
@@ -285,7 +296,7 @@ func sectionChoiceLabel(section map[string]any) string {
 }
 
 type myHomeworkListOpts struct {
-	sectionID string
+	sectionID cmdutil.CatalogID
 	done      bool
 	pending   bool
 	before    string
@@ -331,6 +342,7 @@ func newCmdMyList() *cobra.Command {
 		Use:     "list",
 		Aliases: []string{"ls"},
 		Short:   "List your homeworks",
+		Args:    cobra.NoArgs,
 		Example: `  life-ustc workspace homework list
   life-ustc workspace homework list --section-id <id>
   life-ustc workspace homework list --pending
@@ -344,7 +356,7 @@ func newCmdMyList() *cobra.Command {
 }
 
 func addMyHomeworkListFlags(cmd *cobra.Command, opts *myHomeworkListOpts) {
-	cmd.Flags().StringVar(&opts.sectionID, "section-id", "", "Section ID")
+	cmd.Flags().Var(&opts.sectionID, "section-id", "Section ID")
 	cmd.Flags().BoolVar(&opts.done, "done", false, "Show only completed homeworks")
 	cmd.Flags().BoolVar(&opts.pending, "pending", false, "Show only pending homeworks")
 	cmd.Flags().StringVar(&opts.before, "before", "", "Show homeworks due before this date (RFC3339 or YYYY-MM-DD)")
@@ -353,6 +365,9 @@ func addMyHomeworkListFlags(cmd *cobra.Command, opts *myHomeworkListOpts) {
 }
 
 func runMyHomeworkList(cmd *cobra.Command, opts myHomeworkListOpts) error {
+	if err := cmdutil.ValidateClientPage(opts.page, opts.limit); err != nil {
+		return err
+	}
 	if opts.done && opts.pending {
 		return fmt.Errorf("--done and --pending cannot be used together")
 	}
@@ -361,24 +376,9 @@ func runMyHomeworkList(cmd *cobra.Command, opts myHomeworkListOpts) error {
 		return err
 	}
 
-	var data any
-
-	if opts.sectionID != "" {
-		// Single section — use the shared section-homework catalog.
-		sectionID, err := cmdutil.Int64PtrIfSet(opts.sectionID)
-		if err != nil {
-			return err
-		}
-		data, err = fetchAllHomeworks(cmd.Context(), c, sectionID, nil)
-		if err != nil {
-			return err
-		}
-	} else {
-		// All subscribed sections — use the combined endpoint
-		data, err = fetchAllHomeworks(cmd.Context(), c, nil, nil)
-		if err != nil {
-			return err
-		}
+	data, err := fetchAllHomeworks(cmd.Context(), c, opts.sectionID.Optional(), nil)
+	if err != nil {
+		return err
 	}
 
 	list := cmdutil.NewListResult(data, "data")

@@ -2,7 +2,6 @@ package teacher
 
 import (
 	"fmt"
-	"strconv"
 
 	"github.com/spf13/cobra"
 
@@ -42,16 +41,12 @@ func NewCmdTeacher() *cobra.Command {
 }
 
 type teacherListOpts struct {
-	departmentID  string
-	search        string
-	interactive   bool
-	noInteractive bool
-	page          int
-	limit         int
+	cmdutil.CatalogListOptions
+	departmentID cmdutil.CatalogID
 }
 
 func runTeacherList(cmd *cobra.Command, opts teacherListOpts) error {
-	useInteractive, err := cmdutil.ShouldUseInteractive(cmd, opts.interactive, opts.noInteractive, "department-id", "search", "page", "limit")
+	useInteractive, err := opts.UseInteractive(cmd)
 	if err != nil {
 		return err
 	}
@@ -65,15 +60,15 @@ func runTeacherList(cmd *cobra.Command, opts teacherListOpts) error {
 				Title:       "Teacher Search",
 				Description: "Search by teacher name, code, department, or leave blank for recent results.",
 				SearchLabel: "Teacher",
-				Search:      opts.search,
-				Limit:       opts.limit,
+				Search:      opts.Search,
+				Limit:       opts.Limit,
 			},
 			Columns: teacherListColumns(),
 			Fetch: func(result tui.SearchResult) (tui.TableResult, error) {
 				next := opts
-				next.search = result.Search
-				next.limit = result.Limit
-				next.page = result.Page
+				next.Search = result.Search
+				next.Limit = result.Limit
+				next.Page = result.Page
 				list, err := fetchTeacherList(c, next)
 				if err != nil {
 					return tui.TableResult{}, err
@@ -99,18 +94,15 @@ func runTeacherList(cmd *cobra.Command, opts teacherListOpts) error {
 
 func fetchTeacherList(c *api.TypedClient, opts teacherListOpts) (cmdutil.ListResult, error) {
 	params := openapi.ListTeachersParams{}
-	var err error
-	if params.DepartmentId, err = cmdutil.Int64PtrIfSet(opts.departmentID); err != nil {
-		return cmdutil.ListResult{}, err
-	}
-	params.Search = cmdutil.StringPtrIfSet(opts.search)
-	params.Page = cmdutil.Int64PtrIfPositive(opts.page)
-	params.PageSize = cmdutil.Int64PtrIfPositive(opts.limit)
+	params.DepartmentId = opts.departmentID.Optional()
+	params.Search = cmdutil.StringPtrIfSet(opts.Search)
+	params.Page = cmdutil.Int64PtrIfPositive(opts.Page)
+	params.PageSize = cmdutil.Int64PtrIfPositive(opts.Limit)
 	data, err := api.ParseResponse[openapi.PaginatedTeacherResponseSchema](c.ListTeachers(api.Ctx(), &params))
 	if err != nil {
 		return cmdutil.ListResult{}, err
 	}
-	return cmdutil.NewListResult(data, "data").FinalizeServerSide(opts.limit), nil
+	return cmdutil.NewListResult(data, "data").FinalizeServerSide(opts.Limit), nil
 }
 
 func teacherListColumns() []output.Column {
@@ -123,11 +115,8 @@ func teacherListColumns() []output.Column {
 }
 
 func addTeacherListFlags(cmd *cobra.Command, opts *teacherListOpts) {
-	cmd.Flags().StringVar(&opts.departmentID, "department-id", "", "Department ID")
-	cmd.Flags().StringVarP(&opts.search, "search", "s", "", "Search query")
-	cmd.Flags().BoolVarP(&opts.interactive, "interactive", "i", false, "Open the interactive search form")
-	cmd.Flags().BoolVar(&opts.noInteractive, "no-interactive", false, "Skip the interactive search form")
-	cmdutil.AddListFlags(cmd, &opts.page, &opts.limit)
+	cmd.Flags().Var(&opts.departmentID, "department-id", "Department ID")
+	opts.AddFlags(cmd)
 }
 
 func newCmdList() *cobra.Command {
@@ -135,6 +124,7 @@ func newCmdList() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:     "list",
 		Aliases: []string{"ls"},
+		Args:    cobra.NoArgs,
 		Short:   "List teachers",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return runTeacherList(cmd, opts)
@@ -157,13 +147,13 @@ func newCmdView() *cobra.Command {
 }
 
 func runTeacherView(cmd *cobra.Command, id string) error {
-	c, err := api.NewTypedClient(cmdutil.ServerFromCmd(cmd), false)
+	teacherID, err := cmdutil.ParseCatalogID("teacher ID", id)
 	if err != nil {
 		return err
 	}
-	teacherID, err := strconv.ParseInt(id, 10, 64)
+	c, err := api.NewTypedClient(cmdutil.ServerFromCmd(cmd), false)
 	if err != nil {
-		return fmt.Errorf("invalid teacher id %q: %w", id, err)
+		return err
 	}
 	data, err := api.ParseResponse[openapi.TeacherDetailSchema](c.GetTeacher(api.Ctx(), teacherID, nil))
 	if err != nil {

@@ -1,0 +1,79 @@
+package cmdutil
+
+import (
+	"fmt"
+	"strconv"
+	"strings"
+
+	"github.com/spf13/cobra"
+)
+
+// The academic catalog bounds both page numbers and page sizes.
+const (
+	CatalogMaxPage     = 100
+	CatalogMaxPageSize = 100
+)
+
+// ParseCatalogID validates a required identifier before a route is selected.
+func ParseCatalogID(label, value string) (int64, error) {
+	id, err := strconv.ParseUint(strings.TrimSpace(value), 10, 31)
+	if err != nil || id == 0 {
+		return 0, fmt.Errorf("%s must be a decimal integer between 1 and 2147483647", label)
+	}
+	return int64(id), nil
+}
+
+// CatalogID is an optional ID flag. An explicit empty value is invalid.
+type CatalogID int64
+
+func (id *CatalogID) Set(value string) error {
+	v, err := ParseCatalogID("ID", value)
+	if err != nil {
+		return err
+	}
+	*id = CatalogID(v)
+	return nil
+}
+
+func (CatalogID) Type() string { return "id" }
+
+func (id CatalogID) String() string {
+	if id == 0 {
+		return ""
+	}
+	return strconv.FormatInt(int64(id), 10)
+}
+
+func (id CatalogID) Optional() *int64 {
+	if id == 0 {
+		return nil
+	}
+	value := int64(id)
+	return &value
+}
+
+// CatalogListOptions is shared by the course, section and teacher lists.
+type CatalogListOptions struct {
+	Search                     string
+	Page, Limit                int
+	interactive, noInteractive bool
+}
+
+func (opts *CatalogListOptions) AddFlags(cmd *cobra.Command) {
+	flags := cmd.Flags()
+	flags.StringVarP(&opts.Search, "search", "s", "", "Search query")
+	flags.IntVarP(&opts.Page, "page", "p", 0, fmt.Sprintf("Page number (1-%d)", CatalogMaxPage))
+	flags.IntVarP(&opts.Limit, "limit", "L", 0, fmt.Sprintf("Results per page (1-%d)", CatalogMaxPageSize))
+	flags.BoolVarP(&opts.interactive, "interactive", "i", false, "Open the interactive search form")
+	flags.BoolVar(&opts.noInteractive, "no-interactive", false, "Skip the interactive search form")
+}
+
+func (opts CatalogListOptions) UseInteractive(cmd *cobra.Command) (bool, error) {
+	if cmd.Flags().Changed("page") && (opts.Page < 1 || opts.Page > CatalogMaxPage) {
+		return false, fmt.Errorf("--page must be between 1 and %d", CatalogMaxPage)
+	}
+	if cmd.Flags().Changed("limit") && (opts.Limit < 1 || opts.Limit > CatalogMaxPageSize) {
+		return false, fmt.Errorf("--limit must be between 1 and %d", CatalogMaxPageSize)
+	}
+	return ShouldUseInteractive(cmd, opts.interactive, opts.noInteractive)
+}
