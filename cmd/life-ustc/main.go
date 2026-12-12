@@ -8,10 +8,10 @@ import (
 )
 
 func main() {
-	cmd := root.NewCmdRoot()
-	if err := cmd.Execute(); err != nil {
+	cmd, err := root.NewCmdRoot().ExecuteC()
+	if err != nil {
 		output.Errorf("%s", err)
-		output.Hint("run 'life-ustc <command> --help' for usage information")
+		output.Hint("run '" + cmd.CommandPath() + " --help' for usage information")
 		os.Exit(1)
 	}
 }

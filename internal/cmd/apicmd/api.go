@@ -35,9 +35,8 @@ func NewCmdAPI() *cobra.Command {
 		Short: "Make a raw API request",
 		Long: `Make a raw request against the Life@USTC API.
 
-This is the escape hatch for endpoints that do not have a first-class command
-yet. It follows the same design intent as 'gh api': keep the command model
-clean, but always leave a low-level path open for scripting and exploration.`,
+Paths are relative to /api. Supplying fields or an input file selects POST
+unless you specify a method with --method.`,
 		Example: `  # Fetch the current semester
   life-ustc api catalog/semesters/current
 
@@ -45,7 +44,7 @@ clean, but always leave a low-level path open for scripting and exploration.`,
   life-ustc api workspace/todos -F title='Write report' -F priority=high
 
   # Send an exact JSON body from a file
-  life-ustc api -X POST todos --input ./todo.json
+  life-ustc api -X POST workspace/todos --input ./todo.json
 
   # Script a response with jq
   life-ustc api catalog/sections --jq '.data[].code'`,

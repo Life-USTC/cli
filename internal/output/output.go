@@ -25,6 +25,9 @@ type Opts struct {
 	NoColor bool
 	JQ      string // jq filter expression (implies JSON)
 	Verbose bool
+
+	compiledJQ   *gojq.Code
+	compiledExpr string
 }
 
 var Current = &Opts{Format: "table"}
@@ -65,12 +68,44 @@ func VerboseF(format string, a ...any) {
 
 // --- JQ filter ---
 
-// ApplyJQ applies a jq expression to data and prints results to stdout.
-// Returns an error if the expression is invalid.
-func ApplyJQ(data any, expr string) error {
+// Prepare validates output options before a command can perform a write.
+// A jq runtime error can still depend on the data returned by the server.
+func (o *Opts) Prepare() error {
+	if o.Format != "table" && o.Format != "json" {
+		return fmt.Errorf("invalid --format %q (choose table or json)", o.Format)
+	}
+	if o.JQ == "" {
+		return nil
+	}
+	program, err := compileJQ(o.JQ)
+	if err != nil {
+		return err
+	}
+	o.compiledExpr, o.compiledJQ = o.JQ, program
+	return nil
+}
+
+func compileJQ(expr string) (*gojq.Code, error) {
 	query, err := gojq.Parse(expr)
 	if err != nil {
-		return fmt.Errorf("invalid --jq expression: %w", err)
+		return nil, fmt.Errorf("invalid --jq expression: %w", err)
+	}
+	program, err := gojq.Compile(query)
+	if err != nil {
+		return nil, fmt.Errorf("invalid --jq expression: %w", err)
+	}
+	return program, nil
+}
+
+// ApplyJQ applies a jq expression to data and prints results to stdout.
+func ApplyJQ(data any, expr string) error {
+	query := Current.compiledJQ
+	if query == nil || expr != Current.compiledExpr {
+		var err error
+		query, err = compileJQ(expr)
+		if err != nil {
+			return err
+		}
 	}
 	normalized, err := normalizeJQInput(data)
 	if err != nil {

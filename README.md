@@ -5,11 +5,23 @@
 [server](https://github.com/Life-USTC/server)；域与能力名与 Web / Bot / MCP 同一棵树
 （[interface hierarchy](https://github.com/Life-USTC/server/blob/main/docs/policies/interface-hierarchy.yaml)）。
 
-## 面向谁
+## 快速上手
 
-- 习惯 shell 管理课表、待办、作业与订阅的同学
-- 需要脚本化调用 REST、或从官方教务站同步数据的用户
-- 做内容治理的管理员
+公开查询无需登录。下面两条命令分别显示当前学期和学期 ID。
+
+```bash
+life-ustc catalog semester current
+life-ustc api catalog/semesters/current --jq '.id'
+```
+
+查看个人待办前先登录。无浏览器环境可用 `life-ustc account login --device`。
+
+```bash
+life-ustc account login
+life-ustc workspace todo --pending
+```
+
+客户端会在执行命令前检查 `--format` 和 `--jq` 的语法及函数名。依赖返回值的筛选错误仍可能发生在请求完成后，重试写入前请先核对结果。
 
 ## 命令域
 
