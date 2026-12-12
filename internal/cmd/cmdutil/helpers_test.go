@@ -1,6 +1,7 @@
 package cmdutil
 
 import (
+	"math"
 	"testing"
 
 	"github.com/spf13/cobra"
@@ -471,5 +472,21 @@ func TestNewListResultBareArrayFallback(t *testing.T) {
 	list = list.FinalizeServerSide(0)
 	if list.Total != 2 {
 		t.Fatalf("bare array after finalize: total = %d, want 2", list.Total)
+	}
+}
+
+func TestClientPaginationRejectsInvalidNumbersWithoutOverflow(t *testing.T) {
+	rows := []map[string]any{{"id": 1}, {"id": 2}}
+	list := ListResult{Rows: rows}
+	for _, invalid := range [][2]int{{-1, 0}, {0, -1}, {1, 0}} {
+		if _, err := list.FinalizeClientSide(invalid[0], invalid[1]); err == nil {
+			t.Errorf("accepted --page %d --limit %d", invalid[0], invalid[1])
+		}
+	}
+	for _, numbers := range [][2]int{{math.MaxInt, 2}, {math.MaxInt, math.MaxInt}, {2, math.MaxInt}} {
+		page, total, number, err := PaginateRows(rows, numbers[0], numbers[1])
+		if err != nil || len(page) != 0 || total != len(rows) || number != numbers[0] {
+			t.Errorf("unexpected page for %v: %v, %d, %d, %v", numbers, page, total, number, err)
+		}
 	}
 }

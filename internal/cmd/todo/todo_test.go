@@ -451,7 +451,7 @@ func TestReportTodoBatchResults_AllSuccess(t *testing.T) {
 		{"id": "t1", "title": "First"},
 		{"id": "t2", "title": "Second"},
 	}
-	if err := reportTodoBatchResults(data, rows, true); err != nil {
+	if err := reportTodoBatchResults(data, []string{"t1", "t2"}, rows, true); err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
 }
@@ -463,11 +463,38 @@ func TestReportTodoBatchResults_PartialFailure(t *testing.T) {
 			map[string]any{"todoId": "t2", "success": false, "error": map[string]any{"message": "not found"}},
 		},
 	}
-	err := reportTodoBatchResults(data, []map[string]any{{"id": "t1", "title": "First"}}, true)
+	err := reportTodoBatchResults(data, []string{"t1", "t2"}, []map[string]any{{"id": "t1", "title": "First"}}, true)
 	if err == nil {
 		t.Fatal("expected error for partial failure, got nil")
 	}
 	if !strings.Contains(err.Error(), "t2: not found") {
 		t.Errorf("expected error to contain failed item, got %v", err)
+	}
+}
+
+func TestTodoDeadlinePrecision(t *testing.T) {
+	cmd := newCmdCreate()
+	for _, due := range []string{"2028-02-29", "2026-01-08 18:20", "2026-01-08T18:20:00.123Z", "2026-01-08T18:20:00+08:00"} {
+		if err := validateTodoFields(cmd, "title", "", "", due); err != nil {
+			t.Errorf("%q: %v", due, err)
+		}
+	}
+	for _, due := range []string{"2027-02-29", "2027-01-08 24:00", "2027-01-08T18:20:30.1234Z", "2027-01-08T18:20:30+08:60"} {
+		if err := validateTodoFields(cmd, "title", "", "", due); err == nil {
+			t.Errorf("unexpectedly accepted %q", due)
+		}
+	}
+}
+
+func TestTodoBatchResultsMustMatchEveryTargetOnce(t *testing.T) {
+	ok := map[string]any{"todoId": "t1", "success": true}
+	for _, results := range [][]any{
+		nil, {ok}, {ok, ok}, {ok, "unknown"},
+		{ok, map[string]any{"todoId": "other", "success": true}},
+		{ok, map[string]any{"todoId": "t2"}},
+	} {
+		if err := validateBatchResults([]string{"t1", "t2"}, results); err == nil {
+			t.Errorf("unexpectedly accepted batch response %v", results)
+		}
 	}
 }
