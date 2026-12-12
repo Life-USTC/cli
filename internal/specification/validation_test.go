@@ -260,8 +260,8 @@ func TestWireValidationRejectsRequestsOutsidePinnedSource(t *testing.T) {
 
 func TestIncompleteNumericSourceBoundsFailClosed(t *testing.T) {
 	for _, schema := range []*openapi3.Schema{
-		{ExclusiveMin: openapi3.ExclusiveBound{Bool: openapi3.Ptr(true)}},
-		{ExclusiveMax: openapi3.ExclusiveBound{Bool: openapi3.Ptr(true)}},
+		{ExclusiveMin: openapi3.ExclusiveBound{Bool: new(true)}},
+		{ExclusiveMax: openapi3.ExclusiveBound{Bool: new(true)}},
 	} {
 		if err := checkNumericBounds(schema, map[*openapi3.Schema]bool{}); err == nil {
 			t.Fatal("incomplete source bound passed")
@@ -272,8 +272,8 @@ func TestIncompleteNumericSourceBoundsFailClosed(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, schema := range []*openapi3.Schema{
-		{ExclusiveMin: openapi3.ExclusiveBound{Value: openapi3.Ptr(minimum)}},
-		{ExclusiveMax: openapi3.ExclusiveBound{Value: openapi3.Ptr(minimum)}},
+		{ExclusiveMin: openapi3.ExclusiveBound{Value: &minimum}},
+		{ExclusiveMax: openapi3.ExclusiveBound{Value: &minimum}},
 	} {
 		if err := checkNumericBounds(schema, map[*openapi3.Schema]bool{}); err != nil {
 			t.Fatal(err)
