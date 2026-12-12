@@ -32,6 +32,9 @@
 常用公开与账户命令示例：
 
 ```bash
+life-ustc catalog bus campuses
+life-ustc catalog bus next --from 1 --to 2
+life-ustc catalog bus timetable --day-type auto --from 1 --to 2
 life-ustc catalog young-event --active true --limit 20
 life-ustc catalog young-organizer list --search 学生会
 life-ustc catalog young-event date week 2026-09-15
@@ -45,6 +48,13 @@ life-ustc workspace subscription kind <section-jw-id> teaching_assistant
 life-ustc account client activity --limit 20
 life-ustc community user get <username-or-id>
 ```
+
+校车站点编号与教务校区编号不同，请先用 `catalog bus campuses` 查看。
+`catalog bus next` 按上车站和下车站查询，末班车后会显示下次发车的上海日期。
+脚本可用 `--jq '.nextDeparture'`，没有班次时结果为 `null`。
+`catalog bus timetable` 展示完整线路，默认包含所有运行日。用 `--day-type auto`
+选择上海当天的班次，或用 `weekday`、`saturday`、`sunday`、`weekend` 筛选。
+`--now` 接受带时区的时间或上海日期，例如 `2026-12-12T23:50:00+08:00`。
 
 客户端活动需要 `account.client-activity:read`，考试列表需要 `workspace.exam:read`。旧版本登录的用户需运行
 `life-ustc account login` 重新授权，刷新旧 token 不会增加权限。

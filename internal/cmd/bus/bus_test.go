@@ -1,263 +1,237 @@
 package bus
 
 import (
-	"bytes"
+	"encoding/json"
 	"io"
+	"net/http"
+	"net/http/httptest"
 	"os"
-	"regexp"
+	"slices"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/Life-USTC/CLI/internal/output"
 )
 
-// captureStdout redirects os.Stdout during fn and returns what was printed.
-func captureStdout(t *testing.T, fn func()) string {
+const timetable = `{
+  "campuses": [{"id":1,"namePrimary":"东区"},{"id":2,"nameCn":"西区"}],
+  "routes": [
+    {"id":1,"nameCn":"东区 → 北区 → 西区","stops":[
+      {"campus":{"id":1},"stopOrder":0},{"campus":{"id":3},"stopOrder":1},{"campus":{"id":2},"stopOrder":2}]},
+    {"id":8,"descriptionPrimary":"East Express","stops":[
+      {"campus":{"id":1},"stopOrder":0},{"campus":{"id":2},"stopOrder":1}]},
+    {"id":9,"stops":[{"campus":{"id":2},"stopOrder":0},{"campus":{"id":1},"stopOrder":1}]}
+  ],
+  "trips": [
+    {"id":6946,"routeId":1,"dayType":"weekday","departureMinutes":450,"departureTime":"07:30"},
+    {"id":7051,"routeId":1,"dayType":"saturday","departureMinutes":450,"departureTime":"07:30","arrivalTime":"07:40",
+     "stopTimes":[{"campusId":1,"campusName":"East","minutesSinceMidnight":450},
+       {"campusId":3,"campusName":"North","isPassThrough":true},{"campusId":2,"campusName":"West","minutesSinceMidnight":460}]},
+    {"id":7052,"routeId":1,"dayType":"saturday","departureMinutes":660,"departureTime":"11:00",
+     "stopTimes":[{"campusId":3,"campusName":"North","minutesSinceMidnight":665}]},
+    {"id":7081,"routeId":8,"dayType":"saturday","departureMinutes":410,"departureTime":"06:50"},
+    {"id":7130,"routeId":8,"dayType":"sunday","departureMinutes":410,"departureTime":"06:50"},
+    {"id":7311,"routeId":9,"dayType":"saturday","departureMinutes":400,"departureTime":"06:40"}
+  ],
+  "notice":{"message":"Check the holiday timetable."}
+}`
+
+const overnight = `{
+  "timeZone":"Asia/Shanghai","atTime":"2026-12-12T15:50:00Z","dayType":"saturday","departures":[],
+  "nextDeparture":{"tripId":7130,"serviceDate":"2026-12-13","dayType":"sunday","status":"upcoming",
+    "originCampus":{"id":1,"namePrimary":"东区"},"destinationCampus":{"id":2,"namePrimary":"西区"},
+    "route":{"id":8,"nameCn":"高新班车"},"departureTime":"06:50","arrivalTime":"07:00","arrivalEstimated":true,
+    "minutesUntilDeparture":420,"departureAtMs":1797115800000,"arrivalAtMs":1797116400000}
+}`
+
+func executeBus(t *testing.T, response string, opts output.Opts, args ...string) (string, error) {
 	t.Helper()
-	r, w, err := os.Pipe()
+	t.Setenv("LIFE_USTC_CONFIG_DIR", t.TempDir())
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if response == "" {
+			t.Error("invalid input reached the server")
+		}
+		if r.Method != http.MethodGet || r.Header.Get("Authorization") != "" {
+			t.Error("expected a public GET")
+		}
+		if len(args) != 0 && args[0] == "next" {
+			query := r.URL.Query()
+			if r.URL.Path != "/api/catalog/bus/next" || query.Get("originCampusId") != "1" ||
+				query.Get("destinationCampusId") != "2" || query.Get("limit") != "1" {
+				t.Errorf("unexpected next request %s", r.URL)
+			}
+			var wantTime string
+			if i := slices.Index(args, "--now"); i >= 0 {
+				wantTime = args[i+1]
+			}
+			if query.Get("atTime") != wantTime || query.Has("atTime") != (wantTime != "") {
+				t.Errorf("unexpected atTime in %s", r.URL)
+			}
+		} else if r.URL.Path != "/api/catalog/bus" {
+			t.Errorf("unexpected timetable request %s", r.URL)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, response)
+	}))
+	defer server.Close()
+
+	file, err := os.CreateTemp(t.TempDir(), "bus")
 	if err != nil {
-		t.Fatalf("os.Pipe: %v", err)
+		t.Fatal(err)
 	}
-	old := os.Stdout
-	os.Stdout = w
+	stdout, current := os.Stdout, output.Current
+	os.Stdout, output.Current = file, &opts
+	defer func() { os.Stdout, output.Current = stdout, current; _ = file.Close() }()
 
-	fn()
-
-	_ = w.Close()
-	os.Stdout = old
-
-	var buf bytes.Buffer
-	if _, err := io.Copy(&buf, r); err != nil {
-		t.Fatalf("io.Copy: %v", err)
+	cmd := NewCmdBus()
+	cmd.PersistentFlags().String("server", server.URL, "")
+	cmd.SilenceErrors, cmd.SilenceUsage = true, true
+	cmd.SetArgs(args)
+	err = cmd.Execute()
+	body, readErr := os.ReadFile(file.Name())
+	if readErr != nil {
+		t.Fatal(readErr)
 	}
-	_ = r.Close()
-	return buf.String()
+	return string(body), err
 }
 
-// stripANSI removes ANSI escape sequences so assertions are colour-independent.
-var ansiRe = regexp.MustCompile(`\x1b\[[0-9;]*m`)
-
-func stripANSI(s string) string { return ansiRe.ReplaceAllString(s, "") }
-
-// ── renderBus ─────────────────────────────────────────────────────────────────
-
-func TestRenderBus_NilData(t *testing.T) {
-	out := stripANSI(captureStdout(t, func() { renderBus(nil) }))
-	if !strings.Contains(out, "No bus schedules found.") {
-		t.Errorf("nil data: expected 'No bus schedules found.', got %q", out)
+func TestCampusesUseShuttleIDs(t *testing.T) {
+	out, err := executeBus(t, timetable, output.Opts{}, "campuses")
+	if err != nil || !strings.Contains(out, "东区") || !strings.Contains(out, "西区") {
+		t.Fatalf("campus list = %q, err = %v", out, err)
+	}
+	out, err = executeBus(t, timetable, output.Opts{JQ: "[.[].id]"}, "campuses")
+	if err != nil || strings.TrimSpace(out) != "[1,2]" {
+		t.Fatalf("campus IDs = %q, err = %v", out, err)
 	}
 }
 
-func TestRenderBus_EmptyMap(t *testing.T) {
-	out := stripANSI(captureStdout(t, func() { renderBus(map[string]any{}) }))
-	if !strings.Contains(out, "No bus schedules found.") {
-		t.Errorf("empty map: expected 'No bus schedules found.', got %q", out)
+func TestTimetableServiceDays(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		day  string
+		now  string
+		want string
+	}{
+		{"Saturday", "auto", "2026-12-12T06:00:00+08:00", "[7081,7051,7052]"},
+		{"Friday UTC", "auto", "2026-12-11T22:00:00Z", "[7081,7051,7052]"},
+		{"Sunday", "auto", "2026-12-12T22:00:00Z", "[7130]"},
+		{"Monday", "auto", "2026-12-13T22:00:00Z", "[6946]"},
+		{"Saturday only", "saturday", "2026-12-13", "[7081,7051,7052]"},
+		{"Sunday only", "sunday", "2026-12-12", "[7130]"},
+		{"Both weekend days", "weekend", "2026-12-12", "[7081,7130,7051,7052]"},
+		{"At departure", "auto", "2026-12-11T22:50:00Z", "[7081,7051,7052]"},
+		{"Just departed", "auto", "2026-12-11T22:50:01Z", "[7051,7052]"},
+		{"After hours", "auto", "2026-12-12T23:50:00+08:00", "[]"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			out, err := executeBus(t, timetable, output.Opts{JQ: "[.trips[].id]"}, "timetable", "--from", "1", "--to", "2",
+				"--now", tc.now, "--day-type", tc.day)
+			if err != nil || strings.TrimSpace(out) != tc.want {
+				t.Fatalf("trips = %q, err = %v, want %s", out, err, tc.want)
+			}
+		})
 	}
 }
 
-func TestRenderBus_EmptyTripsList(t *testing.T) {
-	data := map[string]any{
-		"routes": []any{},
-		"trips":  []any{},
-	}
-	out := stripANSI(captureStdout(t, func() { renderBus(data) }))
-	if !strings.Contains(out, "No bus schedules found.") {
-		t.Errorf("empty trips: expected 'No bus schedules found.', got %q", out)
+func TestCampusTimeUsesShanghaiWithoutOverride(t *testing.T) {
+	now := time.Date(2026, 12, 11, 22, 0, 0, 0, time.UTC)
+	got, err := campusTime("", now)
+	if err != nil || got.Location().String() != "Asia/Shanghai" || got.Weekday() != time.Saturday || got.Hour() != 6 {
+		t.Fatalf("campus time = %v, err = %v", got, err)
 	}
 }
 
-func TestRenderBus_RoutesButNoTrips(t *testing.T) {
-	data := map[string]any{
-		"routes": []any{
-			map[string]any{"id": float64(1), "nameCn": "东区-西区"},
-		},
-	}
-	out := stripANSI(captureStdout(t, func() { renderBus(data) }))
-	if !strings.Contains(out, "No bus schedules found.") {
-		t.Errorf("routes but no trips: expected 'No bus schedules found.', got %q", out)
-	}
-}
-
-func TestRenderBus_UnknownRouteIdFallback(t *testing.T) {
-	data := map[string]any{
-		"routes": []any{},
-		"trips": []any{
-			map[string]any{
-				"routeId":       float64(99),
-				"departureTime": "08:00",
-			},
-		},
-	}
-	out := stripANSI(captureStdout(t, func() { renderBus(data) }))
-	if !strings.Contains(out, "Route 99") {
-		t.Errorf("unknown routeId: expected 'Route 99', got %q", out)
+func TestTimetableFiltersBeforeLimit(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		args []string
+		want string
+	}{
+		{"bus includes all days by default", []string{"--from", "1", "--to", "2", "--now", "2026-12-12"}, "[7081,7130,6946,7051,7052]"},
+		{"earliest across routes", []string{"timetable", "--day-type", "auto", "--from", "1", "--to", "2", "--now", "2026-12-12", "--limit", "1"}, "[7081]"},
+		{"reverse direction", []string{"timetable", "--from", "2", "--to", "1", "--all"}, "[7311]"},
+		{"show departed", []string{"q", "--from", "1", "--to", "2", "--day-type", "saturday", "--now", "2026-12-12T23:50:00+08:00", "--show-departed"}, "[7081,7051,7052]"},
+		{"intermediate boarding", []string{"timetable", "--from", "3", "--to", "2", "--day-type", "saturday", "--now", "2026-12-12T11:02:00+08:00", "--limit", "1"}, "[7052]"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := executeBus(t, timetable, output.Opts{JQ: "[.trips[].id]"}, tc.args...)
+			if err != nil || strings.TrimSpace(got) != tc.want {
+				t.Fatalf("trips = %q, err = %v, want %s", got, err, tc.want)
+			}
+		})
 	}
 }
 
-func TestRenderBus_NameCnPreferredOverNamePrimary(t *testing.T) {
-	data := map[string]any{
-		"routes": []any{
-			map[string]any{
-				"id":          float64(3),
-				"nameCn":      "中区班车",
-				"namePrimary": "Central Bus",
-			},
-		},
-		"trips": []any{
-			map[string]any{"routeId": float64(3), "departureTime": "09:00"},
-		},
+func TestTimetableShowsDayAndGroupsFullRoutes(t *testing.T) {
+	out, err := executeBus(t, timetable, output.Opts{}, "timetable", "--day-type", "saturday", "--all")
+	if err != nil {
+		t.Fatal(err)
 	}
-	out := stripANSI(captureStdout(t, func() { renderBus(data) }))
-	if !strings.Contains(out, "中区班车") {
-		t.Errorf("expected nameCn %q to be used, got %q", "中区班车", out)
+	for _, want := range []string{"东区 → 北区 → 西区", "East Express", "Route 9", "07:30 → 07:40", "11:00", "saturday", "(East → West)", "Check the holiday timetable."} {
+		if !strings.Contains(out, want) {
+			t.Errorf("missing %q in %q", want, out)
+		}
+	}
+	if strings.Contains(out, "East → North") || strings.Count(out, "东区 → 北区 → 西区") != 1 {
+		t.Errorf("unexpected stop or duplicate route in %q", out)
 	}
 }
 
-func TestRenderBus_NamePrimaryFallbackWhenNoCn(t *testing.T) {
-	data := map[string]any{
-		"routes": []any{
-			map[string]any{
-				"id":          float64(5),
-				"namePrimary": "North Loop",
-			},
-		},
-		"trips": []any{
-			map[string]any{"routeId": float64(5), "departureTime": "10:00"},
-		},
+func TestNextUsesDatedTripAfterServiceEnds(t *testing.T) {
+	args := []string{"next", "--from", "1", "--to", "2", "--now", "2026-12-12T23:50:00+08:00"}
+	out, err := executeBus(t, overnight, output.Opts{}, args...)
+	if err != nil {
+		t.Fatal(err)
 	}
-	out := stripANSI(captureStdout(t, func() { renderBus(data) }))
-	if !strings.Contains(out, "North Loop") {
-		t.Errorf("expected namePrimary fallback, got %q", out)
+	for _, want := range []string{"东区 → 西区", "2026-12-13", "06:50 → 07:00 (estimated)", "Asia/Shanghai", "420 min", "高新班车"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("missing %q in %q", want, out)
+		}
 	}
-}
-
-func TestRenderBus_TripsGroupedByRoute(t *testing.T) {
-	data := map[string]any{
-		"routes": []any{
-			map[string]any{"id": float64(1), "nameCn": "Route-One"},
-			map[string]any{"id": float64(2), "nameCn": "Route-Two"},
-		},
-		"trips": []any{
-			map[string]any{"routeId": float64(1), "departureTime": "08:00"},
-			map[string]any{"routeId": float64(2), "departureTime": "09:00"},
-			map[string]any{"routeId": float64(1), "departureTime": "10:00"},
-		},
+	out, err = executeBus(t, overnight, output.Opts{Format: "json"}, args...)
+	if err != nil {
+		t.Fatal(err)
 	}
-	out := stripANSI(captureStdout(t, func() { renderBus(data) }))
-	// Both route headers appear
-	if !strings.Contains(out, "Route-One") {
-		t.Errorf("expected 'Route-One' header, got %q", out)
+	var result struct {
+		NextDeparture struct {
+			ServiceDate                string
+			TripID                     int
+			DepartureAtMs, ArrivalAtMs int64
+		}
 	}
-	if !strings.Contains(out, "Route-Two") {
-		t.Errorf("expected 'Route-Two' header, got %q", out)
+	if err := json.Unmarshal([]byte(out), &result); err != nil {
+		t.Fatal(err)
 	}
-	// Both trip times appear
-	if !strings.Contains(out, "08:00") || !strings.Contains(out, "10:00") {
-		t.Errorf("expected both trips for Route-One, got %q", out)
+	trip := result.NextDeparture
+	if trip.ServiceDate != "2026-12-13" || trip.TripID != 7130 || trip.DepartureAtMs != 1797115800000 || trip.ArrivalAtMs != 1797116400000 {
+		t.Fatalf("lost dated fields in %s", out)
 	}
 }
 
-func TestRenderBus_NoticeShown(t *testing.T) {
-	data := map[string]any{
-		"trips": []any{
-			map[string]any{"routeId": float64(1), "departureTime": "08:00"},
-		},
-		"notice": map[string]any{
-			"message": "Service may be disrupted today.",
-		},
+func TestNextEmptyAndUndatedResults(t *testing.T) {
+	args := []string{"next", "--from", "1", "--to", "2"}
+	out, err := executeBus(t, `{"timeZone":"Asia/Shanghai","nextDeparture":null,"message":"No matching route."}`, output.Opts{}, args...)
+	if err != nil || !strings.Contains(out, "No matching route.") {
+		t.Fatalf("out=%q err=%v", out, err)
 	}
-	out := stripANSI(captureStdout(t, func() { renderBus(data) }))
-	if !strings.Contains(out, "Service may be disrupted today.") {
-		t.Errorf("expected notice message, got %q", out)
-	}
-}
-
-// Bug: data["notice"] is a non-map value — should not panic.
-func TestRenderBus_NoticeNotAMap_NoPanic(t *testing.T) {
-	data := map[string]any{
-		"trips":  []any{},
-		"notice": "plain string notice",
-	}
-	// Must not panic; notice is silently dropped.
-	captureStdout(t, func() { renderBus(data) })
-}
-
-// ── printTripLine ─────────────────────────────────────────────────────────────
-
-func TestPrintTripLine_BothDepAndArr(t *testing.T) {
-	trip := map[string]any{
-		"departureTime": "08:00",
-		"arrivalTime":   "09:00",
-	}
-	out := stripANSI(captureStdout(t, func() { printTripLine(trip, false, "") }))
-	if !strings.Contains(out, "08:00 → 09:00") {
-		t.Errorf("expected dep→arr format, got %q", out)
+	for _, response := range []string{`{"departures":[]}`, `{"timeZone":"Asia/Shanghai","nextDeparture":{"departureTime":"06:50"}}`} {
+		out, err := executeBus(t, response, output.Opts{Format: "json"}, args...)
+		if err == nil || out != "" {
+			t.Fatalf("undated result should fail, got %q, %v", out, err)
+		}
 	}
 }
 
-func TestPrintTripLine_OnlyDep(t *testing.T) {
-	trip := map[string]any{"departureTime": "08:30"}
-	out := stripANSI(captureStdout(t, func() { printTripLine(trip, false, "") }))
-	if !strings.Contains(out, "08:30") {
-		t.Errorf("expected dep time, got %q", out)
+func TestInvalidBusInputNeverCallsServer(t *testing.T) {
+	for _, args := range [][]string{
+		{"next", "--from", "1"}, {"next", "--from", "0", "--to", "1"}, {"next", "--from", "1", "--to", "1"},
+		{"next", "--from", "1", "--to", "2", "--now", "yesterday"}, {"timetable", "--day-type", "holiday"},
+		{"timetable", "--limit", "-1"}, {"timetable", "--to", "-2"}, {"--now", "2026-02-30"},
+	} {
+		if _, err := executeBus(t, "", output.Opts{}, args...); err == nil {
+			t.Errorf("accepted invalid arguments %v", args)
+		}
 	}
-	if strings.Contains(out, "→") {
-		t.Errorf("unexpected arrow with only dep, got %q", out)
-	}
-}
-
-func TestPrintTripLine_OnlyArr(t *testing.T) {
-	trip := map[string]any{"arrivalTime": "09:30"}
-	out := stripANSI(captureStdout(t, func() { printTripLine(trip, false, "") }))
-	if !strings.Contains(out, "09:30") {
-		t.Errorf("expected arrival time, got %q", out)
-	}
-	if strings.Contains(out, "→") {
-		t.Errorf("unexpected arrow with only arr, got %q", out)
-	}
-}
-
-func TestPrintTripLine_PassThroughStopsSkipped(t *testing.T) {
-	trip := map[string]any{
-		"departureTime": "08:00",
-		"stopTimes": []any{
-			map[string]any{"campusName": "East", "isPassThrough": false},
-			map[string]any{"campusName": "Mid", "isPassThrough": true},
-			map[string]any{"campusName": "West", "isPassThrough": false},
-		},
-	}
-	out := stripANSI(captureStdout(t, func() { printTripLine(trip, false, "") }))
-	if strings.Contains(out, "Mid") {
-		t.Errorf("pass-through stop 'Mid' should not appear, got %q", out)
-	}
-	if !strings.Contains(out, "East") || !strings.Contains(out, "West") {
-		t.Errorf("non-pass-through stops should appear, got %q", out)
-	}
-}
-
-func TestPrintTripLine_EmptyStopTimes(t *testing.T) {
-	trip := map[string]any{
-		"departureTime": "07:00",
-		"stopTimes":     []any{},
-	}
-	out := stripANSI(captureStdout(t, func() { printTripLine(trip, false, "") }))
-	if !strings.Contains(out, "07:00") {
-		t.Errorf("expected dep time, got %q", out)
-	}
-	if strings.Contains(out, "(") {
-		t.Errorf("no stop parens expected for empty stopTimes, got %q", out)
-	}
-}
-
-func TestPrintTripLine_LabelShown(t *testing.T) {
-	trip := map[string]any{"departureTime": "08:00"}
-	out := stripANSI(captureStdout(t, func() { printTripLine(trip, false, "next") }))
-	if !strings.Contains(out, "next") {
-		t.Errorf("expected label 'next', got %q", out)
-	}
-}
-
-func TestPrintTripLine_HighlightDoesNotPanic(t *testing.T) {
-	trip := map[string]any{"departureTime": "08:00"}
-	// highlight=true should not panic; output differences are terminal-dependent.
-	captureStdout(t, func() { printTripLine(trip, true, "") })
-	captureStdout(t, func() { printTripLine(trip, false, "") })
 }
