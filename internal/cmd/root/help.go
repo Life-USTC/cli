@@ -74,11 +74,11 @@ func renderHelp(w io.Writer, cmd *cobra.Command) {
 
 	_, _ = fmt.Fprintln(w)
 	printSectionTitle(w, "LEARN MORE")
-	learnPath := cmd.CommandPath()
-	if cmd.HasSubCommands() {
-		learnPath += " <subcommand>"
+	if cmd.HasAvailableSubCommands() {
+		_, _ = fmt.Fprintf(w, "  Use `%s <subcommand> --help` for a specific command.\n", cmd.CommandPath())
+	} else if parent := cmd.Parent(); parent != nil {
+		_, _ = fmt.Fprintf(w, "  Use `%s --help` to see related commands.\n", parent.CommandPath())
 	}
-	_, _ = fmt.Fprintf(w, "  Use `%s --help` for more information about a command.\n", learnPath)
 }
 
 type commandGroup struct {
