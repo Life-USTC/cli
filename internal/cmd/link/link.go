@@ -2,7 +2,9 @@ package link
 
 import (
 	"context"
+	"errors"
 	"net/http"
+	"strings"
 
 	"github.com/spf13/cobra"
 
@@ -13,16 +15,30 @@ import (
 )
 
 func NewCmdCatalogLink() *cobra.Command {
-	return &cobra.Command{
+	var query, locale string
+	cmd := &cobra.Command{
 		Use:   "link",
-		Short: "List public campus links",
-		Args:  cobra.NoArgs,
+		Short: "Browse and search public campus links",
+		Example: `  life-ustc catalog link
+  life-ustc catalog link -q tushuguan --locale zh-cn
+  life-ustc catalog link --query library --locale en-us --jq '.links[].url'`,
+		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
+			params := openapi.CatalogLinkListParams{
+				Query:  strings.TrimSpace(query),
+				Locale: openapi.CatalogLinkListResponseSchemaLinksLocale(strings.ToLower(strings.TrimSpace(locale))),
+			}
+			if cmd.Flags().Changed("query") && params.Query == "" {
+				return errors.New("--query requires a keyword, for example --query library")
+			}
+			if cmd.Flags().Changed("locale") && !params.Locale.Valid() {
+				return errors.New("--locale must be zh-cn or en-us")
+			}
 			client, err := api.NewTypedClient(cmdutil.ServerFromCmd(cmd), false)
 			if err != nil {
 				return err
 			}
-			data, err := api.ParseResponse[openapi.CatalogLinkListResponseSchema](client.CatalogLinkList(api.Ctx()))
+			data, err := api.ParseResponse[openapi.CatalogLinkListResponseSchema](client.CatalogLinkList(api.Ctx(), params.Edit))
 			if err != nil {
 				return err
 			}
@@ -35,6 +51,9 @@ func NewCmdCatalogLink() *cobra.Command {
 			}, list.Total, list.Page)
 		},
 	}
+	cmd.Flags().StringVarP(&query, "query", "q", "", "Match words in titles, descriptions, URLs or pinyin")
+	cmd.Flags().StringVar(&locale, "locale", "", "Link language (zh-cn or en-us)")
+	return cmd
 }
 
 func NewCmdWorkspaceLinkPin() *cobra.Command {

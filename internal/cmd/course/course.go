@@ -96,7 +96,7 @@ func runCourseList(cmd *cobra.Command, opts courseListOpts) error {
 
 func fetchCourseList(c *api.TypedClient, opts courseListOpts) (cmdutil.ListResult, error) {
 	params := openapi.ListCoursesParams{}
-	params.Search = cmdutil.StringPtrIfSet(opts.Search)
+	params.Search, params.Name = opts.SearchFilters()
 	params.EducationLevelId = opts.educationLevelID.Optional()
 	params.CategoryId = opts.categoryID.Optional()
 	params.ClassTypeId = opts.classTypeID.Optional()

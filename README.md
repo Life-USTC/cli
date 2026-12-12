@@ -59,6 +59,9 @@ life-ustc workspace todo create --help --json
 life-ustc catalog bus campuses
 life-ustc catalog bus next --from 1 --to 2
 life-ustc catalog bus timetable --day-type auto --from 1 --to 2
+life-ustc catalog teacher -s 张 --limit 5
+life-ustc catalog link -q tushuguan --locale zh-cn
+life-ustc catalog link --query library --locale en-us --jq '.links[].url'
 life-ustc catalog young-event --active true --limit 20
 life-ustc catalog young-organizer list --search 学生会
 life-ustc catalog young-event date week 2026-09-15

@@ -23,6 +23,7 @@ func NewCmdTeacher() *cobra.Command {
 
   # Search teachers by name
   life-ustc catalog teacher -s "zhang"
+  life-ustc catalog teacher -s 张 --limit 5
 
   # Open teacher search TUI in an interactive terminal
   life-ustc catalog teacher
@@ -95,7 +96,7 @@ func runTeacherList(cmd *cobra.Command, opts teacherListOpts) error {
 func fetchTeacherList(c *api.TypedClient, opts teacherListOpts) (cmdutil.ListResult, error) {
 	params := openapi.ListTeachersParams{}
 	params.DepartmentId = opts.departmentID.Optional()
-	params.Search = cmdutil.StringPtrIfSet(opts.Search)
+	params.Search, params.Name = opts.SearchFilters()
 	params.Page = cmdutil.Int64PtrIfPositive(opts.Page)
 	params.PageSize = cmdutil.Int64PtrIfPositive(opts.Limit)
 	data, err := api.ParseResponse[openapi.PaginatedTeacherResponseSchema](c.ListTeachers(api.Ctx(), &params))
