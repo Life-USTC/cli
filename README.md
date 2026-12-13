@@ -125,6 +125,17 @@ life-ustc account client activity --limit 20
 life-ustc community user get <username-or-id>
 ```
 
+### Young 通知
+
+登录后先查看未读通知，将要处理的那条通知的 `Notification ID` 保存到变量 `notification_id`。同一条通知中的 `Young ID` 是活动编号，`Organizer ID` 是主办方编号。
+
+```bash
+life-ustc workspace young-notification list --unread --limit 10
+life-ustc workspace young-notification read "$notification_id" --json
+```
+
+若未收到对应编号的成功确认，先用 `life-ustc workspace young-notification list` 查看全部通知的已读状态。列表时间按北京时间显示，`--json` 和 `--jq` 保留原始时间戳。
+
 ### 待办、作业与脚本
 
 先用 `life-ustc account login` 登录。日期可写为 `YYYY-MM-DD`，无时区的日期时间按上海时间解释。脚本中可直接使用带时区的时刻。
