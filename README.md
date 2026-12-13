@@ -233,6 +233,8 @@ life-ustc catalog young-event --search "摄影 图书馆" --limit 5
 
 在新闻公告列表中复制 `ID`，用 `catalog publication get <publication-id>` 打开详情。若只看指定来源，可重复使用 `--source` 或用逗号分隔多个来源编号。
 
+开发版的公告详情会按原顺序列出文件名和完整的公开链接。可直接复制链接，命令不会自动下载附件。`--json` 和 `--jq` 保留服务器返回的原始路径。
+
 ### 从 Young 活动列表查看详情
 
 活动详情使用列表中的 `Young ID`。以下命令在 `v0.3.0` 和开发版均可使用。它读取第一条活动的地点，列表为空时跳过详情查询。
