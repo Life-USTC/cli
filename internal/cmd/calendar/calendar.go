@@ -18,8 +18,9 @@ func NewCmdSubscription() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "subscription [command]",
 		Short: "Manage section subscriptions",
-		Long: `Manage your section subscriptions. The kind command accepts an external
-section JW ID; add and remove accept section database IDs or course codes.`,
+		Long: `Use preview to find the right section. Preview, add and remove treat
+positional numbers as internal section IDs. Use --code for numeric course
+codes. Import treats every argument as a code. Kind accepts a section JW ID.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return runCalendarGet(cmd)
@@ -27,15 +28,11 @@ section JW ID; add and remove accept section database IDs or course codes.`,
 	}
 	list := newCmdGet()
 	list.Use = "list"
-	preview := newCmdQuery()
-	preview.Use = "preview <section-id-or-code>..."
-	importCmd := newCmdImportCodes()
-	importCmd.Use = "import <code>..."
 	cmd.AddCommand(list)
-	cmd.AddCommand(preview)
-	cmd.AddCommand(newCmdAdd())
-	cmd.AddCommand(newCmdRemove())
-	cmd.AddCommand(importCmd)
+	cmd.AddCommand(newSelectionCommand("preview", "Review sections without changing subscriptions", ""))
+	cmd.AddCommand(newSelectionCommand("add", "Subscribe to sections", openapi.CalendarSubscriptionBatchRequestSchemaActionAdd))
+	cmd.AddCommand(newSelectionCommand("remove", "Unsubscribe from sections", openapi.CalendarSubscriptionBatchRequestSchemaActionRemove))
+	cmd.AddCommand(newSelectionCommand("import", "Subscribe by section or course code", openapi.CalendarSubscriptionBatchRequestSchemaActionAdd))
 	cmd.AddCommand(newCmdKind())
 	return cmd
 }
@@ -152,142 +149,11 @@ func newCmdGet() *cobra.Command {
 	return &cobra.Command{
 		Use:   "get",
 		Short: "Show your calendar subscription",
+		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return runCalendarGet(cmd)
 		},
 	}
-}
-
-func newCmdAdd() *cobra.Command {
-	var semesterID string
-	cmd := &cobra.Command{
-		Use:   "add <section-id-or-code>...",
-		Short: "Add calendar section subscriptions",
-		Args:  cobra.MinimumNArgs(1),
-		RunE: func(cmd *cobra.Command, args []string) error {
-			return runCalendarBatch(cmd, args, openapi.CalendarSubscriptionBatchRequestSchemaActionAdd, semesterID)
-		},
-	}
-	cmd.Flags().StringVar(&semesterID, "semester-id", "", "Semester ID to narrow code matches")
-	return cmd
-}
-
-func newCmdRemove() *cobra.Command {
-	var semesterID string
-	cmd := &cobra.Command{
-		Use:   "remove <section-id-or-code>...",
-		Short: "Remove calendar section subscriptions",
-		Args:  cobra.MinimumNArgs(1),
-		RunE: func(cmd *cobra.Command, args []string) error {
-			return runCalendarBatch(cmd, args, openapi.CalendarSubscriptionBatchRequestSchemaActionRemove, semesterID)
-		},
-	}
-	cmd.Flags().StringVar(&semesterID, "semester-id", "", "Semester ID to narrow code matches")
-	return cmd
-}
-
-func newCmdQuery() *cobra.Command {
-	var semesterID string
-	cmd := &cobra.Command{
-		Use:   "query <section-id-or-code>...",
-		Short: "Search sections for calendar subscription changes",
-		Args:  cobra.MinimumNArgs(1),
-		RunE: func(cmd *cobra.Command, args []string) error {
-			c, err := api.NewTypedClient(cmdutil.ServerFromCmd(cmd), true)
-			if err != nil {
-				return err
-			}
-			sectionIds, codes, err := splitCalendarRefs(args)
-			if err != nil {
-				return err
-			}
-			body := openapi.QueryCalendarSubscriptionSectionsJSONRequestBody{}
-			if len(sectionIds) > 0 {
-				body.SectionIds = &sectionIds
-			}
-			if len(codes) > 0 {
-				body.Codes = &codes
-			}
-			if semesterID != "" {
-				semester := openapi.CalendarSubscriptionQueryRequestSchema_SemesterId{}
-				_ = semester.FromCalendarSubscriptionQueryRequestSchemaSemesterId0(semesterID)
-				body.SemesterId = &semester
-			}
-			data, err := api.ParseResponse[openapi.CalendarSubscriptionQueryResponseSchema](c.QueryCalendarSubscriptionSections(cmd.Context(), body))
-			if err != nil {
-				return err
-			}
-			return outputCalendarMatchResult(data, "Matched")
-		},
-	}
-	cmd.Flags().StringVar(&semesterID, "semester-id", "", "Semester ID to narrow code matches")
-	return cmd
-}
-
-func newCmdImportCodes() *cobra.Command {
-	var semesterID string
-	cmd := &cobra.Command{
-		Use:   "import-codes <code>...",
-		Short: "Import section or course codes into calendar subscriptions",
-		Long:  "Resolve section or course codes to Life@USTC sections and add them to your calendar subscriptions.",
-		Args:  cobra.MinimumNArgs(1),
-		RunE: func(cmd *cobra.Command, args []string) error {
-			return runCalendarBatch(cmd, args, openapi.CalendarSubscriptionBatchRequestSchemaActionAdd, semesterID)
-		},
-	}
-	cmd.Flags().StringVar(&semesterID, "semester-id", "", "Semester ID to narrow the match")
-	return cmd
-}
-
-func runCalendarBatch(cmd *cobra.Command, args []string, action openapi.CalendarSubscriptionBatchRequestSchemaAction, semesterID string) error {
-	c, err := api.NewTypedClient(cmdutil.ServerFromCmd(cmd), true)
-	if err != nil {
-		return err
-	}
-	sectionIds, codes, err := splitCalendarRefs(args)
-	if err != nil {
-		return err
-	}
-	body := openapi.BatchUpdateCalendarSubscriptionJSONRequestBody{
-		Action: action,
-	}
-	if len(sectionIds) > 0 {
-		body.SectionIds = &sectionIds
-	}
-	if len(codes) > 0 {
-		body.Codes = &codes
-	}
-	if semesterID != "" {
-		semester := openapi.CalendarSubscriptionBatchRequestSchema_SemesterId{}
-		_ = semester.FromCalendarSubscriptionBatchRequestSchemaSemesterId0(semesterID)
-		body.SemesterId = &semester
-	}
-	data, err := api.ParseResponse[openapi.CalendarSubscriptionBatchResponseSchema](c.BatchUpdateCalendarSubscription(cmd.Context(), body))
-	if err != nil {
-		return err
-	}
-	return outputCalendarBatchResult(data)
-}
-
-func splitCalendarRefs(args []string) ([]int, []string, error) {
-	sectionIds := make([]int, 0, len(args))
-	codes := make([]string, 0, len(args))
-	for _, arg := range args {
-		value := strings.TrimSpace(arg)
-		if value == "" {
-			continue
-		}
-		id, err := strconv.Atoi(value)
-		if err == nil {
-			if id <= 0 {
-				return nil, nil, fmt.Errorf("invalid section ID %q", arg)
-			}
-			sectionIds = append(sectionIds, id)
-			continue
-		}
-		codes = append(codes, value)
-	}
-	return sectionIds, codes, nil
 }
 
 func outputCalendarBatchResult(data any) error {
@@ -300,32 +166,28 @@ func outputCalendarBatchResult(data any) error {
 		{Key: "Added", Value: m["addedCount"]},
 		{Key: "Removed", Value: m["removedCount"]},
 		{Key: "Unchanged", Value: m["unchangedCount"]},
-	}, "Calendar subscriptions updated")
+	}, "Subscription changes")
 	fmt.Println()
-	return outputCalendarMatchResult(data, "Resolved")
+	return outputCalendarMatchResult(data)
 }
 
-func outputCalendarMatchResult(data any, verb string) error {
+func outputCalendarMatchResult(data any) error {
 	if output.IsJSON() {
 		return output.JSON(data)
 	}
 	m := cmdutil.AsMap(data)
-	matchedCodes, _ := m["matchedCodes"].([]any)
-	matchedSectionIds, _ := m["matchedSectionIds"].([]any)
 	unmatchedCodes, _ := m["unmatchedCodes"].([]any)
 	unmatchedSectionIds, _ := m["unmatchedSectionIds"].([]any)
-	output.Success(fmt.Sprintf("%s %d code(s) and %d section ID(s)", verb, len(matchedCodes), len(matchedSectionIds)))
 	if len(unmatchedCodes) > 0 || len(unmatchedSectionIds) > 0 {
-		output.Dim(fmt.Sprintf("  Unmatched: %d code(s), %d section ID(s)", len(unmatchedCodes), len(unmatchedSectionIds)))
+		output.Warning(fmt.Sprintf("Unmatched: %d code(s), %d section ID(s)", len(unmatchedCodes), len(unmatchedSectionIds)))
 	}
-	sectionRows := cmdutil.RowsFromAny(m["sections"])
-	if len(sectionRows) > 0 {
-		output.Table(sectionRows, []output.Column{
-			{Header: "ID", Key: "id"},
-			{Header: "Code", Key: "code"},
-			{Header: "Course", Key: "course.namePrimary"},
-			{Header: "Semester", Key: "semester.nameCn"},
-		})
+	list := cmdutil.NewListResult(data, "sections")
+	if len(list.Rows) == 0 {
+		output.Dim("  No sections matched.")
+		return nil
 	}
-	return nil
+	return cmdutil.OutputCatalogRows(list, cmdutil.RelatedSectionColumns(
+		output.Column{Header: "Course", Key: "course.namePrimary"},
+		output.Column{Header: "Semester", Key: "semester.nameCn"},
+	))
 }

@@ -203,6 +203,21 @@ life-ustc account client activity --limit 20
 life-ustc community user get <username-or-id>
 ```
 
+### 按课程号核对教学班
+
+开发版可用 `--code` 保留课程号开头的零。先预览，再按班级选择。下面两个命令只查询，不会更改订阅。`17` 是学期的内部编号，省略 `--semester-id` 时按当前学期查找。
+
+```bash
+life-ustc workspace subscription preview --code 022063 --semester-id 17
+life-ustc workspace subscription preview 001101.02 --semester-id 17
+```
+
+`preview`、`add` 和 `remove` 会把纯数字位置参数当作教学班的 `Internal ID`。要按数字课程号操作，请加 `--code`，可重复指定。`import` 把每个参数都当作课程号或班级代码。`kind` 仍使用 `JW ID`。
+
+按代码修改时，开发版先核对整批选择。每个代码都只对应一个有效教学班时，才会按预览中的内部编号提交。若课程开了多个班，请在预览中找到目标班级，再用 `workspace subscription add <内部编号>` 或 `remove <内部编号>`。`--json` 和 `--jq` 返回服务器回执，已匹配的编号在 `matchedSectionIds` 中。
+
+发布版 `v0.3.0` 没有 `--code`，其 `import` 也会把纯数字当作内部编号。请先用包含小数点后班号的完整代码预览，再按预览中的 `ID` 添加或移除。
+
 ### 搜索新闻与活动
 
 用引号把多个关键词放在一起，最多可同时匹配六个不同的词。单独输入常用简称「计院」也能匹配「计算机学院」。新闻公告可按标题、摘要或来源网址搜索。第二课堂可按活动名称、地点或组织方搜索。
