@@ -133,7 +133,7 @@ func fetchSectionList(c *api.TypedClient, opts sectionListOpts) (cmdutil.ListRes
 	params.CampusId = opts.campusID.Optional()
 	params.DepartmentId = opts.departmentID.Optional()
 	params.TeacherId = opts.teacherID.Optional()
-	params.Search = cmdutil.StringPtrIfSet(opts.Search)
+	params.Search, params.CourseName = opts.SearchFilters()
 	params.Ids = cmdutil.StringPtrIfSet(opts.ids)
 	params.Page = cmdutil.Int64PtrIfPositive(opts.Page)
 	params.PageSize = cmdutil.Int64PtrIfPositive(opts.Limit)

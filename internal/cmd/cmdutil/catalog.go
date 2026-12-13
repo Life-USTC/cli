@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"unicode/utf16"
+	"unicode/utf8"
 
 	"github.com/spf13/cobra"
 )
@@ -61,7 +63,7 @@ type CatalogListOptions struct {
 
 func (opts *CatalogListOptions) AddFlags(cmd *cobra.Command) {
 	flags := cmd.Flags()
-	flags.StringVarP(&opts.Search, "search", "s", "", "Search query")
+	flags.StringVarP(&opts.Search, "search", "s", "", "Search by keyword or a single character in the name")
 	flags.IntVarP(&opts.Page, "page", "p", 0, fmt.Sprintf("Page number (1-%d)", CatalogMaxPage))
 	flags.IntVarP(&opts.Limit, "limit", "L", 0, fmt.Sprintf("Results per page (1-%d)", CatalogMaxPageSize))
 	flags.BoolVarP(&opts.interactive, "interactive", "i", false, "Open the interactive search form")
@@ -76,4 +78,17 @@ func (opts CatalogListOptions) UseInteractive(cmd *cobra.Command) (bool, error) 
 		return false, fmt.Errorf("--limit must be between 1 and %d", CatalogMaxPageSize)
 	}
 	return ShouldUseInteractive(cmd, opts.interactive, opts.noInteractive)
+}
+
+// SearchFilters uses the narrower name filter for a single UTF-16 code unit.
+// The catalog requires at least two for general keyword search.
+func (opts CatalogListOptions) SearchFilters() (search, name *string) {
+	keyword := strings.TrimSpace(opts.Search)
+	if keyword == "" {
+		return nil, nil
+	}
+	if first, width := utf8.DecodeRuneInString(keyword); width == len(keyword) && utf16.RuneLen(first) == 1 {
+		return nil, &keyword
+	}
+	return &keyword, nil
 }
