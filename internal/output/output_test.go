@@ -314,6 +314,23 @@ func TestApplyJQErrors(t *testing.T) {
 
 // --- FormatRelativeTime ---
 
+func TestFormatTimeLeft(t *testing.T) {
+	for remaining, want := range map[time.Duration]string{
+		-365 * 24 * time.Hour:          "overdue",
+		-30 * 24 * time.Hour:           "overdue",
+		-30*24*time.Hour + time.Second: "29d ago",
+		-time.Hour:                     "1h ago",
+		-time.Minute:                   "1m ago",
+		0:                              "just now",
+		5 * time.Minute:                "in 5m",
+		30 * 24 * time.Hour:            "in 30d",
+	} {
+		if got := FormatTimeLeft(remaining); got != want {
+			t.Errorf("FormatTimeLeft(%s) = %q, want %q", remaining, got, want)
+		}
+	}
+}
+
 func TestFormatRelativeTime(t *testing.T) {
 	t.Run("empty string returned unchanged", func(t *testing.T) {
 		if got := FormatRelativeTime(""); got != "" {
