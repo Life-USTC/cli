@@ -191,6 +191,27 @@ life-ustc catalog young-event --search "摄影 图书馆" --limit 5
 
 在新闻公告列表中复制 `ID`，用 `catalog publication get <publication-id>` 打开详情。若只看指定来源，可重复使用 `--source` 或用逗号分隔多个来源编号。
 
+### 从 Young 活动列表查看详情
+
+活动详情使用列表中的 `Young ID`。以下命令在 `v0.3.0` 和开发版均可使用。它读取第一条活动的地点，列表为空时跳过详情查询。
+
+```bash
+id=$(life-ustc catalog young-event --limit 1 --jq '.data[0].youngId // empty')
+if [ -n "$id" ]; then
+  life-ustc catalog young-event get "$id" --jq '.location // "TBD"'
+fi
+```
+
+开发版的终端详情优先读取结构化数据。`--json`、`--format json` 和 `--jq` 默认保留上游原始数据 `rawJson`，已有脚本可以继续使用。若只需要结构化字段，可在上一步取得编号后加上 `--structured`。旧服务器的结构化接口返回 404 时，开发版会改用原接口并从结果中移除 `rawJson`。
+
+```bash
+if [ -n "$id" ]; then
+  life-ustc catalog young-event get "$id" --structured --json
+fi
+```
+
+`v0.3.0` 不支持 `--structured`。可用 `life-ustc catalog young-event get --help` 检查当前版本支持的选项。
+
 ### Young 通知
 
 登录后先查看未读通知，将要处理的那条通知的 `Notification ID` 保存到变量 `notification_id`。同一条通知中的 `Young ID` 是活动编号，`Organizer ID` 是主办方编号。
@@ -338,7 +359,7 @@ JSON Schema 校验使用 `santhosh-tekuri/jsonschema/v6`；OpenAPI 校验复用
 
 管理功能仅支持站点管理员浏览器会话，请在 Web 管理页面操作。CLI 的 OAuth 授权不授予管理接口访问权。
 
-公开考试数据中的 `monitors.jwId` 是监考人员的校方标识，用于关联和区分同名人员。CLI JSON 输出保留该标识。Young 活动详情包含报名范围、附件要求、联系人、线上会议信息和上游标识。终端详情默认读取结构化数据。`--json` 和 `--jq` 默认保留用于核对来源的 `rawJson`，加上 `--structured` 可只读取结构化字段。
+公开考试数据中的 `monitors.jwId` 是监考人员的校方标识，用于关联和区分同名人员。CLI JSON 输出保留该标识。Young 活动详情包含报名范围、附件要求、联系人、线上会议信息和上游标识。脚本可按需选择[活动详情的输出字段](#从-young-活动列表查看详情)。
 
 ## 许可证
 
