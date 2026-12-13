@@ -7,7 +7,7 @@
 
 ## 快速上手
 
-公开查询无需登录。下面两条命令分别显示当前学期和学期 ID。
+`catalog` 公开查询无需登录，也不会读取或刷新已保存的登录凭据。下面两条命令分别显示当前学期和学期 ID。
 
 ```bash
 life-ustc catalog semester current

@@ -47,8 +47,11 @@ func NewClientWithRefresh(server string, requireAuth bool, refresh refreshTokenF
 	if err != nil {
 		return nil, err
 	}
-	httpClient := &http.Client{Timeout: 30 * time.Second, Transport: transport}
-	return &Client{Server: server, HTTPClient: httpClient}, nil
+	return &Client{Server: server, HTTPClient: newHTTPClient(transport)}, nil
+}
+
+func newHTTPClient(base http.RoundTripper) *http.Client {
+	return &http.Client{Timeout: 30 * time.Second, Transport: loggingTransport{base: base}}
 }
 
 func newAuthTransport(server string, cred *config.Credential, refresh refreshTokenFunc, base http.RoundTripper) (http.RoundTripper, error) {
@@ -76,7 +79,7 @@ func newAuthTransport(server string, cred *config.Credential, refresh refreshTok
 	if err != nil {
 		return nil, err
 	}
-	return loggingTransport{base: client}, nil
+	return client, nil
 }
 
 type loggingTransport struct {

@@ -53,7 +53,7 @@ func runCourseList(cmd *cobra.Command, opts courseListOpts) error {
 		return err
 	}
 	if useInteractive {
-		c, err := api.NewTypedClient(cmdutil.ServerFromCmd(cmd), false)
+		c, err := api.NewCatalogClient(cmdutil.ServerFromCmd(cmd))
 		if err != nil {
 			return err
 		}
@@ -83,7 +83,7 @@ func runCourseList(cmd *cobra.Command, opts courseListOpts) error {
 			EmptyMessage: "No courses found. Try a broader search.",
 		})
 	}
-	c, err := api.NewTypedClient(cmdutil.ServerFromCmd(cmd), false)
+	c, err := api.NewCatalogClient(cmdutil.ServerFromCmd(cmd))
 	if err != nil {
 		return err
 	}
@@ -157,7 +157,7 @@ func runCourseView(cmd *cobra.Command, id string) error {
 	if err != nil {
 		return err
 	}
-	c, err := api.NewTypedClient(cmdutil.ServerFromCmd(cmd), false)
+	c, err := api.NewCatalogClient(cmdutil.ServerFromCmd(cmd))
 	if err != nil {
 		return err
 	}

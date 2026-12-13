@@ -38,7 +38,7 @@ func newCmdNext() *cobra.Command {
 				}
 				params.AtTime = &opts.now
 			}
-			client, err := api.NewTypedClient(cmdutil.ServerFromCmd(cmd), false)
+			client, err := api.NewCatalogClient(cmdutil.ServerFromCmd(cmd))
 			if err != nil {
 				return err
 			}

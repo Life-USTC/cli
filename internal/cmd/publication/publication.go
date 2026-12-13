@@ -77,7 +77,7 @@ func runList(cmd *cobra.Command, opts listOpts) error {
 	if err != nil {
 		return err
 	}
-	client, err := api.NewTypedClient(cmdutil.ServerFromCmd(cmd), false)
+	client, err := api.NewCatalogClient(cmdutil.ServerFromCmd(cmd))
 	if err != nil {
 		return err
 	}
@@ -140,7 +140,7 @@ func newCmdGet() *cobra.Command {
 		Short:   "View a publication",
 		Args:    cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			client, err := api.NewTypedClient(cmdutil.ServerFromCmd(cmd), false)
+			client, err := api.NewCatalogClient(cmdutil.ServerFromCmd(cmd))
 			if err != nil {
 				return err
 			}

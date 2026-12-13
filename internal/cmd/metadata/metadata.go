@@ -45,7 +45,7 @@ commands.`,
   # Output as JSON for scripting
   life-ustc catalog metadata --json`,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			c, err := api.NewTypedClient(cmdutil.ServerFromCmd(cmd), false)
+			c, err := api.NewCatalogClient(cmdutil.ServerFromCmd(cmd))
 			if err != nil {
 				return err
 			}

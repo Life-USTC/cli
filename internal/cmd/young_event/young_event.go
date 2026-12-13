@@ -140,7 +140,7 @@ func runList(cmd *cobra.Command, opts listOpts) error {
 	if err != nil {
 		return err
 	}
-	client, err := api.NewTypedClient(cmdutil.ServerFromCmd(cmd), false)
+	client, err := api.NewCatalogClient(cmdutil.ServerFromCmd(cmd))
 	if err != nil {
 		return err
 	}
@@ -293,7 +293,7 @@ func newCmdGet() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			client, err := api.NewTypedClient(cmdutil.ServerFromCmd(cmd), false)
+			client, err := api.NewCatalogClient(cmdutil.ServerFromCmd(cmd))
 			if err != nil {
 				return err
 			}
@@ -422,7 +422,7 @@ func runDateView(cmd *cobra.Command, view youngutil.DateView, anchor string, opt
 	if err != nil {
 		return err
 	}
-	client, err := api.NewTypedClient(cmdutil.ServerFromCmd(cmd), false)
+	client, err := api.NewCatalogClient(cmdutil.ServerFromCmd(cmd))
 	if err != nil {
 		return err
 	}
