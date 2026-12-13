@@ -6,8 +6,6 @@ import (
 
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
-
-	"github.com/Life-USTC/CLI/internal/output"
 )
 
 type helpTopic struct {
@@ -78,9 +76,5 @@ func runHelp(cmd *cobra.Command, args []string) error {
 	}
 	target.InitDefaultHelpFlag()
 	target.InitDefaultVersionFlag()
-	if output.IsJSON() {
-		return output.JSON(describeCommand(target))
-	}
-	renderHelp(cmd.OutOrStdout(), target)
-	return nil
+	return writeHelp(cmd.OutOrStdout(), target)
 }

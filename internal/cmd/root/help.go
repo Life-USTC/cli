@@ -1,7 +1,7 @@
 package root
 
 import (
-	"encoding/json"
+	"bufio"
 	"fmt"
 	"io"
 	"sort"
@@ -14,6 +14,19 @@ import (
 	"github.com/Life-USTC/CLI/internal/output"
 )
 
+// Cobra looks for subcommands before adding --help to the selected command.
+// Register its boolean flag on branches now, so "--help --jq next" cannot
+// consume --jq as a flag value and mistake the filter for a subcommand.
+func initBranchHelp(cmd *cobra.Command) {
+	if !cmd.HasSubCommands() {
+		return
+	}
+	cmd.InitDefaultHelpFlag()
+	for _, child := range cmd.Commands() {
+		initBranchHelp(child)
+	}
+}
+
 func configureHelp(root *cobra.Command) {
 	// Keep Cobra's help completion and resolve the full path before rendering.
 	help := findCommand(root, "help")
@@ -24,22 +37,15 @@ func configureHelp(root *cobra.Command) {
 	help.Example = `  life-ustc help catalog bus next
   life-ustc help workspace todo create --json
   life-ustc help catalog bus next --jq '.flags[] | select(.required) | .name'`
+}
 
-	root.SetHelpFunc(func(cmd *cobra.Command, _ []string) {
-		// Cobra handles --help before PersistentPreRunE parses output options.
-		jsonOut, _ := cmd.Flags().GetBool("json")
-		format, _ := cmd.Flags().GetString("format")
-		if jsonOut || format == "json" {
-			encoder := json.NewEncoder(cmd.OutOrStdout())
-			encoder.SetEscapeHTML(false)
-			encoder.SetIndent("", "  ")
-			if err := encoder.Encode(describeCommand(cmd)); err != nil {
-				cmd.PrintErrln(err)
-			}
-			return
-		}
-		renderHelp(cmd.OutOrStdout(), cmd)
-	})
+func writeHelp(w io.Writer, target *cobra.Command) error {
+	if output.IsJSON() {
+		return output.JSONTo(w, describeCommand(target))
+	}
+	bw := bufio.NewWriter(w)
+	renderHelp(bw, target)
+	return bw.Flush()
 }
 
 func renderHelp(w io.Writer, cmd *cobra.Command) {
