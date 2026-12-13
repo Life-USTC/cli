@@ -171,7 +171,9 @@ func newCmdGet() *cobra.Command {
 	return &cobra.Command{
 		Use:     "get <publication-id>",
 		Aliases: []string{"show"},
-		Short:   "View a publication",
+		Short:   "View a publication and its file links",
+		Long:    "Show the article and copyable public file links in their original order. Files are not downloaded.",
+		Example: "  life-ustc catalog publication get <publication-id>",
 		Args:    cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			id := strings.TrimSpace(args[0])
@@ -189,35 +191,7 @@ func newCmdGet() *cobra.Command {
 			if output.IsJSON() {
 				return output.JSON(data)
 			}
-			m := cmdutil.AsMap(data)
-			if err := output.OutputDetail(data, []output.FieldDef{
-				{Key: "id", Label: "ID"},
-				{Key: "publicationType", Label: "Type"},
-				{Key: "revision.title", Label: "Title"},
-				{Key: "revision.author", Label: "Author", SkipEmpty: true},
-				{Key: "revision.category", Label: "Category", SkipEmpty: true},
-				{Key: "revision.publishedAt", Label: "Published", SkipEmpty: true},
-				{Key: "revision.updatedAtSource", Label: "Source updated", SkipEmpty: true},
-				{Key: "revision.summary", Label: "Summary", SkipEmpty: true},
-				{Key: "source.name", Label: "Source"},
-				{Key: "source.organizationLevel", Label: "Organization"},
-				{Key: "canonicalUrl", Label: "URL"},
-				{Key: "revision.sourcePageUrl", Label: "Source page", SkipEmpty: true},
-				{Key: "revision.bodyText", Label: "Body", SkipEmpty: true},
-			}, "Publication"); err != nil {
-				return err
-			}
-			if objects := cmdutil.RowsFromAny(cmdutil.AsMap(m["revision"])["objects"]); len(objects) > 0 {
-				fmt.Println()
-				output.Bold("  Objects")
-				output.Table(objects, []output.Column{
-					{Header: "Kind", Key: "kind"},
-					{Header: "Type", Key: "contentType"},
-					{Header: "Size", Key: "size"},
-					{Header: "Status", Key: "status"},
-					{Header: "URL", Key: "url"},
-				})
-			}
+			printPublication(client.Server, cmdutil.AsMap(data))
 			return nil
 		},
 	}
