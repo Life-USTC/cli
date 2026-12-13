@@ -4,9 +4,12 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/spf13/cobra"
 
 	"github.com/Life-USTC/CLI/internal/api"
 	"github.com/Life-USTC/CLI/internal/config"
@@ -48,6 +51,22 @@ func TestValidSubscriptionKind(t *testing.T) {
 	}
 	if openapi.SubscriptionKindUpdateRequestSchemaKind("student").Valid() {
 		t.Error("validSubscriptionKind accepted unknown kind")
+	}
+}
+
+func TestSubscriptionKindCompletionFollowsSectionID(t *testing.T) {
+	cmd := newCmdKind()
+	for _, tc := range []struct {
+		args, want []string
+	}{
+		{nil, nil},
+		{[]string{"9401"}, []string{"regular", "teaching_assistant", "auditor"}},
+		{[]string{"9401", "regular"}, nil},
+	} {
+		got, directive := cmd.ValidArgsFunction(cmd, tc.args, "")
+		if !slices.Equal(got, tc.want) || directive != cobra.ShellCompDirectiveNoFileComp {
+			t.Errorf("kind %v returned %v and directive %v", tc.args, got, directive)
+		}
 	}
 }
 

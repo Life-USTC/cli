@@ -218,6 +218,10 @@ life-ustc workspace subscription preview 001101.02 --semester-id 17
 
 发布版 `v0.3.0` 没有 `--code`，其 `import` 也会把纯数字当作内部编号。请先用包含小数点后班号的完整代码预览，再按预览中的 `ID` 添加或移除。
 
+开发版的 `life-ustc workspace subscription list` 只显示订阅信息和查看日历链接的命令。用列表中的 `JW ID` 修改身份，编号必须是 `1` 到 `2147483647` 之间的十进制数字。如果无法确认保存结果，请先在同一服务器上重新查看列表，核对身份后再决定是否重试。
+
+发布版 `v0.3.0` 的普通列表和两个版本的完整 JSON 都可能含私人 iCal 链接。只想分享班号和身份时，可用 `life-ustc workspace subscription list --jq '.subscription.sections[] | {code, kind}'`。
+
 ### 搜索新闻与活动
 
 用引号把多个关键词放在一起，最多可同时匹配六个不同的词。单独输入常用简称「计院」也能匹配「计算机学院」。新闻公告可按标题、摘要或来源网址搜索。第二课堂可按活动名称、地点或组织方搜索。
@@ -357,7 +361,7 @@ life-ustc workspace bus-preferences get
 可用 `--semester-id`、`--date-from`、`--date-to` 筛选，或用
 `--include-date-unknown=false` 排除日期未知考试。显式传入 `--page` 或 `--limit` 只取一页。
 Young 活动的 `catalog young-event date day|week|month` 会遍历该范围的所有分页。
-要订阅 iCal 日历，请使用 `workspace calendar feed`，并将返回的 URL 导入日历应用。
+要订阅 iCal 日历，请使用 `life-ustc workspace calendar feed` 或 `life-ustc workspace calendar export`，将返回的私人链接导入日历应用。请勿公开该链接。
 
 ## 直连学校
 
