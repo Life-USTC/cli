@@ -4,13 +4,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"net/http"
+
 	"strings"
 
 	"github.com/spf13/cobra"
 
 	"github.com/Life-USTC/CLI/internal/api"
-	"github.com/Life-USTC/CLI/internal/auth"
+
 	"github.com/Life-USTC/CLI/internal/cmd/cmdutil"
 	"github.com/Life-USTC/CLI/internal/output"
 	openapi "github.com/Life-USTC/client-core/server/openapi"
@@ -77,7 +77,7 @@ func runCalendarGet(cmd *cobra.Command, showFeed bool) error {
 	}
 	data, err := api.ParseResponse[openapi.CurrentCalendarSubscriptionResponseSchema](c.GetCurrentCalendarSubscription(cmd.Context()))
 	if err != nil {
-		return fmt.Errorf("could not read subscriptions: %w", subscriptionFailure(err))
+		return fmt.Errorf("could not read subscriptions: %w", api.SafeResponseError(err))
 	}
 	if output.IsJSON() {
 		// A jq runtime error can echo the entire input, including the feed URL.
@@ -170,10 +170,10 @@ func setSubscriptionKind(ctx context.Context, client *api.TypedClient, jwID int6
 		openapi.PatchApiWorkspaceSubscriptionsJwIdJSONRequestBody{Kind: kind},
 	))
 	if err != nil {
-		if rejectedSubscriptionChange(err) {
-			return nil, fmt.Errorf("role change rejected: %w", subscriptionFailure(err))
+		if api.WriteRejected(err) {
+			return nil, fmt.Errorf("role change rejected: %w", api.SafeResponseError(err))
 		}
-		return nil, fmt.Errorf("could not confirm the role change (%w).\n%s", subscriptionFailure(err), checkSubscriptions)
+		return nil, fmt.Errorf("could not confirm the role change (%w).\n%s", api.SafeResponseError(err), checkSubscriptions)
 	}
 	if int64(saved.SectionJwId) != jwID || string(saved.Kind) != string(kind) {
 		return nil, errors.New("could not confirm the role change.\n" + checkSubscriptions)
@@ -182,29 +182,6 @@ func setSubscriptionKind(ctx context.Context, client *api.TypedClient, jwID int6
 }
 
 const checkSubscriptions = "Check on the same server before retrying\nlife-ustc workspace subscription list"
-
-func rejectedSubscriptionChange(err error) bool {
-	status, ok := errors.AsType[*api.ResponseStatusError](err)
-	return ok && status.StatusCode < http.StatusInternalServerError && status.StatusCode != http.StatusRequestTimeout
-}
-
-// These endpoints can return a private feed. Never echo provider messages or
-// response bodies, even when the server replies with an unexpected format.
-func subscriptionFailure(err error) error {
-	if session, ok := errors.AsType[auth.SessionError](err); ok {
-		return session
-	}
-	if status, ok := errors.AsType[*api.ResponseStatusError](err); ok {
-		return fmt.Errorf("HTTP %d %s", status.StatusCode, http.StatusText(status.StatusCode))
-	}
-	if errors.Is(err, context.Canceled) {
-		return context.Canceled
-	}
-	if errors.Is(err, context.DeadlineExceeded) {
-		return context.DeadlineExceeded
-	}
-	return errors.New("missing or unreadable response")
-}
 
 func calendarSubscriptionDetails(sub map[string]any) []output.KVPair {
 	calendarFeed := "Unavailable (log in again to grant workspace.calendar-feed:read)"

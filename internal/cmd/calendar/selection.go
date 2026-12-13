@@ -152,7 +152,7 @@ func (s subscriptionSelection) run(cmd *cobra.Command, client *api.TypedClient, 
 	}
 	result, err := api.ReadTypedResponse[openapi.CalendarSubscriptionBatchResponseSchema](client.BatchUpdateCalendarSubscription(ctx, body))
 	if err != nil {
-		if rejectedSubscriptionChange(err) {
+		if api.WriteRejected(err) {
 			return err
 		}
 		return fmt.Errorf("could not confirm the change (%w).\n%s", err, checkSubscriptions)

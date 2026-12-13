@@ -222,6 +222,19 @@ life-ustc workspace subscription preview 001101.02 --semester-id 17
 
 发布版 `v0.3.0` 的普通列表和两个版本的完整 JSON 都可能含私人 iCal 链接。只想分享班号和身份时，可用 `life-ustc workspace subscription list --jq '.subscription.sections[] | {code, kind}'`。
 
+### 查找和置顶校园网站
+
+开发版的 `catalog link` 显示完整网址和 `Slug`。公开搜索无需登录。登录后，复制对应的 `Slug` 即可置顶或取消置顶，例如图书馆的 `library`。
+
+```bash
+life-ustc catalog link -q tushuguan --locale zh-cn
+life-ustc workspace link-pin list
+life-ustc workspace link-pin pin library
+life-ustc workspace link-pin unpin library
+```
+
+置顶列表按时间从早到晚排列。名额用完后，置顶新网站会替换最早的一项，重复置顶已有网站不会改变顺序。若无法确认保存结果，请在同一服务器上用 `workspace link-pin list` 核对后再决定是否重试。用 `--json` 查看完整结果，或用 `--jq '.pinnedSlugs[]'` 逐行提取置顶网站的标识。
+
 ### 搜索新闻与活动
 
 用引号把多个关键词放在一起，最多可同时匹配六个不同的词。单独输入常用简称「计院」也能匹配「计算机学院」。新闻公告可按标题、摘要或来源网址搜索。第二课堂可按活动名称、地点或组织方搜索。
