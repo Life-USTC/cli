@@ -594,20 +594,29 @@ func FormatRelativeTime(s string) string {
 	if !ok {
 		return s
 	}
-	d := time.Since(t)
+	return relativeTime(time.Until(t), calendar.ShanghaiDate(t))
+}
+
+// FormatTimeLeft accompanies the exact due date in task lists. Keep overdue
+// work recognizable without color, even beyond the relative date window.
+func FormatTimeLeft(remaining time.Duration) string {
+	return relativeTime(remaining, "overdue")
+}
+
+func relativeTime(remaining time.Duration, farPast string) string {
 	switch {
-	case d < 0:
-		return formatFuture(-d)
-	case d < time.Minute:
+	case remaining > 0:
+		return formatFuture(remaining)
+	case remaining > -time.Minute:
 		return "just now"
-	case d < time.Hour:
-		return fmt.Sprintf("%dm ago", int(d.Minutes()))
-	case d < 24*time.Hour:
-		return fmt.Sprintf("%dh ago", int(d.Hours()))
-	case d < 30*24*time.Hour:
-		return fmt.Sprintf("%dd ago", int(d.Hours()/24))
+	case remaining > -time.Hour:
+		return fmt.Sprintf("%dm ago", -remaining/time.Minute)
+	case remaining > -24*time.Hour:
+		return fmt.Sprintf("%dh ago", -remaining/time.Hour)
+	case remaining > -30*24*time.Hour:
+		return fmt.Sprintf("%dd ago", -remaining/(24*time.Hour))
 	default:
-		return calendar.ShanghaiDate(t)
+		return farPast
 	}
 }
 

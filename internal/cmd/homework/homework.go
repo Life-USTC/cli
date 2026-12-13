@@ -433,7 +433,7 @@ func annotateHomeworkRows(rows []map[string]any) {
 			}
 		} else if hasDue {
 			remaining := time.Until(due)
-			rel := output.FormatRelativeTime(dueStr)
+			rel := output.FormatTimeLeft(remaining)
 			switch {
 			case remaining < 0:
 				doneStr = color.RedString("✗")

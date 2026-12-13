@@ -139,16 +139,16 @@ func annotateTodoRows(rows []map[string]any) {
 	faint := color.New(color.Faint)
 	for _, row := range rows {
 		completed, _ := row["completed"].(bool)
-		dueStr, _ := row["dueAt"].(string)
 		priority, _ := row["priority"].(string)
 
 		// _done: ✓/✗ colored by completion + urgency
 		dueTime, hasDue := todoDueTime(row)
+		remaining := time.Until(dueTime)
 		if completed {
 			row["_done"] = faint.Sprint("✓")
-		} else if hasDue && time.Until(dueTime) < 0 {
+		} else if hasDue && remaining < 0 {
 			row["_done"] = color.RedString("✗")
-		} else if hasDue && time.Until(dueTime) < 24*time.Hour {
+		} else if hasDue && remaining < 24*time.Hour {
 			row["_done"] = color.YellowString("✗")
 		} else {
 			row["_done"] = faint.Sprint("✗")
@@ -169,15 +169,15 @@ func annotateTodoRows(rows []map[string]any) {
 		// _due and _timeLeft: colored by urgency
 		if hasDue {
 			dueFormatted := timeutil.FormatDeadline(dueTime)
-			timeLeft := output.FormatRelativeTime(dueStr)
+			timeLeft := output.FormatTimeLeft(remaining)
 			switch {
 			case completed:
 				row["_due"] = faint.Sprint(dueFormatted)
 				row["_timeLeft"] = faint.Sprint("-")
-			case time.Until(dueTime) < 0:
+			case remaining < 0:
 				row["_due"] = color.RedString(dueFormatted)
 				row["_timeLeft"] = color.RedString(timeLeft)
-			case time.Until(dueTime) < 24*time.Hour:
+			case remaining < 24*time.Hour:
 				row["_due"] = color.YellowString(dueFormatted)
 				row["_timeLeft"] = color.YellowString(timeLeft)
 			default:
