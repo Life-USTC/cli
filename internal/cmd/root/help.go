@@ -4,12 +4,15 @@ import (
 	"bufio"
 	"fmt"
 	"io"
+	"os"
 	"sort"
 	"strings"
 
+	"github.com/charmbracelet/x/ansi"
 	"github.com/fatih/color"
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
+	"golang.org/x/term"
 
 	"github.com/Life-USTC/CLI/internal/output"
 )
@@ -43,50 +46,60 @@ func writeHelp(w io.Writer, target *cobra.Command) error {
 	if output.IsJSON() {
 		return output.JSONTo(w, describeCommand(target))
 	}
+	width := 0
+	if file, ok := w.(*os.File); ok {
+		width, _, _ = term.GetSize(int(file.Fd()))
+	}
 	bw := bufio.NewWriter(w)
-	renderHelp(bw, target)
+	helpWriter{bw, width}.render(target)
 	return bw.Flush()
 }
 
-func renderHelp(w io.Writer, cmd *cobra.Command) {
+type helpWriter struct {
+	io.Writer
+	width int // Zero keeps redirected help in its original plain-text format.
+}
+
+func (w helpWriter) render(cmd *cobra.Command) {
 	if long := strings.TrimSpace(cmd.Long); long != "" {
-		_, _ = fmt.Fprintln(w, long)
+		w.prose("", long)
 		_, _ = fmt.Fprintln(w)
 	} else if short := strings.TrimSpace(cmd.Short); short != "" {
-		_, _ = fmt.Fprintln(w, short)
+		w.prose("", short)
 		_, _ = fmt.Fprintln(w)
 	}
 
-	printSectionTitle(w, "USAGE")
-	_, _ = fmt.Fprintf(w, "  %s\n", cmd.UseLine())
+	w.title("USAGE")
+	w.prose("  ", cmd.UseLine())
 
 	if groups := groupedCommands(cmd); len(groups) > 0 {
 		for _, group := range groups {
 			_, _ = fmt.Fprintln(w)
-			printSectionTitle(w, strings.ToUpper(strings.TrimSuffix(group.title, ":")))
-			printCommandList(w, group.commands)
+			w.title(strings.ToUpper(strings.TrimSuffix(group.title, ":")))
+			w.commands(group.commands)
 		}
 	} else if commands := visibleChildCommands(cmd); len(commands) > 0 {
 		_, _ = fmt.Fprintln(w)
-		printSectionTitle(w, "COMMANDS")
-		printCommandList(w, commands)
+		w.title("COMMANDS")
+		w.commands(commands)
 	}
 
 	if flags := visibleFlags(cmd); len(flags) > 0 {
 		_, _ = fmt.Fprintln(w)
-		printSectionTitle(w, "FLAGS")
-		printFlagList(w, flags)
+		w.title("FLAGS")
+		w.flags(flags)
 	}
 
 	if persistent := inheritedFlags(cmd); len(persistent) > 0 {
 		_, _ = fmt.Fprintln(w)
-		printSectionTitle(w, "GLOBAL FLAGS")
-		printFlagList(w, persistent)
+		w.title("GLOBAL FLAGS")
+		w.flags(persistent)
 	}
 
 	if examples := strings.TrimSpace(cmd.Example); examples != "" {
 		_, _ = fmt.Fprintln(w)
-		printSectionTitle(w, "EXAMPLES")
+		w.title("EXAMPLES")
+		// Inserting hard line breaks would change copyable shell commands.
 		for _, line := range strings.Split(examples, "\n") {
 			line = strings.TrimRight(line, " ")
 			if line == "" {
@@ -102,11 +115,11 @@ func renderHelp(w io.Writer, cmd *cobra.Command) {
 	}
 
 	_, _ = fmt.Fprintln(w)
-	printSectionTitle(w, "LEARN MORE")
+	w.title("LEARN MORE")
 	if cmd.HasAvailableSubCommands() {
-		_, _ = fmt.Fprintf(w, "  Use `%s <subcommand> --help` for a specific command.\n", cmd.CommandPath())
+		w.prose("  ", fmt.Sprintf("Use `%s <subcommand> --help` for a specific command.", cmd.CommandPath()))
 	} else if parent := cmd.Parent(); parent != nil {
-		_, _ = fmt.Fprintf(w, "  Use `%s --help` to see related commands.\n", parent.CommandPath())
+		w.prose("  ", fmt.Sprintf("Use `%s --help` to see related commands.", parent.CommandPath()))
 	}
 }
 
@@ -166,32 +179,101 @@ func visibleChildCommands(cmd *cobra.Command) []*cobra.Command {
 	return out
 }
 
-func printSectionTitle(w io.Writer, title string) {
-	if output.IsTTY() {
-		_, _ = fmt.Fprintln(w, color.New(color.Bold).Sprint(title))
-		return
+func (w helpWriter) bold(text string) string {
+	if w.width > 0 {
+		return color.New(color.Bold).Sprint(text)
 	}
-	_, _ = fmt.Fprintln(w, title)
+	return text
 }
 
-func printCommandList(w io.Writer, commands []*cobra.Command) {
-	maxName := 0
-	for _, cmd := range commands {
-		if n := len(cmd.Name()); n > maxName {
-			maxName = n
-		}
+func (w helpWriter) title(title string) {
+	_, _ = fmt.Fprintln(w, w.bold(title))
+}
+
+// Keep whole tokens, including hyphenated command names, on one line whenever
+// they fit. A single oversized token can still break at a usage alternative.
+func (w helpWriter) prose(prefix, text string) {
+	if w.width <= 0 {
+		_, _ = fmt.Fprintln(w, prefix+text)
+		return
+	}
+	indent := ansi.StringWidth(prefix)
+	limit := w.width - indent
+	if limit <= 0 || ansi.StringWidth(text) <= limit {
+		_, _ = fmt.Fprintln(w, prefix+text)
+		return
 	}
 
-	for _, cmd := range commands {
-		plainName := cmd.Name()
-		name := plainName
-		desc := parenthesize(cmd.Short)
-		if output.IsTTY() {
-			name = color.New(color.Bold).Sprint(name)
-			desc = color.New(color.Faint).Sprint(desc)
+	continuation := "\n" + strings.Repeat(" ", indent)
+	lines := strings.Split(text, "\n")
+	for i, line := range lines {
+		if ansi.StringWidth(line) <= limit {
+			continue
 		}
-		_, _ = fmt.Fprintf(w, "  %s%s  %s\n", name, strings.Repeat(" ", maxName-len(plainName)), desc)
+		var out strings.Builder
+		column := 0
+		for _, word := range strings.Fields(line) {
+			size := ansi.StringWidth(word)
+			if column > 0 && column+1+size > limit {
+				out.WriteString(continuation)
+				column = 0
+			}
+			if column > 0 {
+				out.WriteByte(' ')
+				column++
+			}
+			if size > limit {
+				word = ansi.Wrap(word, limit, "|")
+				size = ansi.StringWidth(word[strings.LastIndexByte(word, '\n')+1:])
+				word = strings.ReplaceAll(word, "\n", continuation)
+			}
+			out.WriteString(word)
+			column += size
+		}
+		lines[i] = out.String()
 	}
+	_, _ = fmt.Fprintln(w, prefix+strings.Join(lines, continuation))
+}
+
+type helpRow struct {
+	label, description string
+}
+
+func (w helpWriter) rows(rows []helpRow) {
+	widest, longestWord := 0, 0
+	for _, row := range rows {
+		widest = max(widest, ansi.StringWidth(row.label))
+		if w.width > 0 {
+			for _, word := range strings.Fields(row.description) {
+				longestWord = max(longestWord, ansi.StringWidth(word))
+			}
+		}
+	}
+	// Give the description at least as much space as the label, and enough
+	// for a complete token such as a hostname or environment variable.
+	stack := w.width > 0 && w.width-widest-4 < max(widest, longestWord)
+	for _, row := range rows {
+		name := w.bold(row.label)
+		if stack {
+			w.prose("  ", name)
+			w.prose("    ", row.description)
+			continue
+		}
+		pad := strings.Repeat(" ", widest-ansi.StringWidth(row.label)+2)
+		w.prose("  "+name+pad, row.description)
+	}
+}
+
+func (w helpWriter) commands(commands []*cobra.Command) {
+	rows := make([]helpRow, len(commands))
+	for i, cmd := range commands {
+		description := cmd.Short
+		if w.width <= 0 {
+			description = parenthesize(description)
+		}
+		rows[i] = helpRow{cmd.Name(), description}
+	}
+	w.rows(rows)
 }
 
 func parenthesize(s string) string {
@@ -227,30 +309,23 @@ func inheritedFlags(cmd *cobra.Command) []*pflag.Flag {
 	return flags
 }
 
-func printFlagList(w io.Writer, flags []*pflag.Flag) {
-	maxName := 0
-	names := make([]string, len(flags))
+func (w helpWriter) flags(flags []*pflag.Flag) {
+	rows := make([]helpRow, len(flags))
 	for i, flag := range flags {
-		name := formatFlagName(flag)
-		names[i] = name
-		if len(name) > maxName {
-			maxName = len(name)
+		description := flag.Usage
+		if w.width <= 0 {
+			description = parenthesize(description)
 		}
-	}
-
-	for i, flag := range flags {
-		plainName := names[i]
-		name := plainName
-		desc := parenthesize(flag.Usage)
 		if value := flag.DefValue; value != "" && value != "false" && value != "[]" {
-			desc = strings.TrimSuffix(desc, ")") + fmt.Sprintf(" Default: %q)", value)
+			if w.width > 0 {
+				description += fmt.Sprintf(" (default %q)", value)
+			} else {
+				description = strings.TrimSuffix(description, ")") + fmt.Sprintf(" Default: %q)", value)
+			}
 		}
-		if output.IsTTY() {
-			name = color.New(color.Bold).Sprint(name)
-			desc = color.New(color.Faint).Sprint(desc)
-		}
-		_, _ = fmt.Fprintf(w, "  %s%s  %s\n", name, strings.Repeat(" ", maxName-len(plainName)), desc)
+		rows[i] = helpRow{formatFlagName(flag), description}
 	}
+	w.rows(rows)
 }
 
 func formatFlagName(flag *pflag.Flag) string {
