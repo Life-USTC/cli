@@ -390,7 +390,7 @@ func newCmdCreate() *cobra.Command {
 				return err
 			}
 			if title == "" {
-				if output.IsJSON() || !cmdutil.IsInteractive() {
+				if !cmdutil.CanPrompt() {
 					return fmt.Errorf("--title is required in non-interactive mode")
 				}
 				output.Panel("New todo", "Add the title first; optional details can be left blank.")
@@ -440,11 +440,7 @@ func newCmdCreate() *cobra.Command {
 			if id == "" {
 				return fmt.Errorf("the server returned no todo ID. Check your list before retrying")
 			}
-			if output.IsJSON() {
-				return writeTodoResult(data)
-			}
-			output.Success(fmt.Sprintf("Created todo %s: %s", id, body.Title))
-			return nil
+			return cmdutil.WriteResult(data, fmt.Sprintf("Created todo %s: %s", id, body.Title))
 		},
 	}
 	cmd.Flags().StringVarP(&title, "title", "t", "", "Todo title")
@@ -475,7 +471,7 @@ func newCmdCompletion(completed bool) *cobra.Command {
 					ids[i] = strings.TrimSpace(arg)
 				}
 			} else {
-				if output.IsJSON() || !cmdutil.IsInteractive() {
+				if !cmdutil.CanPrompt() {
 					return fmt.Errorf("todo id is required in non-interactive mode")
 				}
 				opts := todoListOpts{sort: "due", limit: 20}
@@ -502,7 +498,7 @@ func newCmdCompletion(completed bool) *cobra.Command {
 }
 
 func setTodosCompleted(cmd *cobra.Command, ids []string, rows []map[string]any, completed bool) error {
-	if err := validateTodoIDs(ids); err != nil {
+	if err := cmdutil.ValidateBatchIDs(ids, "todo", 100); err != nil {
 		return err
 	}
 	c, err := api.NewTypedClient(cmdutil.ServerFromCmd(cmd), true)
@@ -534,51 +530,7 @@ func reportTodoBatchResults(data any, ids []string, rows []map[string]any, compl
 		}
 	}
 
-	m, ok := data.(map[string]any)
-	if !ok {
-		return fmt.Errorf("unexpected batch response format")
-	}
-	results, _ := m["results"].([]any)
-	if err := validateBatchResults(ids, results); err != nil {
-		return err
-	}
-	if output.IsJSON() {
-		if err := writeTodoResult(data); err != nil {
-			return err
-		}
-	}
-
-	var failures []string
-	for _, r := range results {
-		result := r.(map[string]any)
-		id := result["todoId"].(string)
-		if result["success"].(bool) {
-			if output.IsJSON() {
-				continue
-			}
-			label := labels[id]
-			if label == "" {
-				label = id
-			}
-			if completed {
-				output.Success(fmt.Sprintf("Completed: %s", label))
-			} else {
-				output.Success(fmt.Sprintf("Reopened: %s", label))
-			}
-			continue
-		}
-		if errMap, ok := result["error"].(map[string]any); ok {
-			msg, _ := errMap["message"].(string)
-			failures = append(failures, fmt.Sprintf("%s: %s", id, msg))
-		} else {
-			failures = append(failures, id)
-		}
-	}
-
-	if len(failures) > 0 {
-		return fmt.Errorf("failed to update %d todo(s):\n%s", len(failures), strings.Join(failures, "\n"))
-	}
-	return nil
+	return cmdutil.ReportCompletion(data, ids, "todoId", labels, completed)
 }
 
 func newCmdUpdate() *cobra.Command {
@@ -644,7 +596,7 @@ func newCmdUpdate() *cobra.Command {
 				}
 			}
 			if id == "" {
-				if output.IsJSON() || !cmdutil.IsInteractive() {
+				if !cmdutil.CanPrompt() {
 					return fmt.Errorf("todo id is required in non-interactive mode")
 				}
 				picked, err := promptTodoPick(cmd, todoListOpts{sort: "due", limit: 20}, "Pick a todo to update")
@@ -682,7 +634,7 @@ func newCmdDelete() *cobra.Command {
 		Use:     "delete [todo-id]",
 		Aliases: []string{"rm"},
 		Short:   "Delete a todo",
-		Long:    "Delete a todo. In a terminal, omit the ID to choose a todo. Scripts using --json or --jq must supply an ID and --yes.",
+		Long:    "Delete a todo. In a terminal, omit the ID to choose a todo. Scripts must supply an ID and --yes.",
 		Args:    cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			id := ""
@@ -694,7 +646,7 @@ func newCmdDelete() *cobra.Command {
 				}
 			}
 			if id == "" {
-				if output.IsJSON() || !cmdutil.IsInteractive() {
+				if !cmdutil.CanPrompt() {
 					return fmt.Errorf("todo id is required in non-interactive mode")
 				}
 				picked, err := promptTodoPick(cmd, todoListOpts{sort: "due", limit: 20}, "Pick a todo to delete")
@@ -710,11 +662,9 @@ func newCmdDelete() *cobra.Command {
 				row = map[string]any{"id": id}
 			}
 			label := todoTitleFromRow(row)
-			if output.IsJSON() && !yes {
-				return fmt.Errorf("deleting a todo in script mode requires --yes")
-			}
-			if !cmdutil.Confirm(fmt.Sprintf("Delete %s?", label), yes) {
-				return nil
+			confirmed, err := cmdutil.ConfirmDelete(label, yes)
+			if err != nil || !confirmed {
+				return err
 			}
 			c, err := api.NewTypedClient(cmdutil.ServerFromCmd(cmd), true)
 			if err != nil {
@@ -727,6 +677,6 @@ func newCmdDelete() *cobra.Command {
 			return reportTodoWrite(data, fmt.Sprintf("Deleted: %s", label))
 		},
 	}
-	cmd.Flags().BoolVarP(&yes, "yes", "y", false, "Skip confirmation")
+	cmd.Flags().BoolVarP(&yes, "yes", "y", false, "Skip confirmation (required for scripts)")
 	return cmd
 }

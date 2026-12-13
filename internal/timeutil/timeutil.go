@@ -30,11 +30,25 @@ func ParseAPI(s string) (time.Time, bool) {
 // with an explicit offset. Preserve the original precision in the request.
 var deadlineInput = regexp.MustCompile(`^[0-9]{4}-[0-9]{2}-[0-9]{2}([T ]([01][0-9]|2[0-3]):[0-5][0-9](:[0-5][0-9](\.[0-9]{1,3})?)?([Zz]|[+-]([01][0-9]|2[0-3]):[0-5][0-9])?)?$`)
 
-// ValidDeadline checks the date, wall time or offset instant accepted by Todo writes.
-func ValidDeadline(raw string) bool {
+// ParseWriteDate follows the service's date input rules. Date-only values use
+// UTC midnight for storage. Wall times without an offset are Shanghai times.
+func ParseWriteDate(raw string) (time.Time, error) {
 	raw = strings.TrimSpace(raw)
-	_, err := time.Parse(time.DateOnly, DateOnlyString(raw))
-	return err == nil && deadlineInput.MatchString(raw)
+	if !deadlineInput.MatchString(raw) {
+		return time.Time{}, fmt.Errorf("invalid date or time")
+	}
+	if len(raw) == len(time.DateOnly) {
+		return time.Parse(time.DateOnly, raw)
+	}
+	raw = strings.ToUpper(strings.Replace(raw, " ", "T", 1))
+	layout := "2006-01-02T15:04"
+	if len(raw) > len(layout) && raw[len(layout)] == ':' {
+		layout += ":05"
+	}
+	if strings.ContainsAny(raw[len(time.DateOnly):], "Z+-") {
+		layout += "Z07:00"
+	}
+	return time.ParseInLocation(layout, raw, shanghai)
 }
 
 // ParseDeadlineBound keeps explicit instants unchanged. A date covers a whole

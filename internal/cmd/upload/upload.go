@@ -153,16 +153,19 @@ func newCmdDelete() *cobra.Command {
 		Use:     "delete [upload-id]",
 		Aliases: []string{"rm"},
 		Short:   "Delete an upload",
-		Long:    "Delete an upload. When run interactively without an ID, shows your uploads and lets you pick one.",
+		Long:    "Delete an upload. When run interactively without an ID, shows your uploads and lets you pick one. Scripts must supply an ID and --yes.",
 		Args:    cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			id := ""
 			var row map[string]any
 			if len(args) == 1 {
 				id = strings.TrimSpace(args[0])
+				if id == "" {
+					return fmt.Errorf("upload ID cannot be blank")
+				}
 			}
 			if id == "" {
-				if !cmdutil.IsInteractive() {
+				if !cmdutil.CanPrompt() {
 					return fmt.Errorf("upload id is required in non-interactive mode")
 				}
 				picked, err := promptUploadPick(cmd, "Pick an upload to delete")
@@ -177,23 +180,29 @@ func newCmdDelete() *cobra.Command {
 			} else {
 				row = map[string]any{"id": id}
 			}
+			if strings.TrimSpace(id) == "" {
+				return fmt.Errorf("missing ID for selected upload")
+			}
 			label := uploadLabelFromRow(row)
-			if !cmdutil.Confirm(fmt.Sprintf("Delete %s?", label), yes) {
-				return nil
+			confirmed, err := cmdutil.ConfirmDelete(label, yes)
+			if err != nil || !confirmed {
+				return err
 			}
 			c, err := api.NewTypedClient(cmdutil.ServerFromCmd(cmd), true)
 			if err != nil {
 				return err
 			}
-			_, err = api.ParseResponse[openapi.UploadDeleteResponseSchema](c.DeleteUpload(api.Ctx(), id))
+			data, err := api.ParseResponse[openapi.UploadDeleteResponseSchema](c.DeleteUpload(api.Ctx(), id))
 			if err != nil {
 				return err
 			}
-			output.Success("Upload deleted.")
-			return nil
+			if cmdutil.AsMap(data)["deletedId"] != id {
+				return fmt.Errorf("the server did not confirm this deletion. Check your uploads before retrying")
+			}
+			return cmdutil.WriteResult(data, "Upload deleted.")
 		},
 	}
-	cmd.Flags().BoolVarP(&yes, "yes", "y", false, "Skip confirmation")
+	cmd.Flags().BoolVarP(&yes, "yes", "y", false, "Skip confirmation (required for scripts)")
 	return cmd
 }
 

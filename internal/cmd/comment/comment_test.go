@@ -120,7 +120,7 @@ func TestReportCommentBatchResults_AllSuccess(t *testing.T) {
 		{"id": "c1", "body": "First comment"},
 		{"id": "c2", "body": "Second comment"},
 	}
-	if err := reportCommentBatchResults(data, rows); err != nil {
+	if err := reportCommentBatchResults(data, []string{"c1", "c2"}, rows); err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
 }
@@ -132,7 +132,7 @@ func TestReportCommentBatchResults_PartialFailure(t *testing.T) {
 			map[string]any{"id": "c2", "success": false, "error": map[string]any{"message": "not found"}},
 		},
 	}
-	err := reportCommentBatchResults(data, []map[string]any{{"id": "c1", "body": "First"}})
+	err := reportCommentBatchResults(data, []string{"c1", "c2"}, []map[string]any{{"id": "c1", "body": "First"}})
 	if err == nil {
 		t.Fatal("expected error for partial failure, got nil")
 	}

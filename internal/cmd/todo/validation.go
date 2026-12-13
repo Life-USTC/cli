@@ -7,7 +7,6 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/Life-USTC/CLI/internal/cmd/cmdutil"
-	"github.com/Life-USTC/CLI/internal/output"
 	"github.com/Life-USTC/CLI/internal/timeutil"
 )
 
@@ -26,46 +25,9 @@ func validateTodoFields(cmd *cobra.Command, title, content, priority, due string
 		return fmt.Errorf("invalid --priority %q (use low, medium, or high)", priority)
 	}
 	if due != "" || cmd.Flags().Changed("due") {
-		if !timeutil.ValidDeadline(due) {
+		if _, err := timeutil.ParseWriteDate(due); err != nil {
 			return fmt.Errorf("invalid --due date (use YYYY-MM-DD, Shanghai local time, or RFC3339)")
 		}
-	}
-	return nil
-}
-
-func validateTodoIDs(ids []string) error {
-	if len(ids) == 0 || len(ids) > 100 {
-		return fmt.Errorf("provide between 1 and 100 todo IDs")
-	}
-	seen := make(map[string]bool, len(ids))
-	for _, id := range ids {
-		if id == "" {
-			return fmt.Errorf("todo ID cannot be blank")
-		}
-		if seen[id] {
-			return fmt.Errorf("duplicate todo ID %q", id)
-		}
-		seen[id] = true
-	}
-	return nil
-}
-
-func validateBatchResults(ids []string, results []any) error {
-	pending := make(map[string]bool, len(ids))
-	for _, id := range ids {
-		pending[id] = true
-	}
-	for _, raw := range results {
-		result, _ := raw.(map[string]any)
-		id, _ := result["todoId"].(string)
-		_, ok := result["success"].(bool)
-		if !pending[id] || !ok {
-			return fmt.Errorf("unexpected todo result. Check your list before retrying")
-		}
-		delete(pending, id)
-	}
-	if len(pending) > 0 {
-		return fmt.Errorf("missing %d todo result(s). Check your list before retrying", len(pending))
 	}
 	return nil
 }
@@ -75,16 +37,5 @@ func reportTodoWrite(data any, message string) error {
 	if !success {
 		return fmt.Errorf("the server did not confirm this change. Check your list before retrying")
 	}
-	if output.IsJSON() {
-		return writeTodoResult(data)
-	}
-	output.Success(message)
-	return nil
-}
-
-func writeTodoResult(data any) error {
-	if err := output.JSON(data); err != nil {
-		return fmt.Errorf("could not display the returned todo result (%w). Check your list before retrying", err)
-	}
-	return nil
+	return cmdutil.WriteResult(data, message)
 }

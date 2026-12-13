@@ -510,7 +510,7 @@ func newCmdDelete() *cobra.Command {
 		Use:     "delete [comment-id]...",
 		Aliases: []string{"rm"},
 		Short:   "Delete comment(s)",
-		Long:    "Delete one or more comments. When run interactively without IDs, shows your recent comments and lets you pick one.",
+		Long:    "Delete one or more comments. When run interactively without IDs, shows your recent comments and lets you pick one. Scripts must supply an ID and --yes.",
 		Args:    cobra.MaximumNArgs(50),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			var ids []string
@@ -525,7 +525,7 @@ func newCmdDelete() *cobra.Command {
 					ids[i] = id
 				}
 			} else {
-				if !cmdutil.IsInteractive() {
+				if !cmdutil.CanPrompt() {
 					return fmt.Errorf("comment id is required in non-interactive mode")
 				}
 				picked, err := promptCommentPick(cmd, "Pick a comment to delete")
@@ -540,14 +540,21 @@ func newCmdDelete() *cobra.Command {
 				rows = []map[string]any{picked}
 			}
 
+			if err := cmdutil.ValidateBatchIDs(ids, "comment", 50); err != nil {
+				return err
+			}
 			label := commentBatchLabel(rows, len(ids))
-			if !cmdutil.Confirm(fmt.Sprintf("Delete %s?", label), yes) {
-				return nil
+			if len(ids) == 1 && len(rows) == 0 {
+				label = "comment " + ids[0]
+			}
+			confirmed, err := cmdutil.ConfirmDelete(label, yes)
+			if err != nil || !confirmed {
+				return err
 			}
 			return deleteComments(cmd, ids, rows)
 		},
 	}
-	cmd.Flags().BoolVarP(&yes, "yes", "y", false, "Skip confirmation")
+	cmd.Flags().BoolVarP(&yes, "yes", "y", false, "Skip confirmation (required for scripts)")
 	return cmd
 }
 
@@ -574,13 +581,10 @@ func deleteComments(cmd *cobra.Command, ids []string, rows []map[string]any) err
 	if err != nil {
 		return err
 	}
-	return reportCommentBatchResults(data, rows)
+	return reportCommentBatchResults(data, ids, rows)
 }
 
-func reportCommentBatchResults(data any, rows []map[string]any) error {
-	if output.IsJSON() {
-		return output.JSON(data)
-	}
+func reportCommentBatchResults(data any, ids []string, rows []map[string]any) error {
 	labels := make(map[string]string, len(rows))
 	for _, row := range rows {
 		id, _ := row["id"].(string)
@@ -589,40 +593,8 @@ func reportCommentBatchResults(data any, rows []map[string]any) error {
 		}
 	}
 
-	m, ok := data.(map[string]any)
-	if !ok {
-		return fmt.Errorf("unexpected batch response format")
-	}
-	results, _ := m["results"].([]any)
-
-	var failures []string
-	for _, r := range results {
-		result, ok := r.(map[string]any)
-		if !ok {
-			continue
-		}
-		id, _ := result["id"].(string)
-		success, _ := result["success"].(bool)
-		if success {
-			label := labels[id]
-			if label == "" {
-				label = "comment " + id
-			}
-			output.Success(fmt.Sprintf("Deleted: %s", label))
-			continue
-		}
-		if errMap, ok := result["error"].(map[string]any); ok {
-			msg, _ := errMap["message"].(string)
-			failures = append(failures, fmt.Sprintf("%s: %s", id, msg))
-		} else {
-			failures = append(failures, id)
-		}
-	}
-
-	if len(failures) > 0 {
-		return fmt.Errorf("failed to delete %d comment(s):\n%s", len(failures), strings.Join(failures, "\n"))
-	}
-	return nil
+	action := cmdutil.BatchAction{IDField: "id", Labels: labels, Success: "Deleted"}
+	return action.Report(data, ids)
 }
 
 func newCmdReact() *cobra.Command {

@@ -73,3 +73,17 @@ func TestDeadlineBoundPreservesMillisecondsAndCampusYear(t *testing.T) {
 		}
 	}
 }
+
+func TestWriteDateMatchesServerSemantics(t *testing.T) {
+	for input, utc := range map[string]string{
+		"2027-01-01":                   "2027-01-01T00:00:00Z",
+		"2027-01-01 00:15":             "2026-12-31T16:15:00Z",
+		"2027-01-01T08:15:30.01+08:00": "2027-01-01T00:15:30.01Z",
+		"2027-01-01T12:20z":            "2027-01-01T12:20:00Z",
+	} {
+		got, err := ParseWriteDate(input)
+		if err != nil || got.UTC().Format(time.RFC3339Nano) != utc {
+			t.Errorf("ParseWriteDate(%q) = %v, %v, want %s", input, got, err, utc)
+		}
+	}
+}

@@ -1,0 +1,168 @@
+package root
+
+import (
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"strings"
+	"sync/atomic"
+	"testing"
+
+	"github.com/Life-USTC/CLI/internal/specification"
+)
+
+func TestDeleteNeverConfirmsFromPipedInput(t *testing.T) {
+	t.Setenv("LIFE_USTC_CONFIG_DIR", t.TempDir())
+	var calls atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+		calls.Add(1)
+	}))
+	defer server.Close()
+	saveTestCredentials(t, server.URL)
+	read, write, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	original := os.Stdin
+	os.Stdin = read
+	t.Cleanup(func() { os.Stdin = original; _ = read.Close() })
+	if _, err := io.WriteString(write, "y\n"); err != nil {
+		t.Fatal(err)
+	}
+	_ = write.Close()
+	for _, target := range []string{"workspace todo", "workspace upload", "community comment", "community section-homework"} {
+		for _, mode := range [][]string{nil, {"--json"}, {"--jq", "."}} {
+			args := append(strings.Fields(target), "delete", "fixture", "--server", server.URL)
+			got := specification.Execute(t, NewCmdRoot(), specification.Input{Arguments: append(args, mode...)})
+			if got.Err == nil || !strings.Contains(got.Err.Error(), "--yes") || got.Output != "" {
+				t.Errorf("%s %q: %+v", target, mode, got)
+			}
+		}
+	}
+	remaining, err := io.ReadAll(read)
+	if err != nil || string(remaining) != "y\n" || calls.Load() != 0 {
+		t.Errorf("piped confirmation consumed or request sent: remaining=%q err=%v requests=%d", remaining, err, calls.Load())
+	}
+}
+
+func TestInvalidHomeworkAndDeleteTargetsStopBeforeRequests(t *testing.T) {
+	t.Setenv("LIFE_USTC_CONFIG_DIR", t.TempDir())
+	var calls atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+		calls.Add(1)
+	}))
+	defer server.Close()
+	batch := []string{"workspace", "homework", "complete"}
+	for i := range 101 {
+		batch = append(batch, fmt.Sprint(i+1))
+	}
+	cases := [][]string{
+		batch, {"workspace", "homework", "complete", "  "},
+		{"workspace", "homework", "reopen", "first", " first "},
+		{"community", "section-homework", "create", "1", "--title", strings.Repeat("😀", 101)},
+		{"community", "section-homework", "create", "1", "--title", "A", "--description", strings.Repeat("A", 4001)},
+		{"community", "section-homework", "create", "1", "--title", "A", "--published-at", "2027-02-29"},
+		{"community", "section-homework", "create", "1", "--title", "A", "--submission-due", "2027-01-01T01:00Z", "--submission-start", "2027-01-01 09:01"},
+		{"community", "section-homework", "update", "a", "--title", " ", "--major"},
+		{"community", "section-homework", "update", "a", "--submission-due", "", "--not-major"},
+		{"community", "section-homework", "update", "a", "--submission-start", "2027-01-01T10:00:00+08:60"},
+		{"community", "section-homework", "update", "a"},
+		{"community", "section-homework", "update", " ", "--not-major"},
+		{"community", "section-homework", "delete", " ", "--yes"},
+		{"workspace", "upload", "delete", " ", "--yes"},
+		{"community", "comment", "delete", "a", " a ", "--yes"},
+	}
+	for _, signedIn := range []bool{false, true} {
+		if signedIn {
+			saveTestCredentials(t, server.URL)
+		}
+		for _, args := range cases {
+			got := specification.Execute(t, NewCmdRoot(), specification.Input{Arguments: append(args, "--json", "--server", server.URL)})
+			if got.Err == nil || strings.Contains(got.Err.Error(), "not logged in") || got.Output != "" {
+				t.Errorf("signedIn=%t %q: %+v", signedIn, args[:3], got)
+			}
+		}
+	}
+	if calls.Load() != 0 {
+		t.Fatalf("invalid input sent %d requests", calls.Load())
+	}
+}
+
+func TestScriptedWritesVerifyTargetsAndNeverReplay(t *testing.T) {
+	const (
+		section  = "/api/community/section-homeworks"
+		comments = "/api/community/comments/batch"
+		batch    = "/api/workspace/homeworks/completions"
+		upload   = "/api/workspace/uploads/a"
+	)
+	cases := []struct {
+		args                              []string
+		method, path, response, want, err string
+	}{
+		{[]string{"community", "section-homework", "create", "7", "--title", "PS1", "--submission-start", "2027-01-08 18:00", "--submission-due", "2027-01-08T10:00:00.015Z", "--jq", ".homework.id"},
+			"POST", section, `{"id":"a","homework":{"id":"a"}}`, "a", ""},
+		{[]string{"community", "section-homework", "update", "a", "--description", "Details", "--no-team", "--jq", ".success"},
+			"PATCH", section + "/a", `{"success":true,"homework":{"id":"a"}}`, "true", ""},
+		{[]string{"community", "section-homework", "delete", "a", "--yes", "--json"},
+			"DELETE", section + "/a", `{"success":true}`, "{\n  \"success\": true\n}", ""},
+		{[]string{"workspace", "upload", "delete", "a", "--yes", "--jq", ".deletedId"},
+			"DELETE", upload, `{"deletedId":"a","deletedSize":128}`, "a", ""},
+		{[]string{"community", "comment", "delete", "a", "b", "--yes", "--jq", ".results[] | select(.success == false) | .id"},
+			"DELETE", comments, `{"results":[{"id":"a","success":true},{"id":"b","success":false,"error":{"message":"gone"}}]}`, "b", "b: gone"},
+		{[]string{"workspace", "homework", "complete", "a", "b", "--jq", ".results[] | select(.success == false) | .homeworkId"},
+			"PUT", batch, `{"results":[{"homeworkId":"a","completed":true,"success":true},{"homeworkId":"b","success":false,"completed":true,"error":{"message":"gone"}}]}`, "b", "b: gone"},
+		{[]string{"workspace", "homework", "reopen", "a", "--jq", ".results[0].completed"},
+			"PUT", batch, `{"results":[{"homeworkId":"a","completed":false,"success":true}]}`, "false", ""},
+		{[]string{"community", "section-homework", "create", "7", "--title", "PS1", "--json"},
+			"POST", section, `{}`, "", "before retrying"},
+		{[]string{"community", "section-homework", "update", "a", "--major", "--json"},
+			"PATCH", section + "/a", `{"success":true,"homework":{"id":"other"}}`, "", "before retrying"},
+		{[]string{"community", "section-homework", "delete", "a", "--yes"},
+			"DELETE", section + "/a", `{"success":false}`, "", "before retrying"},
+		{[]string{"community", "section-homework", "delete", "a", "--yes", "--jq", "error"},
+			"DELETE", section + "/a", `{"success":true}`, "", "before retrying"},
+		{[]string{"workspace", "upload", "delete", "a", "--yes"},
+			"DELETE", upload, `{"deletedId":"other"}`, "", "before retrying"},
+		{[]string{"community", "comment", "delete", "a", "--yes", "--json"},
+			"DELETE", comments, `{"results":[]}`, "", "before retrying"},
+		{[]string{"workspace", "homework", "complete", "a", "--json"},
+			"PUT", batch, `{"results":[{"homeworkId":"a","completed":false,"success":true}]}`, "", "before retrying"},
+		{[]string{"workspace", "homework", "complete", "a", "b"},
+			"PUT", batch, `{"results":[{"homeworkId":"a","completed":true,"success":true},{"homeworkId":"a","completed":true,"success":true}]}`, "", "before retrying"},
+	}
+	for i, tc := range cases {
+		t.Run(fmt.Sprintf("%s-%s-%d", tc.args[1], tc.args[2], i), func(t *testing.T) {
+			t.Setenv("LIFE_USTC_CONFIG_DIR", t.TempDir())
+			var calls atomic.Int32
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				calls.Add(1)
+				if r.Method != tc.method || r.URL.Path != tc.path {
+					t.Errorf("unexpected %s %s", r.Method, r.URL)
+				}
+				if tc.err == "" && (tc.method == "POST" || tc.method == "PATCH") {
+					var fields map[string]any
+					if err := json.NewDecoder(r.Body).Decode(&fields); err != nil {
+						t.Error(err)
+					}
+					if tc.method == "POST" && (fields["sectionId"] != "7" || fields["submissionStartAt"] != "2027-01-08 18:00" || fields["submissionDueAt"] != "2027-01-08T10:00:00.015Z") {
+						t.Errorf("changed request: %v", fields)
+					}
+					if tc.method == "PATCH" && (fields["description"] != "Details" || fields["requiresTeam"] != false || fields["isMajor"] != nil) {
+						t.Errorf("wrong update fields: %v", fields)
+					}
+				}
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = io.WriteString(w, tc.response)
+			}))
+			defer server.Close()
+			saveTestCredentials(t, server.URL)
+			got := specification.Execute(t, NewCmdRoot(), specification.Input{Arguments: append(tc.args, "--server", server.URL)})
+			if strings.TrimSpace(got.Output) != tc.want || calls.Load() != 1 || (tc.err == "") != (got.Err == nil) || (got.Err != nil && !strings.Contains(got.Err.Error(), tc.err)) {
+				t.Errorf("got %+v, calls=%d, want output %q, error containing %q", got, calls.Load(), tc.want, tc.err)
+			}
+		})
+	}
+}
