@@ -71,6 +71,7 @@ life-ustc catalog course get 143129
 life-ustc catalog section list --course-jw-id 143129
 life-ustc catalog section list --jw-ids 173702,160888
 life-ustc catalog section get 173702
+life-ustc catalog section get 178547 --locale en-us
 ```
 
 按学期教务编号筛选用 `--semester-jw-id`。原有的 `--ids`、`--course-id` 和 `--semester-id` 使用内部编号（`Internal ID`，JSON 中的 `id`）。`teacher get` 仍使用教师列表的 `ID`。
@@ -85,7 +86,11 @@ life-ustc catalog schedule --section-code 210710.01 --date-from 2026-09-01 --dat
 life-ustc catalog section schedules 178547
 ```
 
-日期和时间均按北京时间显示。教学班详情若只显示 `Room ID`，可用上面的 `section schedules` 命令查教室名。登录后可按开课时间筛选已订阅的课程，例如查指定周内所有上午开始的课。
+教学班详情按北京时间列出每次课的日期、时间和地点。临时指定的地点优先于教室名。旧版服务器若只返回 `Room ID`，可用上面的 `section schedules` 命令查教室名。`--json` 和 `--jq` 保留服务器返回的上课顺序。
+
+查询教学班列表、详情或课表时，可用 `--locale zh-cn` 或 `--locale en-us` 指定名称语言。`catalog schedule` 和 `workspace schedule` 也支持这两个选项。
+
+登录后可按开课时间筛选已订阅的课程，例如查指定周内所有上午开始的课。
 
 ```bash
 life-ustc workspace schedule --date-from 2026-12-14 --date-to 2026-12-20 --start-to 11:59

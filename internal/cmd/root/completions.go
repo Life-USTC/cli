@@ -44,10 +44,18 @@ func registerCompletionMetadata(root *cobra.Command) {
 		return filterCompletions(candidates, toComplete, ""), cobra.ShellCompDirectiveNoFileComp
 	})
 
-	registerFlagCompletion(root, []string{"catalog", "link"}, "locale", []string{
-		"zh-cn\tSimplified Chinese",
-		"en-us\tEnglish",
-	})
+	for _, path := range [][]string{
+		{"catalog", "link"},
+		{"catalog", "section"}, {"catalog", "section", "list"},
+		{"catalog", "section", "get"}, {"catalog", "section", "schedules"},
+		{"catalog", "schedule"}, {"catalog", "schedule", "list"},
+		{"workspace", "schedule"},
+	} {
+		registerFlagCompletion(root, path, "locale", []string{
+			"zh-cn\tSimplified Chinese",
+			"en-us\tEnglish",
+		})
+	}
 	registerFlagCompletion(root, []string{"workspace", "todo"}, "priority", []string{
 		"low\tLow priority",
 		"medium\tMedium priority",

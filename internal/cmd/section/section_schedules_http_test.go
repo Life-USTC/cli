@@ -166,6 +166,134 @@ func TestSectionSchedulesUsesDatesAndResolvesRoomNames(t *testing.T) {
 	}
 }
 
+func TestSectionDetailUsesPublishedRoomsAndOrdersOnlyTheDisplay(t *testing.T) {
+	t.Setenv("LIFE_USTC_CONFIG_DIR", t.TempDir())
+	var calls atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		if r.Method != http.MethodGet || r.URL.RequestURI() != "/api/catalog/sections/178547?locale=en-us" {
+			t.Errorf("unexpected request %s %s", r.Method, r.URL)
+		}
+		if r.Header.Get("Authorization") != "" {
+			t.Error("public section detail sent credentials")
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{
+			"jwId":178547, "campus":{"namePrimary":"East Campus","nameCn":"东区"},
+			"teachers":[{"id":24,"namePrimary":"Lin Ming","nameSecondary":"林明",
+				"department":{"namePrimary":"Computing","nameCn":"计算机学院"}}],
+			"schedules":[
+				{"id":3,"date":"2026-12-04T00:00:00+08:00","weekday":5,"startTime":"09:45","endTime":"12:10","roomId":4570,
+					"room":{"namePrimary":"Room 301","nameCn":"三教301"}},
+				{"id":1,"date":"2026-09-19T16:00:00Z","weekday":7,"startTime":"14:00","endTime":"16:00",
+					"roomId":4570,"room":{"namePrimary":"Room 301"},"customPlace":"  Sports Field  "},
+				{"id":2,"date":"2026-09-20T08:00:00+08:00","weekday":7,"startTime":"08:00","endTime":"10:00",
+					"roomId":4569,"room":{"namePrimary":"Room 205"},"customPlace":"   "}
+			]}`)
+	}))
+	defer server.Close()
+	run := func(format string) string {
+		before := calls.Load()
+		got := specification.Execute(t, NewCmdSection(), specification.Input{
+			ServerURL: server.URL, Format: format, Arguments: []string{"get", "178547", "--locale", " EN-US "},
+		})
+		if got.Err != nil || calls.Load() != before+1 {
+			t.Fatalf("expected one detail request for %s, calls=%d err=%v", format, calls.Load()-before, got.Err)
+		}
+		return got.Output
+	}
+	table := run("table")
+	for _, want := range []string{"East Campus", "Lin Ming", "林明", "Computing", "Room 205", "Sports Field", "Room 301"} {
+		if strings.Count(table, want) != 1 {
+			t.Errorf("want %q once in %s", want, table)
+		}
+	}
+	for _, wrong := range []string{"Room ID ", "Room names:", "NAME (EN)", "计算机学院", "三教301"} {
+		if strings.Contains(table, wrong) {
+			t.Errorf("unexpected %q in %s", wrong, table)
+		}
+	}
+	field := strings.Index(table, "Sports Field")
+	if strings.Index(table, "Room 205") > field || field > strings.Index(table, "Room 301") {
+		t.Errorf("meetings not displayed by Shanghai date and start: %s", table)
+	}
+	var detail struct {
+		Schedules []struct {
+			ID          int
+			Room        struct{ NamePrimary string }
+			CustomPlace *string
+		}
+	}
+	if err := json.Unmarshal([]byte(run("json")), &detail); err != nil {
+		t.Fatal(err)
+	}
+	rows := detail.Schedules
+	if len(rows) != 3 || rows[0].ID != 3 || rows[1].ID != 1 || rows[2].ID != 2 {
+		t.Fatalf("JSON changed the original response order: %+v", rows)
+	}
+	if rows[1].Room.NamePrimary != "Room 301" || rows[1].CustomPlace == nil || *rows[1].CustomPlace != "  Sports Field  " {
+		t.Errorf("JSON lost the published room or custom place: %+v", rows[1])
+	}
+}
+
+func TestSectionTeacherDisplayKeepsLongNamesWithoutClipping(t *testing.T) {
+	department := strings.Repeat("网络空间安全学院", 12)
+	got := specification.Capture(t, "table", func() error {
+		return printSectionTeachers([]map[string]any{
+			{"id": 21, "namePrimary": "Lin Ming", "nameSecondary": "林明", "department": map[string]any{"namePrimary": department}},
+			{"id": 22, "namePrimary": "李晓", "nameSecondary": nil, "department": nil},
+		})
+	})
+	for _, want := range []string{"Lin Ming · 林明 · ID 21", department, "李晓 · ID 22"} {
+		if got.Err != nil || !strings.Contains(got.Output, want) {
+			t.Errorf("missing %q from teacher display %q, error %v", want, got.Output, got.Err)
+		}
+	}
+}
+
+func TestSectionLocalesUseTypedQueriesAndRejectInvalidFlagsBeforeReading(t *testing.T) {
+	t.Setenv("LIFE_USTC_CONFIG_DIR", t.TempDir())
+	var calls atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		if r.URL.Query().Get("locale") != "zh-cn" {
+			t.Errorf("expected locale on %s", r.URL)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/api/catalog/sections":
+			_, _ = io.WriteString(w, `{"data":[]}`)
+		case "/api/catalog/sections/1/schedules":
+			_, _ = io.WriteString(w, `[]`)
+		case "/api/catalog/sections/1":
+			_, _ = io.WriteString(w, `{"jwId":1,"schedules":[{"roomId":19}]}`)
+		default:
+			t.Errorf("unexpected route %s", r.URL)
+		}
+	}))
+	defer server.Close()
+	for _, args := range [][]string{{"list"}, {"get", "1"}, {"schedules", "1"}} {
+		for _, locale := range []string{"", "   ", "es", "zh-cn"} {
+			before := calls.Load()
+			got := specification.Execute(t, NewCmdSection(), specification.Input{
+				ServerURL: server.URL, Arguments: append(args, "--locale="+locale), Format: "table",
+			})
+			if locale != "zh-cn" {
+				if got.Err == nil || !strings.Contains(got.Err.Error(), "--locale") || calls.Load() != before {
+					t.Errorf("invalid locale %q for %v caused a request or no useful error: %+v", locale, args, got)
+				}
+				continue
+			}
+			if got.Err != nil || calls.Load() != before+1 {
+				t.Errorf("expected one request for %v, got %+v", args, got)
+			}
+			if args[0] == "get" && !strings.Contains(got.Output, "life-ustc catalog section schedules 1 --locale zh-cn") {
+				t.Errorf("old-server lookup lost the locale: %q", got.Output)
+			}
+		}
+	}
+}
+
 func TestSchedulesResponseDecodesArrayAndPaginatedContracts(t *testing.T) {
 	page, pageSize := int64(2), int64(1)
 	for _, tc := range []struct {
