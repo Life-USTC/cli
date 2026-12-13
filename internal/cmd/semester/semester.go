@@ -19,75 +19,73 @@ func semesterDateOnly(m map[string]any) {
 	}
 }
 
-type semesterListOpts struct {
-	page, limit int
-}
+const semesterIDs = `Use the matching filter in catalog section list.
+  --semester-jw-id uses the JW ID (jwId)
+  --semester-id uses the internal ID (id)`
 
 func NewCmdSemester() *cobra.Command {
-	opts := semesterListOpts{}
+	cmd := newListCommand("semester [command]", "Browse semesters")
+	list := newListCommand("list", "List semesters")
+	list.Aliases = []string{"ls"}
+	cmd.AddCommand(list, newCmdCurrent())
+	return cmd
+}
+
+func newListCommand(use, short string) *cobra.Command {
+	var page, limit int
 	cmd := &cobra.Command{
-		Use:   "semester [command]",
-		Short: "Browse semesters",
-		Long:  "List and inspect academic semesters.",
-		Example: `  # List all semesters
-  life-ustc catalog semester
+		Use:   use,
+		Short: short,
+		Long:  "List academic semesters.\n\n" + semesterIDs,
+		Example: `  # List the first five semesters
+  life-ustc catalog semester --limit 5
 
   # Show the current semester
   life-ustc catalog semester current`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return runSemesterList(cmd, opts)
+			return runSemesterList(cmd, page, limit)
 		},
 	}
-	cmdutil.AddListFlags(cmd, &opts.page, &opts.limit)
-	cmd.AddCommand(newCmdList())
-	cmd.AddCommand(newCmdCurrent())
+	cmdutil.AddCatalogPageFlags(cmd, &page, &limit)
 	return cmd
 }
 
-func runSemesterList(cmd *cobra.Command, opts semesterListOpts) error {
+func runSemesterList(cmd *cobra.Command, page, limit int) error {
+	if err := cmdutil.ValidateCatalogPage(cmd, page, limit); err != nil {
+		return err
+	}
 	c, err := api.NewCatalogClient(cmdutil.ServerFromCmd(cmd))
 	if err != nil {
 		return err
 	}
 	params := &openapi.ListSemestersParams{}
-	params.Page = cmdutil.Int64PtrIfPositive(opts.page)
-	params.PageSize = cmdutil.Int64PtrIfPositive(opts.limit)
+	params.Page = cmdutil.Int64PtrIfPositive(page)
+	params.PageSize = cmdutil.Int64PtrIfPositive(limit)
 	data, err := api.ParseResponse[openapi.PaginatedSemesterResponseSchema](c.ListSemesters(cmd.Context(), params))
 	if err != nil {
 		return err
 	}
-	list := cmdutil.NewListResult(data, "data").FinalizeServerSide(opts.limit)
+	list := cmdutil.NewListResult(data, "data").FinalizeServerSide(limit)
 	for _, row := range list.Rows {
 		semesterDateOnly(row)
 	}
-	return output.OutputList(list.Raw, list.Rows, []output.Column{
+	return cmdutil.OutputCatalogRows(list, []output.Column{
 		{Header: "Name", Key: "nameCn"},
 		{Header: "Code", Key: "code"},
 		{Header: "Start", Key: "startDate"},
 		{Header: "End", Key: "endDate"},
-		{Header: "ID", Key: "id"},
-	}, list.Total, list.Page)
-}
-
-func newCmdList() *cobra.Command {
-	opts := semesterListOpts{}
-	cmd := &cobra.Command{
-		Use:     "list",
-		Aliases: []string{"ls"},
-		Short:   "List semesters",
-		RunE: func(cmd *cobra.Command, args []string) error {
-			return runSemesterList(cmd, opts)
-		},
-	}
-	cmdutil.AddListFlags(cmd, &opts.page, &opts.limit)
-	return cmd
+		{Header: "JW ID", Key: "jwId"},
+		{Header: "Internal ID", Key: "id"},
+	})
 }
 
 func newCmdCurrent() *cobra.Command {
 	return &cobra.Command{
 		Use:   "current",
 		Short: "Show current semester",
+		Long:  "Show the current academic semester.\n\n" + semesterIDs,
+		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			c, err := api.NewCatalogClient(cmdutil.ServerFromCmd(cmd))
 			if err != nil {
@@ -101,7 +99,8 @@ func newCmdCurrent() *cobra.Command {
 				semesterDateOnly(m)
 			}
 			return output.OutputDetail(data, []output.FieldDef{
-				{Key: "id", Label: "ID"},
+				{Key: "jwId", Label: "JW ID"},
+				{Key: "id", Label: "Internal ID"},
 				{Key: "code", Label: "Code"},
 				{Key: "nameCn", Label: "Name"},
 				{Key: "startDate", Label: "Start"},
