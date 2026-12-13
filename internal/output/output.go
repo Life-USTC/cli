@@ -100,6 +100,10 @@ func compileJQ(expr string) (*gojq.Code, error) {
 
 // ApplyJQ applies a jq expression to data and prints results to stdout.
 func ApplyJQ(data any, expr string) error {
+	return writeJQ(os.Stdout, data, expr)
+}
+
+func writeJQ(w io.Writer, data any, expr string) error {
 	query := Current.compiledJQ
 	if query == nil || expr != Current.compiledExpr {
 		var err error
@@ -121,14 +125,16 @@ func ApplyJQ(data any, expr string) error {
 		if err, isErr := v.(error); isErr {
 			return fmt.Errorf("jq error: %w", err)
 		}
-		switch val := v.(type) {
-		case string:
-			fmt.Println(val)
-		case nil:
-			fmt.Println("null")
-		default:
-			b, _ := json.Marshal(val)
-			fmt.Println(string(b))
+		line, raw := v.(string)
+		if !raw {
+			b, err := gojq.Marshal(v)
+			if err != nil {
+				return fmt.Errorf("encode --jq result: %w", err)
+			}
+			line = string(b)
+		}
+		if _, err := fmt.Fprintln(w, line); err != nil {
+			return fmt.Errorf("write --jq result: %w", err)
 		}
 	}
 	return nil
@@ -149,10 +155,15 @@ func normalizeJQInput(data any) (any, error) {
 // --- JSON output ---
 
 func JSON(data any) error {
+	return JSONTo(os.Stdout, data)
+}
+
+// JSONTo writes a JSON document or the selected jq results to w.
+func JSONTo(w io.Writer, data any) error {
 	if Current.JQ != "" {
-		return ApplyJQ(data, Current.JQ)
+		return writeJQ(w, data, Current.JQ)
 	}
-	enc := json.NewEncoder(os.Stdout)
+	enc := json.NewEncoder(w)
 	enc.SetIndent("", "  ")
 	enc.SetEscapeHTML(false)
 	return enc.Encode(data)
@@ -324,11 +335,7 @@ type KVPair struct {
 // --- High-level helpers ---
 
 func OutputList(raw any, rows []map[string]any, cols []Column, total, page int) error {
-	// --jq: pipe raw data through jq filter
-	if Current.JQ != "" {
-		return ApplyJQ(raw, Current.JQ)
-	}
-	if Current.Format == "json" {
+	if IsJSON() {
 		return JSON(raw)
 	}
 
@@ -365,10 +372,7 @@ func OutputList(raw any, rows []map[string]any, cols []Column, total, page int) 
 }
 
 func OutputDetail(raw any, fields []FieldDef, title string) error {
-	if Current.JQ != "" {
-		return ApplyJQ(raw, Current.JQ)
-	}
-	if Current.Format == "json" {
+	if IsJSON() {
 		return JSON(raw)
 	}
 	data, _ := raw.(map[string]any)

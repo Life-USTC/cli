@@ -3,6 +3,7 @@ package root
 import (
 	"errors"
 	"runtime/debug"
+	"slices"
 	"strings"
 
 	"github.com/fatih/color"
@@ -30,7 +31,29 @@ func grouped(groupID string, cmd *cobra.Command) *cobra.Command {
 	return cmd
 }
 
+// Execute returns errors from inline help as well as command actions. Cobra
+// invokes its help callback before pre-run hooks and discards its result.
+func Execute(args []string) (*cobra.Command, error) {
+	var helpErr error
+	root := newCmdRoot(func(err error) { helpErr = err })
+	if slices.Contains(args, "--help") || slices.Contains(args, "-h") {
+		initBranchHelp(root)
+	}
+	root.SetArgs(args)
+	cmd, err := root.ExecuteC()
+	if err == nil {
+		err = helpErr
+	}
+	return cmd, err
+}
+
+// NewCmdRoot builds the Cobra tree for inspection and shell completion.
+// Use Execute to propagate errors from Cobra's help callback to the caller.
 func NewCmdRoot() *cobra.Command {
+	return newCmdRoot(func(err error) { output.Errorf("%s", err) })
+}
+
+func newCmdRoot(onHelpError func(error)) *cobra.Command {
 	var (
 		server  string
 		format  string
@@ -41,6 +64,24 @@ func NewCmdRoot() *cobra.Command {
 	)
 
 	cobra.EnableCommandSorting = false
+
+	prepareOutput := func(cmd *cobra.Command) error {
+		if noColor {
+			color.NoColor = true
+		}
+		if cmd.Flags().Changed("jq") && strings.TrimSpace(jq) == "" {
+			return errors.New("--jq requires a filter, for example --jq '.id'")
+		}
+		opts := &output.Opts{Format: format, NoColor: noColor, JQ: jq, Verbose: verbose}
+		if err := opts.Prepare(); err != nil {
+			return err
+		}
+		if jsonOut {
+			opts.Format = "json"
+		}
+		output.Current = opts
+		return nil
+	}
 
 	cmd := &cobra.Command{
 		Use:   "life-ustc <command> [flags]",
@@ -69,21 +110,7 @@ Use --json or --jq for scripts, including 'life-ustc help <command> --json'.`,
   # Install completion for your shell
   life-ustc completion install`,
 		PersistentPreRunE: func(cmd *cobra.Command, _ []string) error {
-			if noColor {
-				color.NoColor = true
-			}
-			if cmd.Flags().Changed("jq") && strings.TrimSpace(jq) == "" {
-				return errors.New("--jq requires a filter, for example --jq '.id'")
-			}
-			opts := &output.Opts{Format: format, NoColor: noColor, JQ: jq, Verbose: verbose}
-			if err := opts.Prepare(); err != nil {
-				return err
-			}
-			if jsonOut {
-				opts.Format = "json"
-			}
-			output.Current = opts
-			return nil
+			return prepareOutput(cmd)
 		},
 		SilenceUsage:  true,
 		SilenceErrors: true,
@@ -121,6 +148,15 @@ Use --json or --jq for scripts, including 'life-ustc help <command> --json'.`,
 	cmd.InitDefaultHelpCmd()
 	registerCompletionMetadata(cmd)
 	configureHelp(cmd)
+	cmd.SetHelpFunc(func(target *cobra.Command, _ []string) {
+		if err := prepareOutput(target); err != nil {
+			onHelpError(err)
+			return
+		}
+		if err := writeHelp(target.OutOrStdout(), target); err != nil {
+			onHelpError(err)
+		}
+	})
 
 	return cmd
 }

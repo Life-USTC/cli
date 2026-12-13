@@ -16,7 +16,10 @@ import (
 
 func helpResult(t *testing.T, args ...string) specification.Observation {
 	t.Helper()
-	return specification.Execute(t, NewCmdRoot(), specification.Input{Arguments: args})
+	return specification.Capture(t, "table", func() error {
+		_, err := Execute(args)
+		return err
+	})
 }
 
 func TestHelpJSONDescribesCommandsWithoutRunningThem(t *testing.T) {
@@ -29,6 +32,7 @@ func TestHelpJSONDescribesCommandsWithoutRunningThem(t *testing.T) {
 	for _, args := range [][]string{
 		{"help", "workspace", "todo", "new", "--server", server.URL, "--json"},
 		{"workspace", "todo", "create", "--title", "private-title", "--server", server.URL, "--help", "--format", "json"},
+		{"workspace", "todo", "new", "--title", "private-title", "--server", server.URL, "-h", "--jq", "."},
 	} {
 		got := helpResult(t, args...)
 		if got.Err != nil || requests.Load() != 0 || strings.Contains(got.Output, server.URL) || strings.Contains(got.Output, "private-title") {
@@ -73,9 +77,28 @@ func TestHelpMetadataMatchesDirectHelpAndFlagDeclarations(t *testing.T) {
 		t.Fatalf("required, inherited or default flag metadata missing: %+v", flags)
 	}
 
-	jq := helpResult(t, "help", "catalog", "bus", "next", "--jq", ".flags[] | select(.required) | .name")
-	if jq.Err != nil || jq.Output != "from\nto\n" {
-		t.Fatalf("required flag lookup failed: %+v", jq)
+	for _, args := range [][]string{
+		{"help", "catalog", "bus", "next"},
+		{"catalog", "bus", "next", "--help"},
+	} {
+		jq := helpResult(t, append(args, "--jq", ".flags[] | select(.required) | .name")...)
+		if jq.Err != nil || jq.Output != "from\nto\n" {
+			t.Fatalf("required flag lookup for %v failed: %+v", args, jq)
+		}
+	}
+}
+
+func TestInlineHelpParsesFilterAfterBooleanFlag(t *testing.T) {
+	for _, flag := range []string{"-h", "--help"} {
+		got := helpResult(t, flag, "--jq", ".command")
+		if got.Err != nil || got.Output != "life-ustc\n" {
+			t.Fatalf("root %s: %+v", flag, got)
+		}
+		// The filter matches an existing subcommand. It must still reach jq.
+		got = helpResult(t, "catalog", "bus", flag, "--jq", "next")
+		if got.Err == nil || !strings.Contains(got.Err.Error(), "invalid --jq") || got.Output != "" {
+			t.Fatalf("nested %s: %+v", flag, got)
+		}
 	}
 }
 
@@ -84,6 +107,11 @@ func TestHelpRejectsUnknownTopicsAndInvalidFilters(t *testing.T) {
 		{"help", "catalog", "does-not-exist", "--json"},
 		{"help", "catalog", "bus", "next", "extra"},
 		{"help", "catalog", "--jq", "missing_function"},
+		{"catalog", "--help", "--jq", "missing_function"},
+		{"catalog", "--help", "--jq", "["},
+		{"catalog", "--help", "--jq", "  "},
+		{"catalog", "--help", "--jq", `error("runtime")`},
+		{"catalog", "--help", "--format", "invalid", "--json"},
 	} {
 		got := helpResult(t, args...)
 		if got.Err == nil || got.Output != "" {

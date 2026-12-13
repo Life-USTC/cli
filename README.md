@@ -25,12 +25,13 @@ life-ustc workspace todo --pending
 
 ## 离线查询命令
 
-`help` 可逐级查看子命令、别名、选项和示例。查询帮助无需登录，不会执行目标命令。脚本可用 `--json` 获取结构，或在 `help` 命令后使用 `--jq` 只提取需要的字段。
+`help` 可逐级查看子命令、别名、选项和示例。查询帮助无需登录，不会执行目标命令。`help <命令>` 和 `<命令> --help` 都支持 `--json` 和 `--jq`。
 
 ```bash
 life-ustc help --jq '.commands[].name'
 life-ustc help catalog bus next --jq '.flags[] | select(.required) | .name'
 life-ustc workspace todo create --help --json
+life-ustc workspace todo create --help --jq '.flags[].name'
 ```
 
 `flags[].default` 是命令声明的默认值，`inherited` 标记继承的全局选项。未识别的帮助主题会返回非零退出码，并提示在哪一级查看可用命令。

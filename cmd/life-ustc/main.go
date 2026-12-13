@@ -8,7 +8,7 @@ import (
 )
 
 func main() {
-	cmd, err := root.NewCmdRoot().ExecuteC()
+	cmd, err := root.Execute(os.Args[1:])
 	if err != nil {
 		output.Errorf("%s", err)
 		output.Hint("run '" + cmd.CommandPath() + " --help' for usage information")

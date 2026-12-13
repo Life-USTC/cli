@@ -1,6 +1,8 @@
 package output
 
 import (
+	"errors"
+	"io"
 	"regexp"
 	"strings"
 	"testing"
@@ -35,6 +37,31 @@ func TestJSONReturnsJQErrors(t *testing.T) {
 	Current.JQ = ".["
 	if err := JSON(map[string]any{"ok": true}); err == nil {
 		t.Fatal("JSON with invalid jq returned nil error")
+	}
+}
+
+type failingWriter struct{}
+
+func (failingWriter) Write([]byte) (int, error) { return 0, io.ErrClosedPipe }
+
+func TestJSONToPropagatesWriterFailures(t *testing.T) {
+	old := Current
+	defer func() { Current = old }()
+	for _, filter := range []string{"", ".name", "null", "."} {
+		Current = &Opts{JQ: filter}
+		if err := JSONTo(failingWriter{}, map[string]string{"name": "example"}); !errors.Is(err, io.ErrClosedPipe) {
+			t.Errorf("filter %q: expected broken pipe, got %v", filter, err)
+		}
+	}
+}
+
+func TestJQEncodesNonFiniteValuesAndRawStrings(t *testing.T) {
+	var out strings.Builder
+	if err := writeJQ(&out, nil, `"plain", null, nan, [nan, "<tag>"]`); err != nil {
+		t.Fatal(err)
+	}
+	if got := out.String(); got != "plain\nnull\nnull\n[null,\"<tag>\"]\n" {
+		t.Errorf("unexpected jq stream %q", got)
 	}
 }
 
