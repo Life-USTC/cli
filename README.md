@@ -50,6 +50,8 @@ life-ustc workspace todo create --help --json
 交互终端下，裸的 `course` / `section` / `teacher` 列表会打开 TUI；加过滤或
 `--no-interactive` 则输出表格。机器可读输出：`--json` / `--format json`，可用 `--jq`。
 
+下载教学班日历或上传文件时，默认直接输出文件内容。用 `-o 文件名` 保存到本地，下载成功后才会替换已有文件。加 `--json` 查看保存路径和字节数，也可用 `--jq .path` 取路径。
+
 登录支持浏览器 OAuth（PKCE）与设备码；默认 server 为生产站点，也可用
 `--server` / `LIFE_USTC_SERVER` 指向其它实例。
 
@@ -60,6 +62,7 @@ life-ustc catalog bus campuses
 life-ustc catalog bus next --from 1 --to 2
 life-ustc catalog bus timetable --day-type auto --from 1 --to 2
 life-ustc catalog teacher -s 张 --limit 5
+life-ustc catalog section calendar <jw-id> -o section.ics --json
 life-ustc catalog link -q tushuguan --locale zh-cn
 life-ustc catalog link --query library --locale en-us --jq '.links[].url'
 life-ustc catalog young-event --active true --limit 20
