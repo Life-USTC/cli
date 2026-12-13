@@ -48,6 +48,31 @@ func TestHelpJSONDescribesCommandsWithoutRunningThem(t *testing.T) {
 	}
 }
 
+func TestCatalogPageHelpLeavesPagingToServer(t *testing.T) {
+	for _, topic := range []string{"semester", "course", "section", "teacher"} {
+		got := helpResult(t, "help", "catalog", topic, "list", "--json")
+		if got.Err != nil {
+			t.Fatalf("%s help: %v", topic, got.Err)
+		}
+		var doc helpTopic
+		if err := json.Unmarshal([]byte(got.Output), &doc); err != nil {
+			t.Fatal(err)
+		}
+		var paging []string
+		for _, flag := range doc.Flags {
+			if flag.Name == "limit" || flag.Name == "page" {
+				paging = append(paging, flag.Name)
+				if flag.Default != "" || flag.Required || !strings.Contains(flag.Usage, "1-100") {
+					t.Errorf("%s misleading paging flag: %+v", topic, flag)
+				}
+			}
+		}
+		if !slices.Contains(paging, "limit") || !slices.Contains(paging, "page") {
+			t.Errorf("%s missing paging flags: %v", topic, paging)
+		}
+	}
+}
+
 func TestHelpMetadataMatchesDirectHelpAndFlagDeclarations(t *testing.T) {
 	var first helpTopic
 	for i, args := range [][]string{

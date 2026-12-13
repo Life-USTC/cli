@@ -31,7 +31,7 @@ go install github.com/Life-USTC/CLI/cmd/life-ustc@main
 
 ## 快速上手
 
-下面两条公开查询无需登录，分别显示当前学期和学期 ID。开发版的 `catalog` 命令不会读取或刷新已保存的登录凭据。通用的 `api` 命令可能使用已保存的登录信息。
+下面两条公开查询无需登录，分别显示当前学期和学期内部编号（`id`）。开发版的 `catalog` 命令不会读取或刷新已保存的登录凭据。通用的 `api` 命令可能使用已保存的登录信息。
 
 ```bash
 life-ustc catalog semester current
@@ -125,7 +125,16 @@ life-ustc catalog section get 173702
 life-ustc catalog section get 178547 --locale en-us
 ```
 
-按学期教务编号筛选用 `--semester-jw-id`。原有的 `--ids`、`--course-id` 和 `--semester-id` 使用内部编号（`Internal ID`，JSON 中的 `id`）。`teacher get` 仍使用教师列表的 `ID`。
+开发版的 `catalog semester list` 和 `current` 会同时显示学期教务编号（`JW ID`）和内部编号（`Internal ID`）。假设同一学期的 `jwId` 为 `461`、`id` 为 `17`，下面两种筛选方式等效。请替换为查询结果中的实际编号。查整学期的教学班索引时，路径里填学期教务编号。
+
+```bash
+life-ustc catalog semester current --jq '.jwId'
+life-ustc catalog section list --semester-jw-id 461 --limit 3
+life-ustc catalog section list --semester-id 17 --limit 3
+life-ustc api catalog/semesters/461/section-index --jq '.sections[:3][] | {jwId, code}'
+```
+
+开发版的学期列表省略 `--page` 或 `--limit` 时沿用服务器默认值，指定时两者均为 1 到 100 的整数。`list` 和 `current` 遇到多余的位置参数会报错。教学班筛选的 `--ids`、`--course-id` 和 `--semester-id` 使用内部编号。`teacher get` 仍使用教师列表的 `ID`。
 
 查课程、教师、教学班或课表时，可用 `--locale zh-cn` 或 `--locale en-us` 指定名称语言。不指定时沿用服务器默认语言。用 `catalog metadata` 查校区、课程类别等筛选条件的内部编号。
 

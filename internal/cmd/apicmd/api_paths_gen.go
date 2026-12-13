@@ -45,6 +45,7 @@ var generatedAPIPaths = []string{
 	"/api/catalog/sections/{jwId}/schedules",
 	"/api/catalog/semesters",
 	"/api/catalog/semesters/current",
+	"/api/catalog/semesters/{jwId}/section-index",
 	"/api/catalog/teachers",
 	"/api/catalog/teachers/{id}",
 	"/api/catalog/teachers/{id}/sections",

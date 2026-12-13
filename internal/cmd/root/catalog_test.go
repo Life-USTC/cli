@@ -20,6 +20,9 @@ func TestAcademicInputFailsBeforeRequests(t *testing.T) {
 	defer server.Close()
 
 	cases := [][]string{
+		{"catalog", "semester", "current", "461"}, {"catalog", "semester", "list", "461"},
+		{"catalog", "semester", "--page", "0"}, {"catalog", "semester", "ls", "-L", "-1"},
+		{"catalog", "semester", "list", "-p", "101"}, {"catalog", "semester", "--limit", "101"},
 		{"catalog", "metadata", "extra"}, {"catalog", "metadata", "--locale", ""},
 		{"catalog", "course", "--locale", "fr"}, {"catalog", "course", "list", "--locale", " "},
 		{"catalog", "teacher", "--locale", ""}, {"catalog", "teacher", "ls", "--locale", "en"},
@@ -69,6 +72,11 @@ func TestAcademicCommandsPreserveRouteAndFilters(t *testing.T) {
 		want string
 	}{
 		{[]string{"catalog", "course", "get", " 42 "}, "/api/catalog/courses/42"},
+		{[]string{"catalog", "semester"}, "/api/catalog/semesters"},
+		{[]string{"catalog", "semester", "ls", "-p", "1", "-L", "100"}, "/api/catalog/semesters?page=1&pageSize=100"},
+		{[]string{"catalog", "semester", "list", "--limit", "1", "--page", "100"}, "/api/catalog/semesters?page=100&pageSize=1"},
+		{[]string{"catalog", "section", "list", "--semester-jw-id", "461"}, "/api/catalog/sections?semesterJwId=461"},
+		{[]string{"catalog", "section", "list", "--semester-id", "17"}, "/api/catalog/sections?semesterId=17"},
 		{[]string{"catalog", "course", "get", "42", "--locale", " en-US "}, "/api/catalog/courses/42?locale=en-us"},
 		{[]string{"catalog", "teacher", "get", "7", "--locale", "ZH-CN"}, "/api/catalog/teachers/7?locale=zh-cn"},
 		{[]string{"catalog", "course", "ls", "--locale", "en-us", "--category-id", "2"}, "/api/catalog/courses?categoryId=2&locale=en-us"},
@@ -119,10 +127,15 @@ func TestAcademicCommandsPreserveRouteAndFilters(t *testing.T) {
 
 func TestCatalogDetailLinksKeepBothIDs(t *testing.T) {
 	t.Setenv("LIFE_USTC_CONFIG_DIR", t.TempDir())
+	const semester = `{"id":17,"jwId":461,"code":"2026FY1","nameCn":"2026秋季","startDate":"2026-09-01T00:00:00+08:00","endDate":"2027-01-10T23:59:59+08:00"}`
 	const section = `{"id":23,"jwId":173702,"code":"ATMS4003.01","course":{"id":51,"jwId":143129,"namePrimary":"Python"},"semester":{"nameCn":"春季"},"campus":{"nameCn":"高新区","namePrimary":"Gaoxin Campus"}}`
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		switch r.Method + " " + r.URL.Path {
+		case "GET /api/catalog/semesters":
+			_, _ = w.Write([]byte(`{"data":[` + semester + `],"total":1}`))
+		case "GET /api/catalog/semesters/current":
+			_, _ = w.Write([]byte(semester))
 		case "GET /api/catalog/courses/143129":
 			_, _ = w.Write([]byte(`{"id":51,"jwId":143129,"namePrimary":"Python","nameSecondary":"程序设计","educationLevel":{"nameCn":"本科生","namePrimary":"Undergraduate"},"sections":[` + section + `]}`))
 		case "GET /api/catalog/teachers/73":
@@ -156,6 +169,11 @@ func TestCatalogDetailLinksKeepBothIDs(t *testing.T) {
 		{[]string{"course", "get", "143129"}, []string{"JW ID: 143129 Internal ID: 51", related, row, "Other name: 程序设计", "Level: Undergraduate", "Gaoxin Campus"}},
 		{[]string{"teacher", "get", "73"}, []string{"ID: 73", related, row, "Department: Mathematics", "Title: Professor"}},
 		{[]string{"metadata", "--locale", "en-us"}, []string{"Gaoxin Campus 2", "东校区 7"}},
+		{[]string{"semester"}, []string{"JW ID INTERNAL ID", "461 17", "2026-09-01 2027-01-10"}},
+		{[]string{"semester", "ls"}, []string{"JW ID INTERNAL ID", "461 17"}},
+		{[]string{"semester", "current"}, []string{"JW ID: 461 Internal ID: 17", "Start: 2026-09-01"}},
+		{[]string{"semester", "list", "--jq", ".data[] | [.jwId,.id,.startDate] | @csv"}, []string{`461,17,"2026-09-01"`}},
+		{[]string{"semester", "current", "--jq", "[.id,.jwId,.endDate] | @csv"}, []string{`17,461,"2027-01-10"`}},
 		{[]string{"section", "match", " ATMS4003.01 ", "--semester-id", "07"}, []string{related, row, "Python", "春季"}},
 		{[]string{"section", "get", "173702"}, []string{"JW ID: 173702 Internal ID: 23", "Course JW ID: 143129"}},
 		{[]string{"section", "get", "173702", "--jq", "[.jwId,.id,.course.jwId] | @csv"}, []string{"173702,23,143129"}},

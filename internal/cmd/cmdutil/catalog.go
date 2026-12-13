@@ -127,10 +127,19 @@ type CatalogListOptions struct {
 func (opts *CatalogListOptions) AddFlags(cmd *cobra.Command) {
 	flags := cmd.Flags()
 	flags.StringVarP(&opts.Search, "search", "s", "", "Search by keyword or a single character in the name")
-	flags.IntVarP(&opts.Page, "page", "p", 0, fmt.Sprintf("Page number (1-%d)", CatalogMaxPage))
-	flags.IntVarP(&opts.Limit, "limit", "L", 0, fmt.Sprintf("Results per page (1-%d)", CatalogMaxPageSize))
+	AddCatalogPageFlags(cmd, &opts.Page, &opts.Limit)
 	flags.BoolVarP(&opts.interactive, "interactive", "i", false, "Open the interactive search form")
 	flags.BoolVar(&opts.noInteractive, "no-interactive", false, "Skip the interactive search form")
+}
+
+// AddCatalogPageFlags leaves paging to the server until a flag is supplied.
+// The Go zero value is invalid on the wire, so omit it from both help formats.
+func AddCatalogPageFlags(cmd *cobra.Command, page, limit *int) {
+	flags := cmd.Flags()
+	flags.IntVarP(page, "page", "p", 0, fmt.Sprintf("Page number (1-%d)", CatalogMaxPage))
+	flags.IntVarP(limit, "limit", "L", 0, fmt.Sprintf("Results per page (1-%d)", CatalogMaxPageSize))
+	flags.Lookup("page").DefValue = ""
+	flags.Lookup("limit").DefValue = ""
 }
 
 func ValidateCatalogPage(cmd *cobra.Command, page, limit int) error {
