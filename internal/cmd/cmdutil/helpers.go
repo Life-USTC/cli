@@ -18,11 +18,12 @@ import (
 
 // ServerFromCmd extracts the --server flag, falling back to the configured default.
 func ServerFromCmd(cmd *cobra.Command) string {
-	s, _ := cmd.Root().PersistentFlags().GetString("server")
-	if s == "" {
+	flags := cmd.Root().PersistentFlags()
+	server, _ := flags.GetString("server")
+	if server == "" && !flags.Changed("server") {
 		return config.GetDefaultServer()
 	}
-	return s
+	return server
 }
 
 // TrimmedUTF16Length matches the server’s string bounds after trimming.

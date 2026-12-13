@@ -6,13 +6,31 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/Life-USTC/CLI/internal/auth"
-	"github.com/Life-USTC/CLI/internal/cmd/cmdutil"
 	"github.com/Life-USTC/CLI/internal/config"
 	"github.com/Life-USTC/CLI/internal/output"
 )
 
-func runAuthStatus(cmd *cobra.Command) error {
-	server := cmdutil.ServerFromCmd(cmd)
+func withServer(action func(string) error) func(*cobra.Command, []string) error {
+	return func(cmd *cobra.Command, args []string) error {
+		if len(args) != 0 {
+			return fmt.Errorf("%s takes no positional arguments. Select a server with --server <url>", cmd.CommandPath())
+		}
+		server, _ := cmd.Flags().GetString("server")
+		if !cmd.Flags().Changed("server") {
+			var err error
+			server, err = config.ResolveDefaultServer()
+			if err != nil {
+				return fmt.Errorf("%w. Select a server with --server <url>", err)
+			}
+		}
+		if err := config.ValidateServer(server); err != nil {
+			return fmt.Errorf("invalid --server: %w", err)
+		}
+		return action(server)
+	}
+}
+
+func runAuthStatus(server string) error {
 	cred, err := config.LoadCredentials(server)
 	if err != nil {
 		return err
@@ -49,8 +67,7 @@ func NewCmdLogin() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "login",
 		Short: "Log in via browser (OAuth2 + PKCE) or device code flow",
-		RunE: func(cmd *cobra.Command, args []string) error {
-			server := cmdutil.ServerFromCmd(cmd)
+		RunE: withServer(func(server string) error {
 			var cred *config.Credential
 			var err error
 			if useDeviceCode {
@@ -66,7 +83,7 @@ func NewCmdLogin() *cobra.Command {
 			}
 			output.Success(fmt.Sprintf("Logged in to %s", server))
 			return nil
-		},
+		}),
 	}
 
 	cmd.Flags().BoolVar(&useDeviceCode, "device", false, "Use device code flow (no browser redirect needed)")
@@ -78,12 +95,20 @@ func NewCmdLogin() *cobra.Command {
 func NewCmdLogout() *cobra.Command {
 	return &cobra.Command{
 		Use:   "logout",
-		Short: "Log out and remove stored credentials",
-		RunE: func(cmd *cobra.Command, args []string) error {
-			server := cmdutil.ServerFromCmd(cmd)
+		Short: "Remove the saved login for the selected server",
+		Example: `  # Inspect the current login, then remove it locally
+  life-ustc account session
+  life-ustc account logout
+
+  # Remove only the login for a different server
+  life-ustc account logout --server https://example.com --json`,
+		RunE: withServer(func(server string) error {
 			removed, err := config.RemoveCredentials(server)
 			if err != nil {
 				return err
+			}
+			if output.IsJSON() {
+				return output.JSON(map[string]any{"server": server, "removed": removed})
 			}
 			if removed {
 				output.Success(fmt.Sprintf("Logged out from %s", server))
@@ -91,7 +116,7 @@ func NewCmdLogout() *cobra.Command {
 				output.Warning("No credentials found for this server.")
 			}
 			return nil
-		},
+		}),
 	}
 }
 
@@ -99,9 +124,7 @@ func NewCmdSession() *cobra.Command {
 	return &cobra.Command{
 		Use:   "session",
 		Short: "Show authentication status",
-		RunE: func(cmd *cobra.Command, args []string) error {
-			return runAuthStatus(cmd)
-		},
+		RunE:  withServer(runAuthStatus),
 	}
 }
 
@@ -109,8 +132,7 @@ func NewCmdToken() *cobra.Command {
 	return &cobra.Command{
 		Use:   "token",
 		Short: "Print the current access token",
-		RunE: func(cmd *cobra.Command, args []string) error {
-			server := cmdutil.ServerFromCmd(cmd)
+		RunE: withServer(func(server string) error {
 			cred, err := config.LoadCredentials(server)
 			if err != nil {
 				return err
@@ -124,10 +146,15 @@ func NewCmdToken() *cobra.Command {
 					return fmt.Errorf("token expired and refresh failed: %w", err)
 				}
 				cred = newCred
-				_ = config.SaveCredentials(server, cred)
+				if err := config.SaveCredentials(server, cred); err != nil {
+					return fmt.Errorf("save refreshed login: %w", err)
+				}
 			}
-			fmt.Println(cred.AccessToken)
-			return nil
-		},
+			if output.IsJSON() {
+				return output.JSON(map[string]string{"accessToken": cred.AccessToken})
+			}
+			_, err = fmt.Println(cred.AccessToken)
+			return err
+		}),
 	}
 }

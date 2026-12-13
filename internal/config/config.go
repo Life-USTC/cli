@@ -7,10 +7,13 @@ package config
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
+	"strings"
 	"sync"
 	"time"
 )
@@ -43,29 +46,32 @@ func Dir() string {
 	return configDir
 }
 
-// serverKey normalises a server URL into a stable cache key.
-func serverKey(server string) string {
+// ValidateServer rejects ambiguous credential targets before sign-in or changes
+// to local settings. Never include a potentially sensitive URL in an error.
+func ValidateServer(server string) error {
+	_, err := serverKey(server)
+	return err
+}
+
+// serverKey preserves the stored origin format. A missing host must never
+// resolve to another server's credentials.
+func serverKey(server string) (string, error) {
 	u, err := url.Parse(server)
-	if err != nil {
-		return server
-	}
-	scheme := u.Scheme
-	if scheme == "" {
-		scheme = "https"
-	}
-	host := u.Hostname()
-	if host == "" {
-		host = "localhost"
+	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Hostname() == "" || u.User != nil ||
+		u.RawQuery != "" || u.ForceQuery || u.Fragment != "" || strings.HasSuffix(u.Host, ":") {
+		return "", errors.New("use an HTTP or HTTPS server URL without credentials, query or fragment")
 	}
 	port := u.Port()
-	if port == "" {
-		if scheme == "https" {
-			port = "443"
-		} else {
-			port = "80"
+	if port != "" {
+		if value, err := strconv.ParseUint(port, 10, 16); err != nil || value == 0 {
+			return "", errors.New("server port must be between 1 and 65535")
 		}
+	} else if u.Scheme == "https" {
+		port = "443"
+	} else {
+		port = "80"
 	}
-	return fmt.Sprintf("%s://%s:%s", scheme, host, port)
+	return fmt.Sprintf("%s://%s:%s", u.Scheme, u.Hostname(), port), nil
 }
 
 // atomicWriteJSON writes data as JSON to path atomically.
@@ -129,20 +135,35 @@ func SaveConfig(cfg *Config) error {
 //
 // The --server flag overrides all of these at the command level.
 func GetDefaultServer() string {
-	if server := os.Getenv("LIFE_USTC_SERVER"); server != "" {
-		return server
-	}
-	cfg, err := LoadConfig()
-	if err != nil || cfg.Server == "" {
+	server, err := ResolveDefaultServer()
+	if err != nil {
 		return DefaultServer
 	}
-	return cfg.Server
+	return server
+}
+
+// ResolveDefaultServer lets account commands stop if a saved target is unreadable.
+func ResolveDefaultServer() (string, error) {
+	if server := os.Getenv("LIFE_USTC_SERVER"); server != "" {
+		return server, nil
+	}
+	cfg, err := LoadConfig()
+	if err != nil {
+		return "", fmt.Errorf("read default server: %w", err)
+	}
+	if cfg.Server == "" {
+		return DefaultServer, nil
+	}
+	return cfg.Server, nil
 }
 
 func SetDefaultServer(server string) error {
-	cfg, _ := LoadConfig()
-	if cfg == nil {
-		cfg = &Config{}
+	if err := ValidateServer(server); err != nil {
+		return err
+	}
+	cfg, err := LoadConfig()
+	if err != nil {
+		return err
 	}
 	cfg.Server = server
 	return SaveConfig(cfg)
@@ -157,9 +178,9 @@ func GetSchoolPrograms() []string {
 }
 
 func SetSchoolPrograms(programs []string) error {
-	cfg, _ := LoadConfig()
-	if cfg == nil {
-		cfg = &Config{}
+	cfg, err := LoadConfig()
+	if err != nil {
+		return err
 	}
 	cfg.SchoolPrograms = append([]string(nil), programs...)
 	return SaveConfig(cfg)
@@ -204,7 +225,10 @@ func saveAllCreds(creds map[string]*Credential) error {
 }
 
 func LoadCredentials(server string) (*Credential, error) {
-	key := serverKey(server)
+	key, err := serverKey(server)
+	if err != nil {
+		return nil, err
+	}
 	all, err := loadAllCreds()
 	if err != nil {
 		return nil, err
@@ -213,17 +237,23 @@ func LoadCredentials(server string) (*Credential, error) {
 }
 
 func SaveCredentials(server string, cred *Credential) error {
-	key := serverKey(server)
+	key, err := serverKey(server)
+	if err != nil {
+		return err
+	}
 	all, err := loadAllCreds()
 	if err != nil {
-		all = make(map[string]*Credential)
+		return err
 	}
 	all[key] = cred
 	return saveAllCreds(all)
 }
 
 func RemoveCredentials(server string) (bool, error) {
-	key := serverKey(server)
+	key, err := serverKey(server)
+	if err != nil {
+		return false, err
+	}
 	all, err := loadAllCreds()
 	if err != nil {
 		return false, err

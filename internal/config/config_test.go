@@ -19,3 +19,40 @@ func TestDirHonorsChangedOverride(t *testing.T) {
 		}
 	}
 }
+
+func TestServerKeyRequiresAnUnambiguousOrigin(t *testing.T) {
+	for server, want := range map[string]string{
+		"https://example.com":           "https://example.com:443",
+		"https://example.com:443/base/": "https://example.com:443",
+		"http://localhost":              "http://localhost:80",
+		"http://127.0.0.1:4040":         "http://127.0.0.1:4040",
+	} {
+		if key, err := serverKey(server); err != nil || key != want {
+			t.Errorf("serverKey(%q) = %q, %v", server, key, err)
+		}
+	}
+	for _, server := range []string{"", "example.com", "ftp://example.com", "https://", "https://:123", "http://example.com:", "https://example.com:0", "http://example.com:65536", "https://user@example.com", "https://example.com/#private"} {
+		if key, err := serverKey(server); err == nil || key != "" {
+			t.Errorf("invalid target returned a key: %q", key)
+		}
+	}
+}
+
+func TestUnreadableStoresSurviveSettingsChanges(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("LIFE_USTC_CONFIG_DIR", dir)
+	for _, file := range []string{"config.json", "credentials.json"} {
+		name := filepath.Join(dir, file)
+		if err := os.WriteFile(name, []byte("{"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if SetDefaultServer(DefaultServer) == nil || SetSchoolPrograms([]string{"graduate"}) == nil || SaveCredentials(DefaultServer, &Credential{}) == nil {
+		t.Fatal("a malformed store was silently replaced")
+	}
+	for _, file := range []string{"config.json", "credentials.json"} {
+		if data, err := os.ReadFile(filepath.Join(dir, file)); err != nil || string(data) != "{" {
+			t.Fatalf("unexpected change in %s", file)
+		}
+	}
+}
