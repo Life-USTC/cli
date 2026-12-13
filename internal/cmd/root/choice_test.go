@@ -27,19 +27,20 @@ func TestInvalidRowStopsInteractiveMutations(t *testing.T) {
 		reads.Add(1)
 		w.Header().Set("Content-Type", "application/json")
 		if r.URL.Path == "/api/workspace/todos" {
-			_, _ = io.WriteString(w, `{"todos":[{"id":"one","title":"Read"}]}`)
+			_, _ = io.WriteString(w, `{"todos":[{"id":"2","title":"Read"},{"id":"other","title":"Write"}]}`)
 			return
 		}
 		_, _ = io.WriteString(w, `{"data":[{"id":"one","title":"Read","filename":"notes.txt","completionRequired":true}],"pagination":{"page":1,"total":1,"totalPages":1}}`)
 	}))
 	defer server.Close()
 	saveTestCredentials(t, server.URL)
-	for _, tc := range []struct{ command, choice string }{
-		{"workspace todo complete", "2"},
-		{"workspace homework complete", "０"},
-		{"workspace upload delete --yes", "999999999999999999999999999999999"},
-		{"community section-homework update --title sample", "-1"},
-		{"workspace todo delete --yes", ""},
+	for _, tc := range []struct{ command, choice, wantErr string }{
+		{"workspace todo complete", "2", "ambiguous choice"},
+		{"workspace todo update --priority high", "3", "choose 1-2"},
+		{"workspace homework complete", "０", "choose 1 or pass an ID"},
+		{"workspace upload delete --yes", "999999999999999999999999999999999", "choose 1 or pass an ID"},
+		{"community section-homework update --title sample", "-1", "choose 1 or pass an ID"},
+		{"workspace todo delete --yes", "", ""},
 	} {
 		t.Run(tc.command, func(t *testing.T) {
 			terminal, device, err := pty.Open()
@@ -62,7 +63,7 @@ func TestInvalidRowStopsInteractiveMutations(t *testing.T) {
 			cmd.SetArgs(append(strings.Fields(tc.command), "--server", server.URL, "--no-color"))
 			cmd.SilenceErrors, cmd.SilenceUsage = true, true
 			err = cmd.Execute()
-			if tc.choice == "" && err != nil || tc.choice != "" && (err == nil || !strings.Contains(err.Error(), "choose 1 or pass an ID")) {
+			if tc.wantErr == "" && err != nil || tc.wantErr != "" && (err == nil || !strings.Contains(err.Error(), tc.wantErr)) {
 				t.Errorf("choice %q returned %v", tc.choice, err)
 			}
 			if reads.Load() != before+1 || writes.Load() != 0 {

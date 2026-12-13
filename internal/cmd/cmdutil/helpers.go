@@ -237,22 +237,21 @@ func PromptPick(rows []map[string]any, cols []output.Column, idKey string, promp
 
 	output.Bold(prompt)
 	output.ChoiceTable(rows, cols)
-	choices := "1"
-	if len(rows) > 1 {
-		choices = fmt.Sprintf("1-%d", len(rows))
-	}
-	output.Dim(choices + " or ID · Leave blank to cancel")
+	output.Dim(choiceRange(len(rows)) + " or ID · Leave blank to cancel")
 
 	input := PromptText("Choice")
 	if input == "" {
 		output.Warning("Cancelled.")
 		return nil, nil
 	}
-	row := pickByInput(rows, input, idKey)
-	if row == nil {
-		return nil, fmt.Errorf("choose %s or pass an ID directly", choices)
+	return pickByInput(rows, input, idKey)
+}
+
+func choiceRange(count int) string {
+	if count == 1 {
+		return "1"
 	}
-	return row, nil
+	return fmt.Sprintf("1-%d", count)
 }
 
 // Normalize full-width input for row numbers only. IDs stay byte-exact.
@@ -268,16 +267,21 @@ func choiceDigit(r rune) rune {
 	return r
 }
 
-func pickByInput(rows []map[string]any, input string, idKey string) map[string]any {
+func pickByInput(rows []map[string]any, input string, idKey string) (map[string]any, error) {
 	number := strings.Map(choiceDigit, input)
-	if n, err := strconv.Atoi(number); err == nil && n >= 1 && n <= len(rows) {
-		return rows[n-1]
-	}
+	n, err := strconv.Atoi(number)
+	inRange := err == nil && n >= 1 && n <= len(rows)
 
-	for _, row := range rows {
+	for i, row := range rows {
 		if id := row[idKey]; id != nil && fmt.Sprint(id) == input {
-			return row
+			if inRange && n != i+1 {
+				return nil, fmt.Errorf("ambiguous choice. Row %d matches the ID on row %d. Pass the ID as an argument", n, i+1)
+			}
+			return row, nil
 		}
+	}
+	if inRange {
+		return rows[n-1], nil
 	}
 
 	// A number outside the list, even with the printed dot or an extra
@@ -285,9 +289,9 @@ func pickByInput(rows []map[string]any, input string, idKey string) map[string]a
 	if strings.TrimFunc(strings.TrimLeft(number, "+-"), func(r rune) bool {
 		return unicode.IsDigit(r) || unicode.IsSpace(r) || strings.ContainsRune(".,．。，", r)
 	}) == "" {
-		return nil
+		return nil, fmt.Errorf("choose %s or pass an ID directly", choiceRange(len(rows)))
 	}
-	return map[string]any{idKey: input}
+	return map[string]any{idKey: input}, nil
 }
 
 // confirm reads one response from an interactive terminal.
