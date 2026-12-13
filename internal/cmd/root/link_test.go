@@ -73,7 +73,9 @@ func TestCatalogLinkRejectsMalformedFiltersBeforeReading(t *testing.T) {
 func TestLocaleCompletion(t *testing.T) {
 	root := NewCmdRoot()
 	for _, path := range []string{
-		"catalog link", "catalog section", "catalog section list", "catalog section get",
+		"catalog link", "catalog metadata", "catalog section", "catalog section list", "catalog section get",
+		"catalog course", "catalog course list", "catalog course get",
+		"catalog teacher", "catalog teacher list", "catalog teacher get",
 		"catalog section schedules", "catalog schedule", "catalog schedule list", "workspace schedule",
 	} {
 		cmd := findCommand(root, strings.Fields(path)...)
@@ -84,9 +86,13 @@ func TestLocaleCompletion(t *testing.T) {
 		if !ok {
 			t.Fatalf("%s missing --locale completion", path)
 		}
-		values, directive := complete(cmd, nil, "en")
+		values, directive := complete(cmd, nil, "EN")
 		if len(values) != 1 || !strings.HasPrefix(values[0], "en-us\t") || directive != cobra.ShellCompDirectiveNoFileComp {
 			t.Fatalf("%s locale completion=%v directive=%v", path, values, directive)
+		}
+		values, directive = complete(cmd, nil, "fr")
+		if len(values) != 1 || !strings.Contains(values[0], "zh-cn or en-us") || directive != cobra.ShellCompDirectiveNoFileComp {
+			t.Fatalf("%s unknown locale guidance=%v directive=%v", path, values, directive)
 		}
 	}
 }

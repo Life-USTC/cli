@@ -15,7 +15,7 @@ import (
 )
 
 func NewCmdCatalogLink() *cobra.Command {
-	var query, locale string
+	var query string
 	cmd := &cobra.Command{
 		Use:   "link",
 		Short: "Browse and search public campus links",
@@ -24,15 +24,16 @@ func NewCmdCatalogLink() *cobra.Command {
   life-ustc catalog link --query library --locale en-us --jq '.links[].url'`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			params := openapi.CatalogLinkListParams{
-				Query:  strings.TrimSpace(query),
-				Locale: openapi.CatalogLinkListResponseSchemaLinksLocale(strings.ToLower(strings.TrimSpace(locale))),
-			}
+			params := openapi.CatalogLinkListParams{Query: strings.TrimSpace(query)}
 			if cmd.Flags().Changed("query") && params.Query == "" {
 				return errors.New("--query requires a keyword, for example --query library")
 			}
-			if cmd.Flags().Changed("locale") && !params.Locale.Valid() {
-				return errors.New("--locale must be zh-cn or en-us")
+			locale, err := cmdutil.SelectedLocale[openapi.CatalogLinkListResponseSchemaLinksLocale](cmd)
+			if err != nil {
+				return err
+			}
+			if locale != nil {
+				params.Locale = *locale
 			}
 			client, err := api.NewCatalogClient(cmdutil.ServerFromCmd(cmd))
 			if err != nil {
@@ -52,7 +53,7 @@ func NewCmdCatalogLink() *cobra.Command {
 		},
 	}
 	cmd.Flags().StringVarP(&query, "query", "q", "", "Match words in titles, descriptions, URLs or pinyin")
-	cmd.Flags().StringVar(&locale, "locale", "", "Link language (zh-cn or en-us)")
+	cmdutil.AddLocaleFlag(cmd)
 	return cmd
 }
 

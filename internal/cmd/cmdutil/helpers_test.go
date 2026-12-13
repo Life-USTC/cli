@@ -18,6 +18,24 @@ func TestShouldUseInteractiveDisabled(t *testing.T) {
 	}
 }
 
+func TestCatalogSelectionKeepsCommandAndDecimalIDs(t *testing.T) {
+	cmd := &cobra.Command{}
+	row := map[string]any{"jwId": float64(9901003), "id": float64(2147483647)}
+	for key, want := range map[string]string{"jwId": "9901003", "id": "2147483647"} {
+		var got string
+		open := OpenCatalogSelection(cmd, key, func(current *cobra.Command, id string) error {
+			if current != cmd {
+				t.Error("selection lost the command that owns the locale flag")
+			}
+			got = id
+			return nil
+		})
+		if err := open(row); err != nil || got != want {
+			t.Errorf("%s opened %q, want %q, error %v", key, got, want, err)
+		}
+	}
+}
+
 func TestFormatHHMMRejectsImpossibleExamClocks(t *testing.T) {
 	for _, value := range []any{nil, 930.5, -1, 1260, 2401, "24:01", "12:60", "text"} {
 		if clock, ok := FormatHHMM(value); ok || clock != "" {
