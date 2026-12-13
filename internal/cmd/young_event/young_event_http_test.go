@@ -194,6 +194,65 @@ func TestDateViewUnknownDateHintPreservesFilters(t *testing.T) {
 	}
 }
 
+func TestYoungResultsShowMatchedFieldsAndPutSelectedTimeFirst(t *testing.T) {
+	t.Setenv("LIFE_USTC_CONFIG_DIR", t.TempDir())
+	var calls atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		if r.Method != http.MethodGet || r.URL.Path != "/api/catalog/young-events" ||
+			r.URL.Query().Get("search") != "计院 摄影" || r.Header.Get("Authorization") != "" {
+			t.Errorf("unexpected request %s %s", r.Method, r.URL)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{
+			"data": [{
+				"youngId": "dev-young-photo-workshop",
+				"name": "构图与光影 · 摄影入门",
+				"location": "西区图书馆",
+				"organizingUnit": {"sourceId":"dept-1","name":"计算机学院"},
+				"department": "stale department",
+				"organizer": "摄影协会",
+				"status": "报名已结束",
+				"isActive": true,
+				"startAt": "2026-12-20T15:30:00Z", "endAt": "2026-12-20T16:30:00Z",
+				"applyStartAt": "2026-12-01T00:00:00Z", "applyEndAt": "2026-12-10T04:00:00Z"
+			}],
+			"pagination": {"page":1, "pageSize":5, "total":1, "totalPages":1}
+		}`)
+	}))
+	defer server.Close()
+
+	const activity = "2026-12-20 23:30–2026-12-21 00:30"
+	const signup = "2026-12-01 08:00–2026-12-10 12:00"
+	for _, tc := range []struct {
+		args          []string
+		first, second string
+	}{
+		{[]string{"--limit", "5"}, activity, signup},
+		{[]string{"list", "--limit", "5", "--time-basis", "registration"}, signup, activity},
+		{[]string{"date", "day", "2026-12-10", "--time-basis", "registration"}, signup, activity},
+	} {
+		input := specification.Input{ServerURL: server.URL, Arguments: append(tc.args, "--search", "计院 摄影")}
+		before := calls.Load()
+		got := specification.Execute(t, NewCmdYoungEvent(), input)
+		if got.Err != nil || calls.Load()-before != 1 {
+			t.Fatalf("args %q made %d requests, error %v", input.Arguments, calls.Load()-before, got.Err)
+		}
+		for _, want := range []string{
+			"构图与光影 · 摄影入门", "西区图书馆", "计算机学院", "摄影协会", "报名已结束", "Signup list",
+			"dev-young-photo-workshop", "Asia/Shanghai", tc.first, tc.second,
+		} {
+			if !strings.Contains(got.Output, want) {
+				t.Errorf("missing %q in %s", want, got.Output)
+			}
+		}
+		if strings.Contains(got.Output, "stale department") ||
+			strings.Index(got.Output, tc.first) > strings.Index(got.Output, tc.second) {
+			t.Errorf("incorrect department or time order in %s", got.Output)
+		}
+	}
+}
+
 func TestSourceListPresentationAndJSON(t *testing.T) {
 	t.Setenv("LIFE_USTC_CONFIG_DIR", t.TempDir())
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

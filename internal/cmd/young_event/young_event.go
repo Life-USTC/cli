@@ -156,20 +156,7 @@ func runList(cmd *cobra.Command, opts listOpts) error {
 	if err != nil {
 		return err
 	}
-	list := cmdutil.NewListResult(data, "data")
-	if !output.IsJSON() {
-		for _, row := range list.Rows {
-			row["sourceList"] = sourceList(row)
-		}
-	}
-	return output.OutputList(list.Raw, list.Rows, []output.Column{
-		{Header: "Name", Key: "name"},
-		{Header: "Category", Key: "category"},
-		{Header: "Start", Key: dateStartKey(opts.timeBasis)},
-		{Header: "End", Key: dateEndKey(opts.timeBasis)},
-		{Header: "Source list", Key: "sourceList"},
-		{Header: "Young ID", Key: "youngId"},
-	}, list.Total, list.Page)
+	return outputEventList(data, opts.timeBasis)
 }
 
 func fetchList(ctx context.Context, client *api.TypedClient, query url.Values) (any, error) {
@@ -439,15 +426,7 @@ func runDateView(cmd *cobra.Command, view youngutil.DateView, anchor string, opt
 		}, "Calendar source")
 		fmt.Println("Unknown-date activities: " + unknownDateCommand(query))
 	}
-	list := cmdutil.NewListResult(data, "data")
-	return output.OutputList(list.Raw, list.Rows, []output.Column{
-		{Header: "Name", Key: "name"},
-		{Header: "Category", Key: "category"},
-		{Header: "Start", Key: dateStartKey(opts.timeBasis)},
-		{Header: "End", Key: dateEndKey(opts.timeBasis)},
-		{Header: "Organizer", Key: "organizer"},
-		{Header: "Young ID", Key: "youngId"},
-	}, list.Total, list.Page)
+	return outputEventList(data, opts.timeBasis)
 }
 
 func unknownDateCommand(query young.EventQuery) string {
@@ -462,20 +441,6 @@ func unknownDateCommand(query young.EventQuery) string {
 		}
 	}
 	return command
-}
-
-func dateStartKey(timeBasis string) string {
-	if strings.TrimSpace(timeBasis) == "registration" {
-		return "applyStartAt"
-	}
-	return "startAt"
-}
-
-func dateEndKey(timeBasis string) string {
-	if strings.TrimSpace(timeBasis) == "registration" {
-		return "applyEndAt"
-	}
-	return "endAt"
 }
 
 func fetchDateEvents(ctx context.Context, client *api.TypedClient, query url.Values) (any, error) {
