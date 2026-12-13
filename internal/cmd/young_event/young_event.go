@@ -49,8 +49,8 @@ func NewCmdYoungEvent() *cobra.Command {
   # Find university-level events in the 智 module
   life-ustc catalog young-event --module 智 --activity-level 校级 --limit 10
 
-  # Search events and request a specific page size
-  life-ustc catalog young-event --search robotics --page 1 --limit 20
+  # Match both words in the event name, location or organizing unit
+  life-ustc catalog young-event --search "摄影 图书馆" --page 1 --limit 20
 
   # Filter by organizer and an activity date range
   life-ustc catalog young-event --organizer-id <organizer-id> --date-from 2026-09-01 --date-to 2026-09-30
@@ -75,7 +75,7 @@ func addEventFilters(cmd *cobra.Command, opts *listOpts, defaultBasis string) {
 	flags.StringVar(&opts.category, "category", "", "Exact event category")
 	flags.StringVar(&opts.module, "module", "", "Exact module (德, 智, 体, 美, 劳)")
 	flags.StringVar(&opts.activityLevel, "activity-level", "", "Exact activity level, such as 院级 or 校级")
-	flags.StringVarP(&opts.search, "search", "s", "", "Search event names")
+	flags.StringVarP(&opts.search, "search", "s", "", "Search names, locations or organizing units. Quote up to six keywords to match them all")
 	flags.StringVar(&opts.organizerID, "organizer-id", "", "Filter by stable organizer ID")
 	flags.StringVar(&opts.timeBasis, "time-basis", defaultBasis, "Date range applies to activity or registration")
 	_ = cmd.RegisterFlagCompletionFunc("module", cobra.FixedCompletions([]string{"德", "智", "体", "美", "劳"}, cobra.ShellCompDirectiveNoFileComp))
@@ -156,20 +156,7 @@ func runList(cmd *cobra.Command, opts listOpts) error {
 	if err != nil {
 		return err
 	}
-	list := cmdutil.NewListResult(data, "data")
-	if !output.IsJSON() {
-		for _, row := range list.Rows {
-			row["sourceList"] = sourceList(row)
-		}
-	}
-	return output.OutputList(list.Raw, list.Rows, []output.Column{
-		{Header: "Name", Key: "name"},
-		{Header: "Category", Key: "category"},
-		{Header: "Start", Key: dateStartKey(opts.timeBasis)},
-		{Header: "End", Key: dateEndKey(opts.timeBasis)},
-		{Header: "Source list", Key: "sourceList"},
-		{Header: "Young ID", Key: "youngId"},
-	}, list.Total, list.Page)
+	return outputEventList(data, opts.timeBasis)
 }
 
 func fetchList(ctx context.Context, client *api.TypedClient, query url.Values) (any, error) {
@@ -439,15 +426,7 @@ func runDateView(cmd *cobra.Command, view youngutil.DateView, anchor string, opt
 		}, "Calendar source")
 		fmt.Println("Unknown-date activities: " + unknownDateCommand(query))
 	}
-	list := cmdutil.NewListResult(data, "data")
-	return output.OutputList(list.Raw, list.Rows, []output.Column{
-		{Header: "Name", Key: "name"},
-		{Header: "Category", Key: "category"},
-		{Header: "Start", Key: dateStartKey(opts.timeBasis)},
-		{Header: "End", Key: dateEndKey(opts.timeBasis)},
-		{Header: "Organizer", Key: "organizer"},
-		{Header: "Young ID", Key: "youngId"},
-	}, list.Total, list.Page)
+	return outputEventList(data, opts.timeBasis)
 }
 
 func unknownDateCommand(query young.EventQuery) string {
@@ -462,20 +441,6 @@ func unknownDateCommand(query young.EventQuery) string {
 		}
 	}
 	return command
-}
-
-func dateStartKey(timeBasis string) string {
-	if strings.TrimSpace(timeBasis) == "registration" {
-		return "applyStartAt"
-	}
-	return "startAt"
-}
-
-func dateEndKey(timeBasis string) string {
-	if strings.TrimSpace(timeBasis) == "registration" {
-		return "applyEndAt"
-	}
-	return "endAt"
 }
 
 func fetchDateEvents(ctx context.Context, client *api.TypedClient, query url.Values) (any, error) {

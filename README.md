@@ -98,7 +98,7 @@ life-ustc workspace schedule --date-from 2026-12-14 --date-to 2026-12-20 --start
 
 ### 其他常用命令
 
-第二课堂的 `--active true` 筛选校方报名列表，`false` 筛选历史列表。请在活动详情核对报名时间和要求。按日、周或月查看活动时也可用 `--module` 和 `--activity-level`。
+第二课堂的 `--active true` 筛选校方报名列表，`false` 筛选历史列表。活动时间和报名窗口按上海时间分开显示。`--time-basis registration` 按报名时间筛选，并把报名窗口排在前面。请在活动详情核对报名要求。按日、周或月查看活动时也可用 `--module` 和 `--activity-level`。
 
 下载教学班日历或上传文件时，默认直接输出文件内容。用 `-o 文件名` 保存到本地，下载成功后才会替换已有文件。加 `--json` 查看保存路径和字节数，也可用 `--jq .path` 取路径。
 
@@ -129,6 +129,17 @@ life-ustc workspace subscription kind <section-jw-id> teaching_assistant
 life-ustc account client activity --limit 20
 life-ustc community user get <username-or-id>
 ```
+
+### 搜索新闻与活动
+
+用引号把多个关键词放在一起，最多可同时匹配六个不同的词。单独输入常用简称「计院」也能匹配「计算机学院」。新闻公告可按标题、摘要或来源网址搜索。第二课堂可按活动名称、地点或组织方搜索。
+
+```bash
+life-ustc catalog publication --query "计院 讲座" --limit 5
+life-ustc catalog young-event --search "摄影 图书馆" --limit 5
+```
+
+在新闻公告列表中复制 `ID`，用 `catalog publication get <publication-id>` 打开详情。若只看指定来源，可重复使用 `--source` 或用逗号分隔多个来源编号。
 
 ### Young 通知
 

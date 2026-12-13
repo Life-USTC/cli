@@ -360,6 +360,20 @@ func TestTableToMissingColumnKey(t *testing.T) {
 
 // --- OutputList ---
 
+func TestListPageCountUsesMatchingMetadata(t *testing.T) {
+	page := map[string]any{"page": float64(3), "total": float64(41), "totalPages": float64(3)}
+	data := map[string]any{"pagination": page}
+	if got := listPageCount(data, 41, 3, 1); got != 3 {
+		t.Fatalf("last page count = %d, want 3", got)
+	}
+	if got := listPageCount(data, 16, 3, 4); got != 4 {
+		t.Fatalf("filtered count = %d, want 4", got)
+	}
+	if got := listPageCount(nil, 41, 1, 20); got != 3 {
+		t.Fatalf("without metadata = %d, want 3", got)
+	}
+}
+
 // TestOutputListEmptyZeroTotal verifies the empty state with total=0 doesn't error.
 func TestOutputListEmptyZeroTotal(t *testing.T) {
 	old := *Current

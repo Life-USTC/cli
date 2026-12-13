@@ -355,8 +355,8 @@ func OutputListWithFallback(raw any, rows []map[string]any, cols []Column, total
 	if total > 0 && len(rows) > 0 {
 		limit := len(rows)
 		if total > limit {
-			pages := int(math.Ceil(float64(total) / float64(limit)))
 			if page > 0 {
+				pages := listPageCount(raw, total, page, limit)
 				Dim(fmt.Sprintf("  Showing %d of %d · page %d of %d", len(rows), total, page, pages))
 			} else {
 				Dim(fmt.Sprintf("  Showing %d of %d · use --page/-p to paginate", len(rows), total))
@@ -381,6 +381,19 @@ func OutputListWithFallback(raw any, rows []map[string]any, cols []Column, total
 
 	tableTo(os.Stdout, rows, cols, "No results.", termWidth(), narrow)
 	return nil
+}
+
+// A short final page cannot tell us the page size. Prefer the server's count
+// when it describes this result. Local filters may have changed the total.
+func listPageCount(raw any, total, page, shown int) int {
+	data, _ := raw.(map[string]any)
+	pagination, _ := data["pagination"].(map[string]any)
+	pages, _ := pagination["totalPages"].(float64)
+	if pagination["total"] == float64(total) && pagination["page"] == float64(page) &&
+		pages >= float64(page) && pages <= float64(total) && pages == math.Trunc(pages) {
+		return int(pages)
+	}
+	return int(math.Ceil(float64(total) / float64(shown)))
 }
 
 func OutputDetail(raw any, fields []FieldDef, title string) error {
