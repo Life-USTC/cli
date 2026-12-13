@@ -71,7 +71,7 @@ func runTodoList(cmd *cobra.Command, opts todoListOpts) error {
 	}
 
 	// Build server-side filter params
-	params := &openapi.ListTodosParams{}
+	var params openapi.ListTodosParams
 	if opts.done && opts.pending {
 		return fmt.Errorf("--done and --pending cannot be used together")
 	}
@@ -107,28 +107,22 @@ func runTodoList(cmd *cobra.Command, opts todoListOpts) error {
 	if err != nil {
 		return err
 	}
-	data, err := api.ParseResponse[openapi.TodosListResponseSchema](c.ListTodos(api.Ctx(), params))
+	list, err := fetchTodoList(cmd.Context(), c, params, opts)
 	if err != nil {
 		return err
 	}
-	list := cmdutil.NewListResult(data, "todos")
-	list, err = applyTodoListOptions(list, opts)
-	if err != nil {
-		return err
-	}
-	if output.IsJSON() {
-		return output.OutputList(list.Raw, list.Rows, nil, list.Total, list.Page)
+	if !output.IsJSON() {
+		annotateTodoRows(list.Rows)
 	}
 
-	annotateTodoRows(list.Rows)
-	return output.OutputList(list.Raw, list.Rows, []output.Column{
+	return output.OutputListPage(list.Raw, list.Rows, []output.Column{
 		{Header: "Done", Key: "_done"},
 		{Header: "Title", Key: "title"},
 		{Header: "Priority", Key: "_priority"},
 		{Header: "Due (Shanghai)", Key: "_due"},
 		{Header: "Left", Key: "_timeLeft"},
 		{Header: "ID", Key: "id"},
-	}, list.Total, list.Page)
+	}, list.Total, list.Page, opts.limit)
 }
 
 func applyTodoListOptions(list cmdutil.ListResult, opts todoListOpts) (cmdutil.ListResult, error) {
@@ -303,7 +297,7 @@ func fetchTodoPickList(cmd *cobra.Command, opts todoListOpts) ([]map[string]any,
 	if err != nil {
 		return nil, err
 	}
-	params := &openapi.ListTodosParams{}
+	var params openapi.ListTodosParams
 	if opts.done {
 		v := openapi.ListTodosParamsCompleted("true")
 		params.Completed = &v
@@ -312,12 +306,7 @@ func fetchTodoPickList(cmd *cobra.Command, opts todoListOpts) ([]map[string]any,
 		v := openapi.ListTodosParamsCompleted("false")
 		params.Completed = &v
 	}
-	data, err := api.ParseResponse[openapi.TodosListResponseSchema](c.ListTodos(api.Ctx(), params))
-	if err != nil {
-		return nil, err
-	}
-	list := cmdutil.NewListResult(data, "todos")
-	list, err = applyTodoListOptions(list, opts)
+	list, err := fetchTodoList(cmd.Context(), c, params, opts)
 	if err != nil {
 		return nil, err
 	}

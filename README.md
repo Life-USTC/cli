@@ -171,6 +171,8 @@ id=$(life-ustc workspace todo create --title "归还图书" --due 2027-01-08T18:
   life-ustc workspace todo update "$id" --priority high --json
 ```
 
+`workspace todo list` 默认列出全部符合筛选条件的待办。只看第二页可用 `life-ustc workspace todo list --pending --limit 20 --page 2`。指定 `--sort` 后，先对所有匹配的待办排序，再取指定页。脚本可从 `.todos` 读取当前结果，`.counts` 是全部待办的统计。
+
 待办和作业的创建、更新、完成、恢复和删除都支持 `--json` 与 `--jq`。作业可用 `life-ustc community section-homework update <homework-id> --description "补充要求"` 更新说明。脚本删除待办、作业、评论或上传文件时必须提供目标 ID 与 `--yes`。管道输入的 `y` 不会确认删除。
 
 批量操作保留每条结果，部分失败时退出码非零。可以用 `life-ustc workspace homework complete <homework-id> --jq '.results[] | select(.success == false) | .homeworkId'` 查看失败的作业。若回包缺失或输出筛选失败，请先查看列表确认结果再决定是否重试。

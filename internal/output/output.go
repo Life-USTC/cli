@@ -365,22 +365,30 @@ type KVPair struct {
 // --- High-level helpers ---
 
 func OutputList(raw any, rows []map[string]any, cols []Column, total, page int) error {
-	return OutputListWithFallback(raw, rows, cols, total, page, nil)
+	return outputList(raw, rows, cols, total, page, 0, nil)
+}
+
+// OutputListPage keeps the requested page size for a short final page.
+func OutputListPage(raw any, rows []map[string]any, cols []Column, total, page, pageSize int) error {
+	return outputList(raw, rows, cols, total, page, pageSize, nil)
 }
 
 // OutputListWithFallback uses narrow instead of clipping cells when the full
 // table won't fit. JSON, pagination and empty states are shared with OutputList.
 func OutputListWithFallback(raw any, rows []map[string]any, cols []Column, total, page int, narrow func()) error {
+	return outputList(raw, rows, cols, total, page, 0, narrow)
+}
+
+func outputList(raw any, rows []map[string]any, cols []Column, total, page, pageSize int, narrow func()) error {
 	if IsJSON() {
 		return JSON(raw)
 	}
 
 	// Pagination header
 	if total > 0 && len(rows) > 0 {
-		limit := len(rows)
-		if total > limit {
+		if total > len(rows) {
 			if page > 0 {
-				pages := listPageCount(raw, total, page, limit)
+				pages := listPageCount(raw, total, page, max(pageSize, len(rows)))
 				Dim(fmt.Sprintf("  Showing %d of %d · page %d of %d", len(rows), total, page, pages))
 			} else {
 				Dim(fmt.Sprintf("  Showing %d of %d · use --page/-p to paginate", len(rows), total))
