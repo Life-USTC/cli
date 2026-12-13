@@ -1,10 +1,8 @@
 package bus
 
 import (
-	"encoding/json"
 	"fmt"
-	"io"
-	"strings"
+	"reflect"
 
 	"github.com/spf13/cobra"
 
@@ -20,19 +18,16 @@ func NewCmdBusPreferences() *cobra.Command {
 		Short: "Manage your shuttle bus preferences",
 		Args:  cobra.NoArgs,
 	}
-	get := newCmdPreferences()
-	get.Use = "get"
-	set := newCmdSetPreferences()
-	set.Use = "set"
-	cmd.AddCommand(get, set)
+	cmd.AddCommand(newCmdPreferences(), newCmdSetPreferences())
 	return cmd
 }
 
 func newCmdPreferences() *cobra.Command {
 	return &cobra.Command{
-		Use:     "preferences",
+		Use:     "get",
 		Aliases: []string{"prefs"},
 		Short:   "Show your bus preferences",
+		Args:    cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			c, err := api.NewTypedClient(cmdutil.ServerFromCmd(cmd), true)
 			if err != nil {
@@ -44,12 +39,8 @@ func newCmdPreferences() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			data := cmdutil.AsMap(rawData)
-			// API returns {"preference": {...}}; unwrap before display
-			if pref := cmdutil.AsMap(data["preference"]); pref != nil {
-				data = pref
-			}
-			return output.OutputDetail(data, []output.FieldDef{
+			preference := cmdutil.AsMap(rawData)["preference"]
+			return output.OutputDetail(preference, []output.FieldDef{
 				{Key: "preferredOriginCampusId", Label: "Preferred origin"},
 				{Key: "preferredDestinationCampusId", Label: "Preferred destination"},
 				{Key: "showDepartedTrips", Label: "Show departed"},
@@ -59,75 +50,59 @@ func newCmdPreferences() *cobra.Command {
 }
 
 func newCmdSetPreferences() *cobra.Command {
-	var (
-		origin, destination int
-		showDeparted        bool
-		rawJSON             string
-	)
+	var flags preferenceFlags
 	cmd := &cobra.Command{
-		Use:   "set-preferences",
-		Short: "Update bus preferences",
-		Example: `  # Set preferred origin and destination
+		Use:   "set",
+		Short: "Change selected bus preferences and keep the others",
+		Long:  "Change the supplied preferences. Partial updates read the saved settings first. In JSON, use null to clear a campus.",
+		Args:  cobra.NoArgs,
+		Example: `  # Change the route and keep the current display setting
   life-ustc workspace bus-preferences set --origin 1 --destination 2
 
-  # Enable showing departed trips
-  life-ustc workspace bus-preferences set --show-departed
+  # Show departed trips without resetting either campus
+  life-ustc workspace bus-preferences set --show-departed --jq '.showDepartedTrips'
 
-  # Set from raw JSON
-  life-ustc workspace bus-preferences set --raw-json '{"showDepartedTrips":true}'`,
-		RunE: func(cmd *cobra.Command, args []string) error {
+  # Clear the destination and keep the other settings
+  life-ustc workspace bus-preferences set --raw-json '{"preferredDestinationCampusId":null}' --json`,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			update, err := flags.parse(cmd)
+			if err != nil {
+				return err
+			}
 			c, err := api.NewTypedClient(cmdutil.ServerFromCmd(cmd), true)
 			if err != nil {
 				return err
 			}
 			var body openapi.WorkspaceBusPreferencesSetJSONRequestBody
-			if rawJSON != "" {
-				decoder := json.NewDecoder(strings.NewReader(rawJSON))
-				decoder.DisallowUnknownFields()
-				var parsed *openapi.WorkspaceBusPreferencesSetJSONRequestBody
-				if err := decoder.Decode(&parsed); err != nil {
-					return fmt.Errorf("invalid JSON: %w", err)
-				}
-				if parsed == nil {
-					return fmt.Errorf("bus preferences must be a JSON object")
-				}
-				if err := decoder.Decode(new(any)); err != io.EOF {
-					return fmt.Errorf("bus preferences must contain exactly one JSON object")
-				}
-				body = *parsed
-			} else {
-				if !cmd.Flags().Changed("origin") && !cmd.Flags().Changed("destination") && !cmd.Flags().Changed("show-departed") {
-					return fmt.Errorf("specify at least one flag (--origin, --destination, --show-departed) or use --raw-json")
-				}
+			if !update.complete() {
 				existing, err := api.ReadTypedResponse[openapi.BusPreferenceResponseSchema](c.WorkspaceBusPreferencesGet(api.Ctx()))
 				if err != nil {
-					return err
+					return fmt.Errorf("could not read saved bus preferences. No changes sent: %w", err)
 				}
-
-				body.PreferredOriginCampusId = existing.Preference.PreferredOriginCampusId
-				body.PreferredDestinationCampusId = existing.Preference.PreferredDestinationCampusId
-				body.ShowDepartedTrips = existing.Preference.ShowDepartedTrips
-				if cmd.Flags().Changed("origin") {
-					body.PreferredOriginCampusId = &origin
-				}
-				if cmd.Flags().Changed("destination") {
-					body.PreferredDestinationCampusId = &destination
-				}
-				if cmd.Flags().Changed("show-departed") {
-					body.ShowDepartedTrips = showDeparted
+				body = existing.Preference
+				if err := validateCampuses(body.PreferredOriginCampusId, body.PreferredDestinationCampusId); err != nil {
+					return fmt.Errorf("invalid saved bus preferences. No changes sent: %w", err)
 				}
 			}
-			_, err = api.ParseResponse[openapi.BusPreferenceResponseSchema](c.WorkspaceBusPreferencesSet(api.Ctx(), body))
+			update.apply(&body)
+			saved, err := api.ReadTypedResponse[openapi.BusPreferenceResponseSchema](c.WorkspaceBusPreferencesSet(api.Ctx(), body))
+			const check = "Run 'life-ustc workspace bus-preferences get' before retrying"
 			if err != nil {
-				return err
+				return fmt.Errorf("could not confirm bus preferences: %w. %s", err, check)
+			}
+			if !reflect.DeepEqual(openapi.WorkspaceBusPreferencesSetJSONRequestBody(saved.Preference), body) {
+				return fmt.Errorf("saved bus preferences differ from the request. %s", check)
+			}
+			if output.IsJSON() {
+				return output.JSON(saved.Preference)
 			}
 			output.Success("Bus preferences updated.")
 			return nil
 		},
 	}
-	cmd.Flags().IntVar(&origin, "origin", 0, "Preferred origin campus ID")
-	cmd.Flags().IntVar(&destination, "destination", 0, "Preferred destination campus ID")
-	cmd.Flags().BoolVar(&showDeparted, "show-departed", false, "Show departed trips by default")
-	cmd.Flags().StringVar(&rawJSON, "raw-json", "", "Set preferences from raw JSON body")
+	cmd.Flags().IntVar(&flags.origin, "origin", 0, "Preferred origin campus ID")
+	cmd.Flags().IntVar(&flags.destination, "destination", 0, "Preferred destination campus ID")
+	cmd.Flags().BoolVar(&flags.showDeparted, "show-departed", false, "Show departed trips by default")
+	cmd.Flags().StringVar(&flags.raw, "raw-json", "", "Change selected settings with a JSON object. Use null to clear a campus")
 	return cmd
 }

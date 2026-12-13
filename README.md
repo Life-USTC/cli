@@ -113,6 +113,14 @@ id=$(life-ustc workspace todo create --title "归还图书" --due 2027-01-08T18:
 选择上海当天的班次，或用 `weekday`、`saturday`、`sunday`、`weekend` 筛选。
 `--now` 接受带时区的时间或上海日期，例如 `2026-12-12T23:50:00+08:00`。
 
+`workspace bus-preferences set` 只修改提供的字段。未提供完整设置时，客户端先读取当前设置。读取失败就停止，不会覆盖已有偏好。用 `--raw-json` 时不要混用其他设置选项，显式传入 `null` 可清除一个站点。
+
+```bash
+life-ustc workspace bus-preferences set --show-departed --jq '.showDepartedTrips'
+life-ustc workspace bus-preferences set --raw-json '{"preferredDestinationCampusId":null}' --json
+life-ustc workspace bus-preferences get
+```
+
 客户端活动需要 `account.client-activity:read`，考试列表需要 `workspace.exam:read`。旧版本登录的用户需运行
 `life-ustc account login` 重新授权，刷新旧 token 不会增加权限。
 

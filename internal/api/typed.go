@@ -8,6 +8,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 
 	coreserver "github.com/Life-USTC/client-core/server"
@@ -53,11 +54,42 @@ func ParseResponse[T any](resp *http.Response, err error) (any, error) {
 
 // ReadTypedResponse retains the generated model for callers that derive another request.
 func ReadTypedResponse[T any](resp *http.Response, err error) (*T, error) {
-	model, responseErr := coreserver.ReadJSONResponse[T](resp, err)
+	model, responseErr := readModel[T](resp, err)
 	if err == nil && responseErr != nil && resp != nil && resp.StatusCode >= http.StatusBadRequest {
 		return nil, &ResponseStatusError{StatusCode: resp.StatusCode, err: responseErr}
 	}
 	return model, responseErr
+}
+
+// A missing campus key and an explicit null both decode to a nil pointer.
+// Check the original fields before using saved preferences in a replacement.
+func readModel[T any](resp *http.Response, err error) (*T, error) {
+	if _, preferences := any((*T)(nil)).(*openapi.BusPreferenceResponseSchema); !preferences {
+		return coreserver.ReadJSONResponse[T](resp, err)
+	}
+	doc, err := coreserver.ReadJSONResponse[json.RawMessage](resp, err)
+	if err != nil {
+		return nil, err
+	}
+	var fields struct {
+		Preference struct {
+			Origin       json.RawMessage `json:"preferredOriginCampusId"`
+			Destination  json.RawMessage `json:"preferredDestinationCampusId"`
+			ShowDeparted *bool           `json:"showDepartedTrips"`
+		} `json:"preference"`
+	}
+	if err := json.Unmarshal(*doc, &fields); err != nil {
+		return nil, err
+	}
+	p := fields.Preference
+	if p.Origin == nil || p.Destination == nil || p.ShowDeparted == nil {
+		return nil, errors.New("incomplete bus preference response")
+	}
+	var model T
+	if err := json.Unmarshal(*doc, &model); err != nil {
+		return nil, err
+	}
+	return &model, nil
 }
 
 func DecodeResponseBody(body []byte, contentType string, fallbackToText bool) (any, error) {
