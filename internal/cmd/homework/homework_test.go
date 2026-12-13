@@ -21,10 +21,7 @@ func TestFilterHomeworkRows_UsesCompletionWhenIsCompletedMissing(t *testing.T) {
 	}
 
 	for _, tc := range cases {
-		got, err := filterHomeworkRows(rows, tc.opts)
-		if err != nil {
-			t.Fatalf("%s: unexpected error: %v", tc.name, err)
-		}
+		got := filterHomeworkRows(rows, tc.opts)
 		if len(got) != 1 || got[0]["id"] != tc.want {
 			t.Fatalf("%s: got %#v, want only %q", tc.name, got, tc.want)
 		}
@@ -68,10 +65,7 @@ func TestFilterHomeworkRows_TAPendingUsesDeadline(t *testing.T) {
 		},
 	}
 
-	got, err := filterHomeworkRows(rows, myHomeworkListOpts{pending: true})
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
+	got := filterHomeworkRows(rows, myHomeworkListOpts{pending: true})
 	if len(got) != 2 || got[0]["id"] != "ta-upcoming" || got[1]["id"] != "ta-no-deadline" {
 		t.Fatalf("TA pending rows = %#v, want upcoming and no-deadline", got)
 	}

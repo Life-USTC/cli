@@ -24,20 +24,20 @@ func TestParseAPI(t *testing.T) {
 	}
 }
 
-func TestParseUserDateTimeAcceptsDateOnly(t *testing.T) {
-	start, err := ParseUserDateTime("2025-06-01", false)
+func TestParseDeadlineBoundAcceptsDateOnly(t *testing.T) {
+	start, err := ParseDeadlineBound("2025-06-01", false)
 	if err != nil {
-		t.Fatalf("ParseUserDateTime start: %v", err)
+		t.Fatalf("ParseDeadlineBound start: %v", err)
 	}
-	if got := start.Format("2006-01-02T15:04:05Z07:00"); got != "2025-06-01T00:00:00Z" {
+	if got := start.Format("2006-01-02T15:04:05Z07:00"); got != "2025-06-01T00:00:00+08:00" {
 		t.Fatalf("start = %s", got)
 	}
 
-	end, err := ParseUserDateTime("2025-06-01", true)
+	end, err := ParseDeadlineBound("2025-06-01", true)
 	if err != nil {
-		t.Fatalf("ParseUserDateTime end: %v", err)
+		t.Fatalf("ParseDeadlineBound end: %v", err)
 	}
-	want := time.Date(2025, 6, 1, 23, 59, 59, 999999999, time.UTC)
+	want := time.Date(2025, 6, 1, 16, 0, 0, 0, time.UTC)
 	if !end.Equal(want) {
 		t.Fatalf("end = %v, want %v", end, want)
 	}
@@ -49,5 +49,27 @@ func TestDateOnlyString(t *testing.T) {
 	}
 	if got := DateOnlyString("short"); got != "short" {
 		t.Fatalf("DateOnlyString short = %q", got)
+	}
+}
+
+func TestDeadlineBoundPreservesMillisecondsAndCampusYear(t *testing.T) {
+	for _, tc := range []struct {
+		input string
+		upper bool
+		want  string
+	}{
+		{"2026-12-31", true, "2027-01-01T00:00:00+08:00"},
+		{"2028-02-29", false, "2028-02-29T00:00:00+08:00"},
+		{"2026-12-31T16:30:00.001Z", true, "2026-12-31T16:30:00.001Z"},
+	} {
+		got, err := ParseDeadlineBound(tc.input, tc.upper)
+		if err != nil || got.Format(time.RFC3339Nano) != tc.want {
+			t.Errorf("ParseDeadlineBound(%q, %t) = %v, %v", tc.input, tc.upper, got, err)
+		}
+	}
+	for _, invalid := range []string{"2026-02-29", "2026-11-01T09:30:00+24:00", "2026-11-01T09:30:00+08:60", "2026-11-01T09:30:00.1234Z"} {
+		if _, err := ParseDeadlineBound(invalid, false); err == nil {
+			t.Errorf("accepted invalid deadline %q", invalid)
+		}
 	}
 }

@@ -224,6 +224,12 @@ func TestFormatRelativeTime(t *testing.T) {
 		}
 	})
 
+	t.Run("far past uses the campus date", func(t *testing.T) {
+		if got := FormatRelativeTime("2000-12-31T16:30:00Z"); got != "2001-01-01" {
+			t.Errorf("campus date = %q", got)
+		}
+	})
+
 	t.Run("far past returns date format", func(t *testing.T) {
 		s := time.Now().Add(-60 * 24 * time.Hour).Format(time.RFC3339)
 		got := FormatRelativeTime(s)

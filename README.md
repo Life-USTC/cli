@@ -82,12 +82,15 @@ life-ustc account client activity --limit 20
 life-ustc community user get <username-or-id>
 ```
 
-### 待办与脚本
+### 待办、作业与脚本
 
 先用 `life-ustc account login` 登录。日期可写为 `YYYY-MM-DD`，无时区的日期时间按上海时间解释。脚本中可直接使用带时区的时刻。
 
+待办和作业的截止时间按上海时间显示。用日期筛选时，`--after` 和 `--before` 包含指定的整天。用带时区的时刻筛选时，包含起点，不含终点。`--json` 与 `--jq` 保留接口返回的时间戳。
+
 ```bash
 life-ustc workspace todo list --pending --sort due --limit 10
+life-ustc workspace homework list --after 2027-01-08 --before 2027-01-08
 id=$(life-ustc workspace todo create --title "归还图书" --due 2027-01-08T18:00:00+08:00 --jq '.id') &&
   life-ustc workspace todo update "$id" --priority high --json
 ```

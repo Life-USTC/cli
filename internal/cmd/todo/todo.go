@@ -57,8 +57,6 @@ type todoListOpts struct {
 	done     bool
 	pending  bool
 	priority string
-	before   string
-	after    string
 	sort     string
 	page     int
 	limit    int
@@ -92,20 +90,16 @@ func runTodoList(cmd *cobra.Command, opts todoListOpts) error {
 		v := openapi.ListTodosParamsPriority(opts.priority)
 		params.Priority = &v
 	}
-	if opts.before != "" || cmd.Flags().Changed("before") {
-		t, err := timeutil.ParseUserDateTime(opts.before, true)
-		if err != nil {
-			return fmt.Errorf("invalid --before date: %w", err)
-		}
-		s := t.Format(time.RFC3339)
+	deadlines, err := cmdutil.ReadDeadlineRange(cmd)
+	if err != nil {
+		return err
+	}
+	if deadlines.Before != nil {
+		s := deadlines.Before.Format(time.RFC3339Nano)
 		params.DueBefore = &s
 	}
-	if opts.after != "" || cmd.Flags().Changed("after") {
-		t, err := timeutil.ParseUserDateTime(opts.after, false)
-		if err != nil {
-			return fmt.Errorf("invalid --after date: %w", err)
-		}
-		s := t.Format(time.RFC3339)
+	if deadlines.After != nil {
+		s := deadlines.After.Format(time.RFC3339Nano)
 		params.DueAfter = &s
 	}
 
@@ -131,7 +125,7 @@ func runTodoList(cmd *cobra.Command, opts todoListOpts) error {
 		{Header: "Done", Key: "_done"},
 		{Header: "Title", Key: "title"},
 		{Header: "Priority", Key: "_priority"},
-		{Header: "Due", Key: "_due"},
+		{Header: "Due (Shanghai)", Key: "_due"},
 		{Header: "Left", Key: "_timeLeft"},
 		{Header: "ID", Key: "id"},
 	}, list.Total, list.Page)
@@ -178,7 +172,7 @@ func annotateTodoRows(rows []map[string]any) {
 
 		// _due and _timeLeft: colored by urgency
 		if hasDue {
-			dueFormatted := dueTime.Local().Format("2006-01-02 15:04")
+			dueFormatted := timeutil.FormatDeadline(dueTime)
 			timeLeft := output.FormatRelativeTime(dueStr)
 			switch {
 			case completed:
@@ -287,8 +281,7 @@ func addTodoListFlags(cmd *cobra.Command, opts *todoListOpts) {
 	cmd.Flags().BoolVar(&opts.done, "done", false, "Show only completed todos")
 	cmd.Flags().BoolVar(&opts.pending, "pending", false, "Show only pending todos")
 	cmd.Flags().StringVar(&opts.priority, "priority", "", "Filter by priority (low, medium, high)")
-	cmd.Flags().StringVar(&opts.before, "before", "", "Show todos due before this date (RFC3339 or YYYY-MM-DD)")
-	cmd.Flags().StringVar(&opts.after, "after", "", "Show todos due after this date (RFC3339 or YYYY-MM-DD)")
+	cmdutil.AddDeadlineFlags(cmd)
 	cmd.Flags().StringVar(&opts.sort, "sort", "", "Sort by field (created, due, priority)")
 	cmdutil.AddListFlags(cmd, &opts.page, &opts.limit)
 }
@@ -299,7 +292,7 @@ func todoPickColumns() []output.Column {
 		{Header: "Done", Key: "_done"},
 		{Header: "Title", Key: "title"},
 		{Header: "Priority", Key: "_priority"},
-		{Header: "Due", Key: "_due"},
+		{Header: "Due (Shanghai)", Key: "_due"},
 		{Header: "ID", Key: "id"},
 	}
 }
