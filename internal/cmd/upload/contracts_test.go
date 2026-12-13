@@ -56,7 +56,7 @@ func TestUploadCreatePrintsReservationKey(t *testing.T) {
 				body["filename"] != "fixture.txt" || body["key"] != "reserved-key" || body["contentType"] != "text/plain" {
 				t.Errorf("unexpected completion payload %v (%v)", body, err)
 			}
-			_, _ = io.WriteString(w, `{"upload":{"key":"completed-key"}}`)
+			_, _ = io.WriteString(w, `{"upload":{"id":"file-17","key":"reserved-key","filename":"fixture.txt","size":5,"createdAt":"2026-05-04T08:30:00+08:00"},"usedBytes":5,"quotaBytes":2000}`)
 		default:
 			http.NotFound(w, r)
 		}
@@ -72,7 +72,8 @@ func TestUploadCreatePrintsReservationKey(t *testing.T) {
 		ServerURL: server.URL,
 		Arguments: []string{"create", file},
 	})
-	if result.Err != nil || !strings.Contains(result.Output, "Uploaded fixture.txt (key: reserved-key)") {
+	if result.Err != nil || !strings.Contains(result.Output, "Uploaded fixture.txt (key: reserved-key)") ||
+		!strings.Contains(result.Output, "Upload ID") || !strings.Contains(result.Output, "file-17") {
 		t.Fatalf("unexpected output %q (%v)", result.Output, result.Err)
 	}
 }
