@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"math"
-	"net/http"
 	"regexp"
 	"strings"
 	"unicode/utf16"
@@ -152,15 +151,14 @@ func (s subscriptionSelection) run(cmd *cobra.Command, client *api.TypedClient, 
 		return err
 	}
 	result, err := api.ReadTypedResponse[openapi.CalendarSubscriptionBatchResponseSchema](client.BatchUpdateCalendarSubscription(ctx, body))
-	const check = "Check 'life-ustc workspace subscription list' on the same server before retrying"
 	if err != nil {
-		if status, ok := errors.AsType[*api.ResponseStatusError](err); ok && status.StatusCode < http.StatusInternalServerError && status.StatusCode != http.StatusRequestTimeout {
+		if rejectedSubscriptionChange(err) {
 			return err
 		}
-		return fmt.Errorf("could not confirm the change (%w). %s", err, check)
+		return fmt.Errorf("could not confirm the change (%w).\n%s", err, checkSubscriptions)
 	}
 	if !s.confirmed(result, action) {
-		return errors.New("could not confirm the change. " + check)
+		return errors.New("could not confirm the change.\n" + checkSubscriptions)
 	}
 	data, err := api.PresentationData(result)
 	if err != nil {

@@ -142,3 +142,94 @@ func TestSubscriptionMismatchedReceiptDoesNotReportSuccessOrRetry(t *testing.T) 
 		}
 	}
 }
+
+func singleSubscriptionRequest(t *testing.T, method, endpoint string, status int, reply string, args ...string) specification.Observation {
+	t.Helper()
+	t.Setenv("LIFE_USTC_CONFIG_DIR", t.TempDir())
+	var calls atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		if r.Method != method || r.URL.Path != "/api/workspace/subscriptions/"+endpoint ||
+			r.Header.Get("Authorization") != "Bearer fixture-token" {
+			t.Errorf("unexpected request %s %s", r.Method, r.URL)
+		}
+		if r.Method == http.MethodPatch {
+			if body, err := io.ReadAll(r.Body); err != nil || string(body) != `{"kind":"auditor"}` {
+				t.Errorf("unexpected role change %q, %v", body, err)
+			}
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(status)
+		_, _ = io.WriteString(w, reply)
+	}))
+	defer server.Close()
+	saveTestCredentials(t, server.URL)
+	result := specification.Execute(t, NewCmdRoot(), specification.Input{
+		Arguments: append([]string{"--server", server.URL, "workspace"}, args...),
+	})
+	if n := calls.Load(); n != 1 {
+		t.Fatalf("%d requests, want one. Result %+v", n, result)
+	}
+	return result
+}
+
+func TestSubscriptionFeedIsExplicit(t *testing.T) {
+	const reply = `{"subscription":{"calendarPath":"/fixture-private.ics","calendarUrl":"https://example.invalid/fixture-private.ics","note":"fixture note","sections":[{"jwId":9401,"code":"022063.01","kind":"auditor"}]}}`
+	for _, command := range []string{"subscription", "subscription list", "calendar feed", "calendar export"} {
+		t.Run(command, func(t *testing.T) {
+			read := func(args ...string) specification.Observation {
+				return singleSubscriptionRequest(t, "GET", "current", 200, reply, append(strings.Fields(command), args...)...)
+			}
+			explicit := strings.HasPrefix(command, "calendar ")
+			got := read()
+			if got.Err != nil || strings.Contains(got.Output, "fixture-private") != explicit ||
+				!strings.Contains(got.Output, "fixture note") || !strings.Contains(got.Output, "9401") ||
+				!strings.Contains(got.Output, "auditor") || (!explicit && !strings.Contains(got.Output, "workspace calendar feed")) {
+				t.Fatalf("human display = %+v", got)
+			}
+			got = read("--json")
+			if got.Err != nil || !json.Valid([]byte(got.Output)) || strings.Count(got.Output, "fixture-private") != 2 {
+				t.Fatalf("JSON = %+v", got)
+			}
+			got = read("--jq", ".subscription.calendarUrl")
+			if got.Err != nil || strings.TrimSpace(got.Output) != "https://example.invalid/fixture-private.ics" {
+				t.Fatalf("jq = %+v", got)
+			}
+			got = read("--jq", "error(.subscription.calendarUrl)")
+			if got.Err == nil || got.Output != "" || strings.Contains(got.Err.Error(), "fixture-private") {
+				t.Fatalf("jq error = %+v", got)
+			}
+		})
+	}
+	got := singleSubscriptionRequest(t, "GET", "current", 200, `{"subscription":{"calendarPath":"/fixture-private.ics","calendarUrl":null}}`, "calendar", "feed")
+	if got.Err != nil || strings.Contains(got.Output, "fixture-private") || !strings.Contains(got.Output, "workspace.calendar-feed:read") {
+		t.Fatalf("missing URL = %+v", got)
+	}
+	got = singleSubscriptionRequest(t, "GET", "current", 503, `{"message":"fixture-private.ics"}`, "subscription", "list")
+	if got.Err == nil || got.Output != "" || strings.Contains(got.Err.Error(), "fixture-private") || !strings.Contains(got.Err.Error(), "503") {
+		t.Fatalf("failed read = %+v", got)
+	}
+}
+
+func TestSubscriptionRoleNeedsMatchingConfirmation(t *testing.T) {
+	for _, id := range []string{"0", "-1", "+3", "2147483648", "123.01"} {
+		got := runSubscription(t, []string{"kind", "--", id, "auditor"})
+		if got.Err == nil || got.Output != "" || !strings.Contains(got.Err.Error(), "JW ID") {
+			t.Fatalf("invalid section %s = %+v", id, got)
+		}
+	}
+	for _, reply := range []string{`{}`, `null`, `{"kind":"regular","sectionJwId":9401}`, `{"kind":"auditor","sectionJwId":401}`, `{"kind":"auditor","jwId":9401}`} {
+		got := singleSubscriptionRequest(t, "PATCH", "9401", 200, reply, "subscription", "kind", "9401", "auditor", "--json")
+		if got.Err == nil || got.Output != "" || !strings.Contains(got.Err.Error(), "subscription list") {
+			t.Fatalf("reply %s = %+v", reply, got)
+		}
+	}
+	got := singleSubscriptionRequest(t, "PATCH", "9401", 503, `{"message":"fixture-private.ics"}`, "subscription", "kind", "9401", "auditor")
+	if got.Err == nil || got.Output != "" || !strings.Contains(got.Err.Error(), "subscription list") || strings.Contains(got.Err.Error(), "fixture-private") {
+		t.Fatalf("failed change = %+v", got)
+	}
+	got = singleSubscriptionRequest(t, "PATCH", "2147483647", 200, `{"kind":"auditor","sectionJwId":2147483647}`, "subscription", "kind", "2147483647", "auditor", "--jq", ".sectionJwId")
+	if got.Err != nil || strings.TrimSpace(got.Output) != "2147483647" {
+		t.Fatalf("saved role = %+v", got)
+	}
+}
