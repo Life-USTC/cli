@@ -21,6 +21,12 @@ life-ustc catalog bus --help
 go install github.com/Life-USTC/CLI/cmd/life-ustc@main
 ```
 
+### 安装命令补全
+
+用 `life-ustc completion zsh` 查看补全脚本。只想为自己启用补全时，开发版支持 `life-ustc completion install --user -s zsh`。将 `zsh` 换成 `bash`、`fish` 或 `powershell` 即可指定其他终端。安装后重启对应的 shell，输入 `life-ustc cat`，按 Tab 补全为 `catalog`。
+
+本地安装会在 Bash、Zsh 或 PowerShell 的启动文件中加入一段带标记的配置。Fish 自动加载补全目录里的脚本。省略 `--user` 时，Bash 和 Zsh 会优先使用可写的系统补全目录。已经手动配置过补全时，可以保留原配置，直接使用 `life-ustc completion <shell>` 生成脚本。
+
 ## 快速上手
 
 下面两条公开查询无需登录，分别显示当前学期和学期 ID。开发版的 `catalog` 命令不会读取或刷新已保存的登录凭据。通用的 `api` 命令可能使用已保存的登录信息。

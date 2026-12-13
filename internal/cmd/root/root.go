@@ -2,6 +2,7 @@ package root
 
 import (
 	"errors"
+	"io"
 	"runtime/debug"
 	"slices"
 	"strings"
@@ -37,6 +38,11 @@ func grouped(groupID string, cmd *cobra.Command) *cobra.Command {
 func Execute(args []string) (*cobra.Command, error) {
 	var helpErr error
 	root := newCmdRoot(func(err error) { helpErr = err })
+	// PowerShell can display Cobra's diagnostic on each Tab. Its completion
+	// script reads the numeric directive on stdout with active help disabled.
+	if len(args) > 0 && args[0] == cobra.ShellCompRequestCmd && cobra.GetActiveHelpConfig(root) == "0" {
+		root.SetErr(io.Discard)
+	}
 	if slices.Contains(args, "--help") || slices.Contains(args, "-h") {
 		initBranchHelp(root)
 	}
