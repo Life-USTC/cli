@@ -72,7 +72,7 @@ func newCmdSectionList() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			list, err := cmdutil.NewListResult(data, "data").FinalizeClientSide(page, limit)
+			list, err := homeworkListPage(data, myHomeworkListOpts{page: page, limit: limit})
 			if err != nil {
 				return err
 			}
@@ -84,12 +84,12 @@ func newCmdSectionList() *cobra.Command {
 					}
 				}
 			}
-			return output.OutputList(list.Raw, list.Rows, []output.Column{
+			return cmdutil.OutputTaskRows(list, []output.Column{
 				{Header: "Title", Key: "title"},
 				{Header: "Due (Shanghai)", Key: "_due"},
 				{Header: "Major", Key: "isMajor"},
 				{Header: "Action ID", Key: "id"},
-			}, list.Total, list.Page)
+			}, limit)
 		},
 	}
 	cmd.Flags().BoolVar(&includeDeleted, "include-deleted", false, "Include deleted")
@@ -377,43 +377,37 @@ func runMyHomeworkList(cmd *cobra.Command, opts myHomeworkListOpts) error {
 		return err
 	}
 
-	list := cmdutil.NewListResult(data, "data")
-	rows := filterHomeworkRows(list.Rows, opts)
-	list, err = list.WithRows(rows, len(rows), 0).FinalizeClientSide(opts.page, opts.limit)
+	list, err := homeworkListPage(data, opts)
 	if err != nil {
 		return err
 	}
-	data = list.Raw
-	rows = list.Rows
-
 	if output.IsJSON() {
-		return output.JSON(data)
+		return output.JSON(list.Raw)
 	}
 
-	annotateHomeworkRows(rows)
-
-	if len(rows) == 0 {
-		output.Dim("  No homeworks found.")
+	if list.Total == 0 {
 		if opts.done || opts.pending || opts.deadlines.Before != nil || opts.deadlines.After != nil {
-			output.Hint("try adjusting your filters, or run without filters to see all items")
+			output.Dim("  No homework matches these filters.")
+		} else {
+			output.Dim("  No homework found.")
 		}
 		return nil
 	}
 
-	output.Dim(fmt.Sprintf("  %d homework(s)", len(rows)))
-	output.Table(rows, []output.Column{
+	annotateHomeworkRows(list.Rows)
+	return cmdutil.OutputTaskRows(list, []output.Column{
 		{Header: "Done", Key: "_done"},
-		{Header: "Course", Key: "section.course.namePrimary"},
+		{Header: "Course", Key: "_course"},
 		{Header: "Title", Key: "title"},
 		{Header: "Due (Shanghai)", Key: "_due"},
 		{Header: "Left", Key: "_timeLeft"},
 		{Header: "ID", Key: "id"},
-	})
-	return nil
+	}, opts.limit)
 }
 
 func annotateHomeworkRows(rows []map[string]any) {
 	for _, row := range rows {
+		row["_course"] = output.Literal(output.FormatCellPlain(output.Resolve(row, "section.course.namePrimary")))
 		completed := homeworkCompleted(row)
 
 		dueStr, _ := row["submissionDueAt"].(string)
@@ -547,9 +541,8 @@ func fetchHomeworkPickList(cmd *cobra.Command, opts myHomeworkListOpts) ([]map[s
 	if err != nil {
 		return nil, err
 	}
-	list := cmdutil.NewListResult(data, "data")
-	rows := filterHomeworkRows(list.Rows, opts)
-	list, err = list.WithRows(rows, len(rows), 0).FinalizeClientSide(0, opts.limit)
+	opts.page = 0
+	list, err := homeworkListPage(data, opts)
 	if err != nil {
 		return nil, err
 	}

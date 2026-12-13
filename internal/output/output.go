@@ -368,8 +368,8 @@ func OutputList(raw any, rows []map[string]any, cols []Column, total, page int) 
 }
 
 // OutputListPage keeps the requested page size for a short final page.
-func OutputListPage(raw any, rows []map[string]any, cols []Column, total, page, pageSize int) error {
-	return outputList(raw, rows, cols, total, page, pageSize, nil)
+func OutputListPage(raw any, rows []map[string]any, cols []Column, total, page, pageSize int, narrow func()) error {
+	return outputList(raw, rows, cols, total, page, pageSize, narrow)
 }
 
 // OutputListWithFallback uses narrow instead of clipping cells when the full

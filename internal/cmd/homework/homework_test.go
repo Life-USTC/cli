@@ -1,9 +1,78 @@
 package homework
 
 import (
+	"maps"
+	"math"
 	"strings"
 	"testing"
 )
+
+func TestHomeworkListPageDescribesFilteredRows(t *testing.T) {
+	for _, tc := range []struct {
+		name                     string
+		opts                     myHomeworkListOpts
+		ids                      string
+		page, size, total, pages int
+	}{
+		{"all", myHomeworkListOpts{}, "abc", 1, 3, 3, 1},
+		{"limit", myHomeworkListOpts{limit: 2}, "ab", 1, 2, 3, 2},
+		{"last", myHomeworkListOpts{page: 2, limit: 2}, "c", 2, 2, 3, 2},
+		{"past", myHomeworkListOpts{page: 3, limit: 2}, "", 3, 2, 3, 2},
+		{"pending", myHomeworkListOpts{pending: true, page: 2, limit: 1}, "c", 2, 1, 2, 2},
+		{"done", myHomeworkListOpts{done: true}, "b", 1, 1, 1, 1},
+		{"past filtered", myHomeworkListOpts{done: true, page: 2, limit: 1}, "", 2, 1, 1, 1},
+		{"large", myHomeworkListOpts{page: math.MaxInt, limit: math.MaxInt}, "", math.MaxInt, math.MaxInt, 3, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			raw := map[string]any{
+				"data": []any{
+					map[string]any{"id": "a", "completion": nil},
+					map[string]any{"id": "b", "completion": map[string]any{"completedAt": "2026-09-04T01:00:00Z"}},
+					map[string]any{"id": "c", "completion": nil},
+				},
+				"pagination": map[string]any{"page": 1.0, "pageSize": 3.0, "total": 3.0, "totalPages": 1.0},
+			}
+			got, err := homeworkListPage(raw, tc.opts)
+			if err != nil {
+				t.Fatal(err)
+			}
+			meta := raw["pagination"].(map[string]any)
+			want := map[string]any{"page": tc.page, "pageSize": tc.size, "total": tc.total, "totalPages": tc.pages}
+			if !maps.Equal(meta, want) || got.Page != tc.page || got.Total != tc.total {
+				t.Fatalf("page = %#v, want %#v", got, want)
+			}
+			items := raw["data"].([]any)
+			if items == nil || len(items) != len(tc.ids) || len(got.Rows) != len(tc.ids) {
+				t.Fatalf("rows = %#v, want IDs %q", got, tc.ids)
+			}
+			for i, id := range tc.ids {
+				if got.Rows[i]["id"] != string(id) || items[i].(map[string]any)["id"] != string(id) {
+					t.Fatalf("row %d = %#v, want ID %q", i, got, id)
+				}
+			}
+		})
+	}
+}
+
+func TestHomeworkListPageNoMatches(t *testing.T) {
+	for _, limit := range []int{0, 2} {
+		raw := map[string]any{
+			"data":       []any{map[string]any{"id": "unfinished"}},
+			"pagination": map[string]any{"page": 1.0, "pageSize": 1.0, "total": 1.0, "totalPages": 1.0},
+		}
+		list, err := homeworkListPage(raw, myHomeworkListOpts{done: true, limit: limit})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if limit == 0 {
+			limit = homeworkPageSize
+		}
+		want := map[string]any{"page": 1, "pageSize": limit, "total": 0, "totalPages": 1}
+		if !maps.Equal(raw["pagination"].(map[string]any), want) || list.Total != 0 || len(list.Rows) != 0 {
+			t.Fatalf("empty result = %#v, want %#v", list, want)
+		}
+	}
+}
 
 func TestFilterHomeworkRows_UsesCompletionWhenIsCompletedMissing(t *testing.T) {
 	rows := []map[string]any{

@@ -117,14 +117,14 @@ func runTodoList(cmd *cobra.Command, opts todoListOpts) error {
 		annotateTodoRows(list.Rows)
 	}
 
-	return output.OutputListPage(list.Raw, list.Rows, []output.Column{
+	return cmdutil.OutputTaskRows(list, []output.Column{
 		{Header: "Done", Key: "_done"},
 		{Header: "Title", Key: "title"},
 		{Header: "Priority", Key: "_priority"},
 		{Header: "Due (Shanghai)", Key: "_due"},
 		{Header: "Left", Key: "_timeLeft"},
 		{Header: "ID", Key: "id"},
-	}, list.Total, list.Page, opts.limit)
+	}, opts.limit)
 }
 
 func applyTodoListOptions(list cmdutil.ListResult, opts todoListOpts) (cmdutil.ListResult, error) {
