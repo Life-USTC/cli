@@ -260,24 +260,79 @@ func TestLoginDeviceCodeAcceptsOAuthTokenWithoutIDToken(t *testing.T) {
 	}
 }
 
+const testRedirect = "http://127.0.0.1:45678/callback"
+
+func TestInvalidCallbackLeavesSignInPending(t *testing.T) {
+	results := make(chan callbackResult, 1)
+	handler := oauthCallbackHandler(results, testRedirect, "fixture-state")
+	for _, target := range []string{
+		testRedirect,
+		testRedirect + "?state=fixture-state",
+		testRedirect + "?code=one&state=other",
+		testRedirect + "?code=one&code=two&state=fixture-state",
+		testRedirect + "?code=one&state=fixture-state&state=other",
+		testRedirect + "?code=%20&state=fixture-state",
+		testRedirect + "?error=denied",
+		testRedirect + "?error=denied&state=other",
+		testRedirect + "?error=denied&error=other&state=fixture-state",
+		testRedirect + "?error=denied&code=one&state=fixture-state",
+		testRedirect + "?error=denied&state=fixture-state&bad=%zz",
+		"http://127.0.0.1:45679/callback?code=one&state=fixture-state",
+	} {
+		reply := httptest.NewRecorder()
+		handler(reply, httptest.NewRequest(http.MethodGet, target, nil))
+		if reply.Code != http.StatusBadRequest || len(results) != 0 || strings.Contains(reply.Body.String(), "fixture-state") {
+			t.Fatalf("%s returned %d with %d results", target, reply.Code, len(results))
+		}
+	}
+	valid := testRedirect + "?code=next%2Bcode&state=fixture-state"
+	post := httptest.NewRecorder()
+	handler(post, httptest.NewRequest(http.MethodPost, valid, nil))
+	if post.Code != http.StatusMethodNotAllowed || len(results) != 0 {
+		t.Fatalf("POST returned %d with %d results", post.Code, len(results))
+	}
+	reply := httptest.NewRecorder()
+	handler(reply, httptest.NewRequest(http.MethodGet, valid, nil))
+	if reply.Code != http.StatusOK || len(results) != 1 || (<-results).code != "next+code" {
+		t.Fatalf("valid callback after invalid requests returned %d", reply.Code)
+	}
+}
+
+func TestOAuthCallbackDenialIsTerminalAndPrivate(t *testing.T) {
+	results := make(chan callbackResult, 1)
+	handler := oauthCallbackHandler(results, testRedirect, "fixture-state")
+	reply := httptest.NewRecorder()
+	handler(reply, httptest.NewRequest(http.MethodGet, testRedirect+"?error=access_denied&state=fixture-state&error_description=fixture-private", nil))
+	if reply.Code != http.StatusOK || len(results) != 1 {
+		t.Fatalf("denial returned %d with %d results", reply.Code, len(results))
+	}
+	result := <-results
+	if result.code != "" || result.err == nil || strings.Contains(result.err.Error()+reply.Body.String(), "fixture-") {
+		t.Fatalf("denial exposed provider data or returned a code")
+	}
+}
+
 func TestOAuthCallbackHandlerDeliversOnlyFirstRequest(t *testing.T) {
 	results := make(chan callbackResult, 1)
-	handler := oauthCallbackHandler(results)
+	handler := oauthCallbackHandler(results, testRedirect, "state-1")
 
 	first := httptest.NewRecorder()
-	handler(first, httptest.NewRequest(http.MethodGet, "/callback?code=first&state=state-1", nil))
-	if first.Code != http.StatusOK {
+	handler(first, httptest.NewRequest(http.MethodGet, testRedirect+"?code=first&state=state-1", nil))
+	if first.Code != http.StatusOK || len(results) != 1 || first.Header().Get("Cache-Control") != "no-store" ||
+		strings.Contains(first.Body.String(), "successful") || !strings.Contains(first.Body.String(), "terminal") {
 		t.Fatalf("first status = %d", first.Code)
 	}
 	result := <-results
-	if result.code != "first" || result.state != "state-1" || result.err != "" {
+	if result.code != "first" || result.err != nil {
 		t.Fatalf("result = %#v", result)
 	}
 
-	repeated := httptest.NewRecorder()
-	handler(repeated, httptest.NewRequest(http.MethodGet, "/callback?code=second&state=state-2", nil))
-	if repeated.Code != http.StatusConflict {
-		t.Fatalf("repeated status = %d, want %d", repeated.Code, http.StatusConflict)
+	for _, state := range []string{"state-1", "state-2"} {
+		repeated := httptest.NewRecorder()
+		handler(repeated, httptest.NewRequest(http.MethodGet, testRedirect+"?code=second&state="+state, nil))
+		if repeated.Code != http.StatusConflict {
+			t.Fatalf("repeated status = %d, want %d", repeated.Code, http.StatusConflict)
+		}
 	}
 	select {
 	case extra := <-results:
@@ -289,11 +344,11 @@ func TestOAuthCallbackHandlerDeliversOnlyFirstRequest(t *testing.T) {
 func TestOAuthCallbackHandlerDoesNotBlockWhenResultBufferIsFull(t *testing.T) {
 	results := make(chan callbackResult, 1)
 	results <- callbackResult{code: "occupied"}
-	handler := oauthCallbackHandler(results)
+	handler := oauthCallbackHandler(results, testRedirect, "fixture-state")
 	done := make(chan struct{})
 	response := httptest.NewRecorder()
 	go func() {
-		handler(response, httptest.NewRequest(http.MethodGet, "/callback?error=denied", nil))
+		handler(response, httptest.NewRequest(http.MethodGet, testRedirect+"?error=denied&state=fixture-state", nil))
 		close(done)
 	}()
 	select {
