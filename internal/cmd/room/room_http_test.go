@@ -18,6 +18,6 @@ func acceptanceAdapter(t *testing.T, in specification.Input) specification.Obser
 	if err != nil {
 		return specification.Observation{Err: err}
 	}
-	data, err := fetchRoomMap(client, "B001")
+	data, err := fetchRoomMap(t.Context(), client, "B001")
 	return specification.Observation{Data: data, Err: err}
 }

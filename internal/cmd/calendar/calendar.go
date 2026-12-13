@@ -1,6 +1,7 @@
 package calendar
 
 import (
+	"context"
 	"fmt"
 	"strconv"
 	"strings"
@@ -60,7 +61,7 @@ func runCalendarGet(cmd *cobra.Command) error {
 	if err != nil {
 		return err
 	}
-	data, err := api.ParseResponse[openapi.CurrentCalendarSubscriptionResponseSchema](c.GetCurrentCalendarSubscription(api.Ctx()))
+	data, err := api.ParseResponse[openapi.CurrentCalendarSubscriptionResponseSchema](c.GetCurrentCalendarSubscription(cmd.Context()))
 	if err != nil {
 		return err
 	}
@@ -116,7 +117,7 @@ func newCmdKind() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			data, err := setSubscriptionKind(client, jwID, kind)
+			data, err := setSubscriptionKind(cmd.Context(), client, jwID, kind)
 			if err != nil {
 				return err
 			}
@@ -128,9 +129,9 @@ func newCmdKind() *cobra.Command {
 	}
 }
 
-func setSubscriptionKind(client *api.TypedClient, jwID int64, kind openapi.SubscriptionKindUpdateRequestSchemaKind) (any, error) {
+func setSubscriptionKind(ctx context.Context, client *api.TypedClient, jwID int64, kind openapi.SubscriptionKindUpdateRequestSchemaKind) (any, error) {
 	return api.ParseResponse[openapi.SubscriptionKindUpdateResponseSchema](client.PatchApiWorkspaceSubscriptionsJwId(
-		api.Ctx(), jwID,
+		ctx, jwID,
 		openapi.PatchApiWorkspaceSubscriptionsJwIdJSONRequestBody{Kind: kind},
 	))
 }
@@ -212,7 +213,7 @@ func newCmdQuery() *cobra.Command {
 				_ = semester.FromCalendarSubscriptionQueryRequestSchemaSemesterId0(semesterID)
 				body.SemesterId = &semester
 			}
-			data, err := api.ParseResponse[openapi.CalendarSubscriptionQueryResponseSchema](c.QueryCalendarSubscriptionSections(api.Ctx(), body))
+			data, err := api.ParseResponse[openapi.CalendarSubscriptionQueryResponseSchema](c.QueryCalendarSubscriptionSections(cmd.Context(), body))
 			if err != nil {
 				return err
 			}
@@ -261,7 +262,7 @@ func runCalendarBatch(cmd *cobra.Command, args []string, action openapi.Calendar
 		_ = semester.FromCalendarSubscriptionBatchRequestSchemaSemesterId0(semesterID)
 		body.SemesterId = &semester
 	}
-	data, err := api.ParseResponse[openapi.CalendarSubscriptionBatchResponseSchema](c.BatchUpdateCalendarSubscription(api.Ctx(), body))
+	data, err := api.ParseResponse[openapi.CalendarSubscriptionBatchResponseSchema](c.BatchUpdateCalendarSubscription(cmd.Context(), body))
 	if err != nil {
 		return err
 	}

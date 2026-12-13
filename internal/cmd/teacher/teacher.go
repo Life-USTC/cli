@@ -1,6 +1,7 @@
 package teacher
 
 import (
+	"context"
 	"fmt"
 
 	"github.com/spf13/cobra"
@@ -76,7 +77,7 @@ func runTeacherList(cmd *cobra.Command, opts teacherListOpts) error {
 				next.Search = result.Search
 				next.Limit = result.Limit
 				next.Page = result.Page
-				list, err := fetchTeacherList(c, next)
+				list, err := fetchTeacherList(cmd.Context(), c, next)
 				if err != nil {
 					return tui.TableResult{}, err
 				}
@@ -90,20 +91,20 @@ func runTeacherList(cmd *cobra.Command, opts teacherListOpts) error {
 	if err != nil {
 		return err
 	}
-	list, err := fetchTeacherList(c, opts)
+	list, err := fetchTeacherList(cmd.Context(), c, opts)
 	if err != nil {
 		return err
 	}
 	return cmdutil.OutputCatalogRows(list, teacherListColumns())
 }
 
-func fetchTeacherList(c *api.TypedClient, opts teacherListOpts) (cmdutil.ListResult, error) {
+func fetchTeacherList(ctx context.Context, c *api.TypedClient, opts teacherListOpts) (cmdutil.ListResult, error) {
 	params := openapi.ListTeachersParams{Locale: opts.locale}
 	params.DepartmentId = opts.departmentID.Optional()
 	params.Search, params.Name = opts.SearchFilters()
 	params.Page = cmdutil.Int64PtrIfPositive(opts.Page)
 	params.PageSize = cmdutil.Int64PtrIfPositive(opts.Limit)
-	data, err := api.ParseResponse[openapi.PaginatedTeacherResponseSchema](c.ListTeachers(api.Ctx(), &params))
+	data, err := api.ParseResponse[openapi.PaginatedTeacherResponseSchema](c.ListTeachers(ctx, &params))
 	if err != nil {
 		return cmdutil.ListResult{}, err
 	}
@@ -167,7 +168,7 @@ func runTeacherView(cmd *cobra.Command, id string) error {
 	if err != nil {
 		return err
 	}
-	data, err := api.ParseResponse[openapi.TeacherDetailSchema](c.GetTeacher(api.Ctx(), teacherID, &openapi.GetTeacherParams{Locale: locale}))
+	data, err := api.ParseResponse[openapi.TeacherDetailSchema](c.GetTeacher(cmd.Context(), teacherID, &openapi.GetTeacherParams{Locale: locale}))
 	if err != nil {
 		return err
 	}

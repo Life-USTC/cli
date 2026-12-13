@@ -1,6 +1,7 @@
 package account
 
 import (
+	"context"
 	"fmt"
 
 	"github.com/spf13/cobra"
@@ -42,7 +43,7 @@ func newCmdClientActivity() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			data, err := fetchActivity(client, cursor, limit)
+			data, err := fetchActivity(cmd.Context(), client, cursor, limit)
 			if err != nil {
 				return err
 			}
@@ -71,7 +72,7 @@ func newCmdClientActivity() *cobra.Command {
 	return cmd
 }
 
-func fetchActivity(client *api.TypedClient, cursor string, limit int) (any, error) {
+func fetchActivity(ctx context.Context, client *api.TypedClient, cursor string, limit int) (any, error) {
 	if limit < 0 {
 		return nil, fmt.Errorf("--limit must be zero or greater")
 	}
@@ -79,5 +80,5 @@ func fetchActivity(client *api.TypedClient, cursor string, limit int) (any, erro
 		Cursor: cmdutil.StringPtrIfSet(cursor),
 		Limit:  cmdutil.Int64PtrIfPositive(limit),
 	}
-	return api.ParseResponse[openapi.AccountClientActivityResponseSchema](client.AccountClientActivityList(api.Ctx(), params))
+	return api.ParseResponse[openapi.AccountClientActivityResponseSchema](client.AccountClientActivityList(ctx, params))
 }

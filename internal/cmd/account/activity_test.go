@@ -30,7 +30,7 @@ func TestFetchActivityMapsCursorAndLimit(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	data, err := fetchActivity(client, "cursor-1", 20)
+	data, err := fetchActivity(t.Context(), client, "cursor-1", 20)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -45,7 +45,7 @@ func TestFetchActivityMapsCursorAndLimit(t *testing.T) {
 }
 
 func TestFetchActivityRejectsNegativeLimit(t *testing.T) {
-	if _, err := fetchActivity(nil, "", -1); err == nil {
+	if _, err := fetchActivity(t.Context(), nil, "", -1); err == nil {
 		t.Fatal("fetchActivity accepted a negative limit")
 	}
 }

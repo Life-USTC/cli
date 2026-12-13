@@ -1,6 +1,7 @@
 package course
 
 import (
+	"context"
 	"fmt"
 
 	"github.com/spf13/cobra"
@@ -77,7 +78,7 @@ func runCourseList(cmd *cobra.Command, opts courseListOpts) error {
 				next.Search = result.Search
 				next.Limit = result.Limit
 				next.Page = result.Page
-				list, err := fetchCourseList(c, next)
+				list, err := fetchCourseList(cmd.Context(), c, next)
 				if err != nil {
 					return tui.TableResult{}, err
 				}
@@ -91,14 +92,14 @@ func runCourseList(cmd *cobra.Command, opts courseListOpts) error {
 	if err != nil {
 		return err
 	}
-	list, err := fetchCourseList(c, opts)
+	list, err := fetchCourseList(cmd.Context(), c, opts)
 	if err != nil {
 		return err
 	}
 	return cmdutil.OutputCatalogRows(list, courseListColumns())
 }
 
-func fetchCourseList(c *api.TypedClient, opts courseListOpts) (cmdutil.ListResult, error) {
+func fetchCourseList(ctx context.Context, c *api.TypedClient, opts courseListOpts) (cmdutil.ListResult, error) {
 	params := openapi.ListCoursesParams{Locale: opts.locale}
 	params.Search, params.Name = opts.SearchFilters()
 	params.EducationLevelId = opts.educationLevelID.Optional()
@@ -106,7 +107,7 @@ func fetchCourseList(c *api.TypedClient, opts courseListOpts) (cmdutil.ListResul
 	params.ClassTypeId = opts.classTypeID.Optional()
 	params.Page = cmdutil.Int64PtrIfPositive(opts.Page)
 	params.PageSize = cmdutil.Int64PtrIfPositive(opts.Limit)
-	data, err := api.ParseResponse[openapi.PaginatedCourseResponseSchema](c.ListCourses(api.Ctx(), &params))
+	data, err := api.ParseResponse[openapi.PaginatedCourseResponseSchema](c.ListCourses(ctx, &params))
 	if err != nil {
 		return cmdutil.ListResult{}, err
 	}
@@ -172,7 +173,7 @@ func runCourseView(cmd *cobra.Command, id string) error {
 	if err != nil {
 		return err
 	}
-	data, err := api.ParseResponse[openapi.CourseDetailSchema](c.GetCourse(api.Ctx(), jwID, &openapi.GetCourseParams{Locale: locale}))
+	data, err := api.ParseResponse[openapi.CourseDetailSchema](c.GetCourse(cmd.Context(), jwID, &openapi.GetCourseParams{Locale: locale}))
 	if err != nil {
 		return err
 	}

@@ -103,7 +103,7 @@ func TestSetSubscriptionKindUsesExternalJWIDAndAuth(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	data, err := setSubscriptionKind(client, 12345, openapi.SubscriptionKindUpdateRequestSchemaKindAuditor)
+	data, err := setSubscriptionKind(t.Context(), client, 12345, openapi.SubscriptionKindUpdateRequestSchemaKindAuditor)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -135,7 +135,7 @@ func TestSetSubscriptionKindReturnsForbiddenAndNotFoundErrors(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if _, err := setSubscriptionKind(client, 12345, openapi.SubscriptionKindUpdateRequestSchemaKindRegular); err == nil {
+			if _, err := setSubscriptionKind(t.Context(), client, 12345, openapi.SubscriptionKindUpdateRequestSchemaKindRegular); err == nil {
 				t.Fatalf("status %d returned nil error", status)
 			}
 		})

@@ -28,7 +28,7 @@ func TestFetchWeatherUsesCanonicalLocationKey(t *testing.T) {
 		t.Fatal(err)
 	}
 	key := openapi.CatalogWeatherGetParamsLocationKey("ustc-gaoxin")
-	data, err := fetchWeather(client, &openapi.CatalogWeatherGetParams{LocationKey: &key})
+	data, err := fetchWeather(t.Context(), client, &openapi.CatalogWeatherGetParams{LocationKey: &key})
 	if err != nil {
 		t.Fatal(err)
 	}

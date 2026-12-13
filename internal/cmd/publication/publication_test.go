@@ -106,7 +106,7 @@ func TestFetchGetEscapesIdentifierAndReportsHTTPError(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = fetchGet(client, "a/b")
+	_, err = fetchGet(t.Context(), client, "a/b")
 	if err == nil || !strings.Contains(err.Error(), "GET /api/publications/a/b → 404: publication not found") {
 		t.Fatalf("fetchGet error = %v", err)
 	}

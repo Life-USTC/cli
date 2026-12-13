@@ -39,7 +39,7 @@ func NewCmdCatalogLink() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			data, err := api.ParseResponse[openapi.CatalogLinkListResponseSchema](client.CatalogLinkList(api.Ctx(), params.Edit))
+			data, err := api.ParseResponse[openapi.CatalogLinkListResponseSchema](client.CatalogLinkList(cmd.Context(), params.Edit))
 			if err != nil {
 				return err
 			}
@@ -78,7 +78,7 @@ func newCmdListPins() *cobra.Command {
 				return err
 			}
 			data, err := api.ParseResponse[openapi.WorkspaceLinkPinResponseSchema](
-				client.WorkspaceLinkPinList(api.Ctx()),
+				client.WorkspaceLinkPinList(cmd.Context()),
 			)
 			if err != nil {
 				return err
@@ -104,7 +104,7 @@ func newCmdSetPin(action string) *cobra.Command {
 			value := openapi.WorkspaceLinkPinRequestSchemaAction(action)
 			data, err := api.ParseResponse[openapi.WorkspaceLinkPinResponseSchema](
 				client.WorkspaceLinkPinSetWithFormdataBody(
-					api.Ctx(),
+					cmd.Context(),
 					openapi.WorkspaceLinkPinSetFormdataRequestBody{
 						Action: &value,
 						Slug:   args[0],

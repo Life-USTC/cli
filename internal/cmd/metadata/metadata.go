@@ -41,7 +41,7 @@ func NewCmdMetadata() *cobra.Command {
 				return err
 			}
 			params := openapi.GetMetadataParams{Locale: locale}
-			data, err := api.ParseResponse[openapi.MetadataResponseSchema](c.GetMetadata(api.Ctx(), params.Edit))
+			data, err := api.ParseResponse[openapi.MetadataResponseSchema](c.GetMetadata(cmd.Context(), params.Edit))
 			if err != nil {
 				return err
 			}

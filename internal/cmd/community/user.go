@@ -1,6 +1,7 @@
 package community
 
 import (
+	"context"
 	"fmt"
 	"github.com/Life-USTC/client-core/server/openapi"
 	"strings"
@@ -35,7 +36,7 @@ func newCmdUser() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			data, err := fetchUser(client, identifier)
+			data, err := fetchUser(cmd.Context(), client, identifier)
 			if err != nil {
 				return err
 			}
@@ -79,6 +80,6 @@ func newCmdUser() *cobra.Command {
 	return cmd
 }
 
-func fetchUser(client *api.TypedClient, identifier string) (any, error) {
-	return api.ParseResponse[openapi.PublicUserProfileResponseSchema](client.CommunityUserGet(api.Ctx(), identifier))
+func fetchUser(ctx context.Context, client *api.TypedClient, identifier string) (any, error) {
+	return api.ParseResponse[openapi.PublicUserProfileResponseSchema](client.CommunityUserGet(ctx, identifier))
 }
