@@ -56,7 +56,7 @@ func (opts DownloadOptions) Save(resp *http.Response, validate func([]byte) erro
 		}
 		data = bytes.NewReader(body)
 	}
-	size, err := saveDownload(opts.path, data)
+	size, err := WriteFileAtomic(opts.path, data, 0o600)
 	if err != nil {
 		return fmt.Errorf("could not save %s: %w", opts.path, err)
 	}
@@ -70,7 +70,9 @@ func (opts DownloadOptions) Save(resp *http.Response, validate func([]byte) erro
 	return nil
 }
 
-func saveDownload(path string, data io.Reader) (int64, error) {
+// WriteFileAtomic replaces a writable regular file only after a complete write.
+// It preserves existing permissions and refuses to replace a symlink.
+func WriteFileAtomic(path string, data io.Reader, mode os.FileMode) (int64, error) {
 	info, err := os.Lstat(path)
 	switch {
 	case err != nil && !os.IsNotExist(err):
@@ -78,20 +80,21 @@ func saveDownload(path string, data io.Reader) (int64, error) {
 	case err == nil && !info.Mode().IsRegular():
 		return 0, fmt.Errorf("destination must be a regular file")
 	case err == nil && info.Mode().Perm()&0o222 == 0:
-		return 0, fmt.Errorf("destination is read-only")
+		return 0, fmt.Errorf("destination is read-only: %w", os.ErrPermission)
 	}
 
-	// A sibling temporary file allows replacement only after the entire
-	// response has been copied and the file closed successfully.
-	file, err := os.CreateTemp(filepath.Dir(path), ".life-ustc-download-*")
+	if info != nil {
+		mode = info.Mode().Perm()
+	}
+	file, err := os.CreateTemp(filepath.Dir(path), ".life-ustc-*")
 	if err != nil {
 		return 0, err
 	}
 	name := file.Name()
 	defer func() { _ = os.Remove(name) }()
 	size, err := io.Copy(file, data)
-	if err == nil && info != nil {
-		err = file.Chmod(info.Mode().Perm())
+	if err == nil {
+		err = file.Chmod(mode)
 	}
 	if closeErr := file.Close(); err == nil {
 		err = closeErr
