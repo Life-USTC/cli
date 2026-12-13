@@ -5,9 +5,25 @@
 [server](https://github.com/Life-USTC/server)；域与能力名与 Web / Bot / MCP 同一棵树
 （[interface hierarchy](https://github.com/Life-USTC/server/blob/main/docs/policies/interface-hierarchy.yaml)）。
 
+## 安装与版本
+
+从 [GitHub Releases](https://github.com/Life-USTC/CLI/releases) 下载发布包，或用 Go 安装最新稳定版。
+
+```bash
+go install github.com/Life-USTC/CLI/cmd/life-ustc@latest
+life-ustc --version
+life-ustc catalog bus --help
+```
+
+本文介绍 `main` 分支。若版本为 `0.3.0`，校车帮助中只有 `timetable`，可用下方的[兼容查询](#兼容查询)。要使用 `catalog bus next`、`catalog bus campuses`、教务元数据的 `--locale` 或 JSON 帮助，可用 Go 1.26 或更高版本安装开发版。
+
+```bash
+go install github.com/Life-USTC/CLI/cmd/life-ustc@main
+```
+
 ## 快速上手
 
-`catalog` 公开查询无需登录，也不会读取或刷新已保存的登录凭据。下面两条命令分别显示当前学期和学期 ID。
+下面两条公开查询无需登录，分别显示当前学期和学期 ID。开发版的 `catalog` 命令不会读取或刷新已保存的登录凭据。通用的 `api` 命令可能使用已保存的登录信息。
 
 ```bash
 life-ustc catalog semester current
@@ -26,6 +42,31 @@ life-ustc workspace todo --pending
 `account token` 会输出访问令牌。加 `--json` 时仅返回 `accessToken` 字段。请勿把令牌写到日志或聊天记录。
 
 客户端会在执行命令前检查 `--format` 和 `--jq` 的语法及函数名。依赖返回值的筛选错误仍可能发生在请求完成后，重试写入前请先核对结果。
+
+## 兼容查询
+
+以下示例在 `v0.3.0` 和开发版均可使用。`api` 带 `-f` 时默认发送 POST 请求，查询时请明确写出 `-X GET`。
+
+`v0.3.0` 的 `--day-type auto` 可能漏掉周末班次。先查校车站点编号，再用发车接口查询下一班。省略 `atTime` 使用当前时间，指定时间时请带上时区。
+
+```bash
+life-ustc api catalog/bus --jq '.campuses[] | [.id,.namePrimary]'
+life-ustc api -X GET catalog/bus/next -f originCampusId=1 -f destinationCampusId=2 --jq '.nextDeparture'
+life-ustc api -X GET catalog/bus/next -f originCampusId=1 -f destinationCampusId=2 -f atTime=2026-12-12T06:00:00+08:00 --jq '.nextDeparture'
+```
+
+教务校区和校车站点使用不同的编号。查询英文校区名称或教学班教室时，可直接读取服务端返回的字段。
+
+```bash
+life-ustc api -X GET catalog/metadata -f locale=en-us --jq '.campuses[] | [.id,.namePrimary]'
+life-ustc api -X GET catalog/sections/178547 -f locale=en-us --jq '.schedules[] | [.id,.room.namePrimary]'
+```
+
+`v0.3.0` 的天气摘要未列出预警。可在 JSON 的 `alerts` 中查看预警，`current.temperature` 为 `null` 表示暂无实测气温，`0` 表示零摄氏度。
+
+```bash
+life-ustc catalog weather --location-key ustc-gaoxin --json
+```
 
 ## 离线查询命令
 
@@ -285,16 +326,12 @@ make test SPEC_EVIDENCE_ARGS=--require-clean
 JSON Schema 校验使用 `santhosh-tekuri/jsonschema/v6`；OpenAPI 校验复用
 `kin-openapi`，JSON Pointer 复用 `go-openapi/jsonpointer`。
 
-## 安装
-
-发布包：[GitHub Releases](https://github.com/Life-USTC/CLI/releases)。或：
-
-```bash
-go install github.com/Life-USTC/CLI/cmd/life-ustc@latest
-```
-
-子命令细节以 `life-ustc <cmd> --help` 为准。License: MIT。
+## 权限与数据
 
 管理功能仅支持站点管理员浏览器会话，请在 Web 管理页面操作。CLI 的 OAuth 授权不授予管理接口访问权。
 
 公开考试数据中的 `monitors.jwId` 是监考人员的校方标识，用于关联和区分同名人员。CLI JSON 输出保留该标识。Young 活动详情包含报名范围、附件要求、联系人、线上会议信息和上游标识。终端详情默认读取结构化数据。`--json` 和 `--jq` 默认保留用于核对来源的 `rawJson`，加上 `--structured` 可只读取结构化字段。
+
+## 许可证
+
+MIT
