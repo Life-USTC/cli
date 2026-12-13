@@ -5,7 +5,6 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/base64"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net"
@@ -90,18 +89,13 @@ func registerPublicClient(endpoint string, registration coreserver.OAuthClientRe
 func refreshTokenRequest(ctx context.Context, client *http.Client, endpoint, clientID, refreshToken, scope, resource string) (*oauth2.Token, error) {
 	form := coreserver.OAuthRefreshForm(clientID, refreshToken, scope, []string{resource})
 	token, err := coreserver.OAuthTokenRequest(ctx, client, endpoint, form, time.Now)
+	err = coreserver.RedactOAuthRejection(err)
 	var rejected *oauth2.RetrieveError
 	if errors.As(err, &rejected) {
-		if !json.Valid(rejected.Body) {
-			return nil, fmt.Errorf("token refresh returned %d with invalid JSON", rejected.Response.StatusCode)
+		switch rejected.ErrorCode {
+		case "invalid_grant", "invalid_scope", "invalid_target", "invalid_client", "unauthorized_client":
+			return nil, fmt.Errorf("%w\nRun life-ustc account login to sign in again", err)
 		}
-		if desc := strings.TrimSpace(rejected.ErrorDescription); desc != "" {
-			return nil, fmt.Errorf("%s", desc)
-		}
-		if code := strings.TrimSpace(rejected.ErrorCode); code != "" {
-			return nil, fmt.Errorf("%s", code)
-		}
-		return nil, fmt.Errorf("token refresh failed with status %d", rejected.Response.StatusCode)
 	}
 	return token, err
 }
