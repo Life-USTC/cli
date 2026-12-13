@@ -74,7 +74,11 @@ func runCommentCreate(cmd *cobra.Command, target commentTarget, body, visibility
 		return err
 	}
 	if !cmd.Flags().Changed("body") && body == "" && cmdutil.CanPrompt() {
-		body = cmdutil.PromptText("Comment body")
+		var err error
+		body, err = cmdutil.PromptText("Comment body")
+		if err != nil {
+			return err
+		}
 	}
 	if err := validateBody(body); err != nil {
 		return err
@@ -105,7 +109,10 @@ func promptCommentID() (string, error) {
 	if !cmdutil.CanPrompt() {
 		return "", fmt.Errorf("provide a comment ID from 'life-ustc community comment list'")
 	}
-	id := cmdutil.PromptText("Comment ID (from comment list)")
+	id, err := cmdutil.PromptText("Comment ID (from comment list)")
+	if err != nil {
+		return "", err
+	}
 	if id == "" {
 		output.Warning("Cancelled.")
 		return "", nil
@@ -137,7 +144,10 @@ func newCmdUpdate() *cobra.Command {
 				return err
 			}
 			if !cmd.Flags().Changed("body") && cmdutil.CanPrompt() {
-				body = cmdutil.PromptText("New body")
+				body, err = cmdutil.PromptText("New body")
+				if err != nil {
+					return err
+				}
 			}
 			if err := validateBody(body); err != nil {
 				return err

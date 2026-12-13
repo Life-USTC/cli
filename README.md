@@ -175,6 +175,8 @@ id=$(life-ustc workspace todo create --title "归还图书" --due 2027-01-08T18:
 
 在终端里执行 `life-ustc workspace todo complete`，可以输入列表左侧的序号或粘贴 ID。直接按回车取消。作业和上传文件也使用相同的选择方式。若 ID 全是数字，请在命令里直接传入，例如 `life-ustc workspace todo complete <id>`。
 
+执行 `life-ustc community section-homework create` 时，输入序号或列表中的教学班 ID。若两者指向不同的班级，命令会停止。可用 `life-ustc community section-homework create <section-id>` 明确指定教学班。创建待办或作业时，按回车可跳过选填项。在空白输入行按 Ctrl-D 取消整次创建。
+
 待办和作业的创建、更新、完成、恢复和删除都支持 `--json` 与 `--jq`。作业可用 `life-ustc community section-homework update <homework-id> --description "补充要求"` 更新说明。脚本删除待办、作业、评论或上传文件时必须提供目标 ID 与 `--yes`。管道输入的 `y` 不会确认删除。
 
 批量操作保留每条结果，部分失败时退出码非零。可以用 `life-ustc workspace homework complete <homework-id> --jq '.results[] | select(.success == false) | .homeworkId'` 查看失败的作业。若回包缺失或输出筛选失败，请先查看列表确认结果再决定是否重试。

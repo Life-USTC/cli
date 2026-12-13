@@ -103,7 +103,8 @@ func newCmdSectionCreate() *cobra.Command {
 		Use:     "create [section-id]",
 		Aliases: []string{"new"},
 		Short:   "Create a homework for a section",
-		Long:    "Create a homework for a section. When run interactively without a section ID, lets you choose from your subscribed sections.",
+		Long:    "Choose a subscribed section by row number or listed ID. For any other section, pass its internal ID as an argument.",
+		Example: "  life-ustc community section-homework create 91 --title \"Reading assignment\"",
 		Args:    cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if err := fields.validate(cmd); err != nil {
@@ -134,12 +135,22 @@ func newCmdSectionCreate() *cobra.Command {
 					return fmt.Errorf("--title is required in non-interactive mode")
 				}
 				output.Panel("New homework", "Add homework to section "+sectionID+".", "Optional details can be left blank.")
-				fields.title = cmdutil.PromptText("Homework title")
+				var err error
+				fields.title, err = cmdutil.PromptText("Homework title")
+				if err != nil {
+					return err
+				}
 				if !cmd.Flags().Changed("description") {
-					fields.description = cmdutil.PromptText("Description (optional)")
+					fields.description, err = cmdutil.PromptText("Description (optional)")
+					if err != nil {
+						return err
+					}
 				}
 				if fields.submissionDue == "" {
-					fields.submissionDue = cmdutil.PromptText("Submission due (optional, YYYY-MM-DD or RFC3339)")
+					fields.submissionDue, err = cmdutil.PromptText("Submission due (optional, YYYY-MM-DD or RFC3339)")
+					if err != nil {
+						return err
+					}
 				}
 				if err := fields.validate(cmd); err != nil {
 					return err
@@ -219,26 +230,23 @@ func promptSubscribedSectionID(cmd *cobra.Command) (string, error) {
 	}
 	if len(sections) == 0 {
 		output.Panel("Select section", "No subscribed sections were found.", "Enter a section ID manually.")
-		id := cmdutil.PromptText("Section ID")
-		if id == "" {
-			output.Warning("Cancelled.")
+		id, err := cmdutil.PromptText("Section ID")
+		if err == nil && id == "" {
+			return "", cmdutil.ErrPromptCancelled
 		}
-		return id, nil
+		return id, err
 	}
 
-	options := make([]string, 0, len(sections))
-	byLabel := make(map[string]string, len(sections))
-	for _, section := range sections {
-		id := fmt.Sprint(output.Resolve(section, "id"))
-		label := sectionChoiceLabel(section)
-		options = append(options, label)
-		byLabel[label] = id
+	section, err := cmdutil.PromptPick(sections, []output.Column{
+		{Header: "Course", Key: "course.namePrimary"},
+		{Header: "Section", Key: "code"},
+		{Header: "Semester", Key: "semester.nameCn"},
+		{Header: "ID", Key: "id"},
+	}, "id", "Choose a subscribed section")
+	if err != nil || section == nil {
+		return "", err
 	}
-	choice := cmdutil.PromptSelect("Choose a subscribed section", options)
-	if id := byLabel[choice]; id != "" {
-		return id, nil
-	}
-	return choice, nil
+	return fmt.Sprint(section["id"]), nil
 }
 
 func loadSubscribedSections(cmd *cobra.Command) ([]map[string]any, error) {
@@ -278,37 +286,6 @@ func loadSubscribedSections(cmd *cobra.Command) ([]map[string]any, error) {
 		sections = append(sections, section)
 	}
 	return sections, nil
-}
-
-func sectionChoiceLabel(section map[string]any) string {
-	resolveStr := func(key string) string {
-		v := output.Resolve(section, key)
-		if v == nil {
-			return ""
-		}
-		return fmt.Sprint(v)
-	}
-	id := resolveStr("id")
-	code := resolveStr("code")
-	course := resolveStr("course.namePrimary")
-	semester := resolveStr("semester.name")
-	parts := []string{}
-	if code != "" {
-		parts = append(parts, code)
-	}
-	if course != "" {
-		parts = append(parts, course)
-	}
-	if semester != "" {
-		parts = append(parts, semester)
-	}
-	if id != "" {
-		parts = append(parts, "#"+id)
-	}
-	if len(parts) == 0 {
-		return "Section #" + id
-	}
-	return strings.Join(parts, " · ")
 }
 
 type myHomeworkListOpts struct {

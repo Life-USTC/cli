@@ -19,7 +19,15 @@ func ConfirmDelete(label string, yes bool) (bool, error) {
 	if !CanPrompt() {
 		return false, fmt.Errorf("deleting in non-interactive mode requires --yes")
 	}
-	return confirm("Delete " + label + "?"), nil
+	answer, err := PromptText("Delete " + label + "? (y/N)")
+	if err != nil {
+		return false, err
+	}
+	if !strings.EqualFold(answer, "y") {
+		output.Warning("Cancelled.")
+		return false, nil
+	}
+	return true, nil
 }
 
 // WriteResult runs after the mutation. A display failure does not undo the write.

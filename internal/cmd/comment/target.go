@@ -30,8 +30,15 @@ func (t *commentTarget) addFlags(cmd *cobra.Command) {
 }
 
 func (t *commentTarget) prompt(cmd *cobra.Command) error {
+	var err error
 	if t.targetType == "" && !cmd.Flags().Changed("target-type") {
-		t.targetType = cmdutil.PromptSelect("Target type", targetTypes)
+		t.targetType, err = cmdutil.PromptSelect("Target type", targetTypes)
+		if err != nil {
+			return err
+		}
+		if t.targetType == "" {
+			return cmdutil.ErrPromptCancelled
+		}
 	}
 	if cmd.Flags().Changed("target-id") || cmd.Flags().Changed("young-id") {
 		return nil
@@ -39,23 +46,31 @@ func (t *commentTarget) prompt(cmd *cobra.Command) error {
 	switch t.targetType {
 	case "section-teacher":
 		if t.sectionID == 0 && t.sectionJWID == 0 {
-			if err := t.sectionID.Set(cmdutil.PromptText("Internal section ID")); err != nil {
+			if err := promptCatalogID("Internal section ID", &t.sectionID); err != nil {
 				return err
 			}
 		}
 		if t.teacherID == 0 {
-			return t.teacherID.Set(cmdutil.PromptText("Teacher ID"))
+			return promptCatalogID("Teacher ID", &t.teacherID)
 		}
 	case "young-event":
-		t.youngID = cmdutil.PromptText("Young event ID")
+		t.youngID, err = cmdutil.PromptText("Young event ID")
 	case "homework":
-		t.targetID = cmdutil.PromptText("Homework ID")
+		t.targetID, err = cmdutil.PromptText("Homework ID")
 	case "teacher", "course", "section":
 		if t.sectionJWID == 0 && t.courseJWID == 0 && t.teacherID == 0 {
-			t.targetID = cmdutil.PromptText("Internal " + t.targetType + " ID")
+			t.targetID, err = cmdutil.PromptText("Internal " + t.targetType + " ID")
 		}
 	}
-	return nil
+	return err
+}
+
+func promptCatalogID(label string, id *cmdutil.CatalogID) error {
+	value, err := cmdutil.PromptText(label)
+	if err != nil {
+		return err
+	}
+	return id.Set(value)
 }
 
 // The API accepts several identifiers with different precedence. Resolve one
