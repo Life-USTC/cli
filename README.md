@@ -256,6 +256,10 @@ id=$(life-ustc workspace todo create --title "归还图书" --due 2027-01-08T18:
 
 待办和作业的创建、更新、完成、恢复和删除都支持 `--json` 与 `--jq`。作业可用 `life-ustc community section-homework update <homework-id> --description "补充要求"` 更新说明。脚本删除待办、作业、评论或上传文件时必须提供目标 ID 与 `--yes`。管道输入的 `y` 不会确认删除。
 
+开发版的 `community section-homework update` 只修改指定的字段。例如，`life-ustc community section-homework update "$id" --clear-submission-due --requires-team=false` 移除截止时间并取消组队要求。用 `--clear-published-at` 移除发布日期，`--clear-submission-start` 移除提交开始时间，`--description ""` 清空说明。日期和对应的清空选项不能同时使用。只写日期表示当天 UTC 零点（北京时间 08:00），不带时区的日期时间按北京时间解析。
+
+开发版支持用 `--major=false` 或 `--not-major` 取消大作业标记，用 `--requires-team=false` 或 `--no-team` 取消组队要求。给反向选项或清空选项加上 `=false` 会停用该选项。发布版 `v0.3.0` 请使用 `--not-major` 和 `--no-team`，移除日期请使用网页版。
+
 批量操作保留每条结果，部分失败时退出码非零。可以用 `life-ustc workspace homework complete <homework-id> --jq '.results[] | select(.success == false) | .homeworkId'` 查看失败的作业。若回包缺失或输出筛选失败，请先查看列表确认结果再决定是否重试。
 
 ### 班级与课程评论

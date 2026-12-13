@@ -589,12 +589,25 @@ func homeworkTitleFromRow(row map[string]any) string {
 func newCmdUpdate() *cobra.Command {
 	var fields homeworkFields
 	var notMajor, noTeam bool
+	var clearPublished, clearStart, clearDue bool
 	cmd := &cobra.Command{
 		Use:   "update [homework-id]",
-		Short: "Update a homework",
-		Long:  "Update a homework. When run interactively without an ID, shows homeworks and lets you pick one.",
-		Args:  cobra.MaximumNArgs(1),
+		Short: "Update an assignment",
+		Long:  "Change only the fields you specify. In a terminal, omit the ID to choose an assignment. Dates alone use midnight UTC. Times without an offset use Shanghai time.",
+		Example: `  # Remove the deadline and allow solo work
+  life-ustc community section-homework update \
+    "$id" --clear-submission-due --no-team`,
+		Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if err := cmdutil.ValidateClearFlag(cmd, "published-at", fields.publishedAt, clearPublished); err != nil {
+				return err
+			}
+			if err := cmdutil.ValidateClearFlag(cmd, "submission-start", fields.submissionStart, clearStart); err != nil {
+				return err
+			}
+			if err := cmdutil.ValidateClearFlag(cmd, "submission-due", fields.submissionDue, clearDue); err != nil {
+				return err
+			}
 			if err := fields.validate(cmd); err != nil {
 				return err
 			}
@@ -611,31 +624,38 @@ func newCmdUpdate() *cobra.Command {
 			if cmd.Flags().Changed("description") {
 				body.Description = &fields.description
 			}
-			if fields.publishedAt != "" {
+			// A non-nil empty date union encodes JSON null. A nil pointer omits the field.
+			if clearPublished {
+				body.PublishedAt = &openapi.HomeworkUpdateRequestSchema_PublishedAt{}
+			} else if fields.publishedAt != "" {
 				publishedAtUnion := openapi.HomeworkUpdateRequestSchema_PublishedAt{}
 				if err := publishedAtUnion.FromHomeworkUpdateRequestSchemaPublishedAt0(fields.publishedAt); err != nil {
 					return err
 				}
 				body.PublishedAt = &publishedAtUnion
 			}
-			if fields.submissionStart != "" {
+			if clearStart {
+				body.SubmissionStartAt = &openapi.HomeworkUpdateRequestSchema_SubmissionStartAt{}
+			} else if fields.submissionStart != "" {
 				submissionStartUnion := openapi.HomeworkUpdateRequestSchema_SubmissionStartAt{}
 				if err := submissionStartUnion.FromHomeworkUpdateRequestSchemaSubmissionStartAt0(fields.submissionStart); err != nil {
 					return err
 				}
 				body.SubmissionStartAt = &submissionStartUnion
 			}
-			if fields.submissionDue != "" {
+			if clearDue {
+				body.SubmissionDueAt = &openapi.HomeworkUpdateRequestSchema_SubmissionDueAt{}
+			} else if fields.submissionDue != "" {
 				submissionDueUnion := openapi.HomeworkUpdateRequestSchema_SubmissionDueAt{}
 				if err := submissionDueUnion.FromHomeworkUpdateRequestSchemaSubmissionDueAt0(fields.submissionDue); err != nil {
 					return err
 				}
 				body.SubmissionDueAt = &submissionDueUnion
 			}
-			if fields.major || notMajor {
+			if cmd.Flags().Changed("major") || notMajor {
 				body.IsMajor = &fields.major
 			}
-			if fields.requiresTeam || noTeam {
+			if cmd.Flags().Changed("requires-team") || noTeam {
 				body.RequiresTeam = &fields.requiresTeam
 			}
 			if body == (openapi.CommunitySectionHomeworkUpdateJSONRequestBody{}) {
@@ -682,8 +702,11 @@ func newCmdUpdate() *cobra.Command {
 		},
 	}
 	fields.addFlags(cmd)
-	cmd.Flags().BoolVar(&notMajor, "not-major", false, "Mark as not major")
-	cmd.Flags().BoolVar(&noTeam, "no-team", false, "Mark as not requiring team")
+	cmd.Flags().BoolVar(&clearPublished, "clear-published-at", false, "Remove the publication date")
+	cmd.Flags().BoolVar(&clearStart, "clear-submission-start", false, "Remove the submission start")
+	cmd.Flags().BoolVar(&clearDue, "clear-submission-due", false, "Remove the deadline")
+	cmd.Flags().BoolVar(&notMajor, "not-major", false, "Same as --major=false")
+	cmd.Flags().BoolVar(&noTeam, "no-team", false, "Same as --requires-team=false")
 	return cmd
 }
 

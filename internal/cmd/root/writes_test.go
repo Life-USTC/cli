@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"reflect"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -100,6 +101,10 @@ func TestInvalidHomeworkAndDeleteTargetsStopBeforeRequests(t *testing.T) {
 		{"community", "section-homework", "update", "a", "--title", " ", "--major"},
 		{"community", "section-homework", "update", "a", "--submission-due", "", "--not-major"},
 		{"community", "section-homework", "update", "a", "--submission-start", "2027-01-01T10:00:00+08:60"},
+		{"community", "section-homework", "update", "a", "--major", "--not-major"},
+		{"community", "section-homework", "update", "a", "--requires-team", "--no-team"},
+		{"community", "section-homework", "update", "a", "--no-team=false", "--not-major=false", "--clear-submission-due=false"},
+		{"community", "section-homework", "update", "a", "--clear-published-at", "--submission-start", "2027-01-02", "--submission-due", "2027-01-01"},
 		{"community", "section-homework", "update", "a"},
 		{"community", "section-homework", "update", " ", "--not-major"},
 		{"community", "section-homework", "delete", " ", "--yes"},
@@ -121,6 +126,63 @@ func TestInvalidHomeworkAndDeleteTargetsStopBeforeRequests(t *testing.T) {
 	}
 	if calls.Load() != 0 {
 		t.Fatalf("invalid input sent %d requests", calls.Load())
+	}
+}
+
+func TestHomeworkUpdateRequiresExplicitDateClears(t *testing.T) {
+	t.Setenv("LIFE_USTC_CONFIG_DIR", t.TempDir())
+	for _, name := range []string{"published-at", "submission-start", "submission-due"} {
+		clear := "--clear-" + name
+		for _, flags := range [][]string{{"--" + name, " "}, {"--" + name, "2027-01-08", clear}, {"--" + name, "", clear}} {
+			args := append([]string{"community", "section-homework", "update", "a", "--title", "Review"}, flags...)
+			got := specification.Execute(t, NewCmdRoot(), specification.Input{Arguments: args})
+			if got.Err == nil || !strings.Contains(got.Err.Error(), clear) || got.Output != "" {
+				t.Errorf("%q should explain %s before login, got %+v", flags, clear, got)
+			}
+		}
+	}
+}
+
+func TestHomeworkUpdateSendsOnlyRequestedFields(t *testing.T) {
+	const due = "2027-01-08T10:00:00.015Z"
+	for _, tc := range []struct {
+		name string
+		args []string
+		want map[string]any
+	}{
+		{"explicit false", []string{"--major=false", "--requires-team=false"}, map[string]any{"isMajor": false, "requiresTeam": false}},
+		{"agreeing flags", []string{"--major=false", "--not-major", "--requires-team=false", "--no-team"}, map[string]any{"isMajor": false, "requiresTeam": false}},
+		{"disabled inverses", []string{"--not-major=false", "--no-team=false", "--title", "Review"}, map[string]any{"title": "Review"}},
+		{"publish later", []string{"--clear-published-at", "--major"}, map[string]any{"publishedAt": nil, "isMajor": true}},
+		{"change deadline", []string{"--clear-submission-start", "--submission-due", due, "--clear-submission-due=false"},
+			map[string]any{"submissionStartAt": nil, "submissionDueAt": due}},
+		{"remove deadline", []string{"--clear-submission-due", "--requires-team"}, map[string]any{"submissionDueAt": nil, "requiresTeam": true}},
+		{"clear dates and text", []string{"--clear-published-at", "--clear-submission-start", "--clear-submission-due", "--description", ""},
+			map[string]any{"publishedAt": nil, "submissionStartAt": nil, "submissionDueAt": nil, "description": ""}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("LIFE_USTC_CONFIG_DIR", t.TempDir())
+			var calls atomic.Int32
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+				calls.Add(1)
+				if req.Method != http.MethodPatch || req.URL.Path != "/api/community/section-homeworks/a" {
+					t.Errorf("unexpected %s %s", req.Method, req.URL)
+				}
+				var fields map[string]any
+				if err := json.NewDecoder(req.Body).Decode(&fields); err != nil || !reflect.DeepEqual(fields, tc.want) {
+					t.Errorf("patch = %#v, want %#v (decode error %v)", fields, tc.want, err)
+				}
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = io.WriteString(w, `{"success":true,"homework":{"id":"a"}}`)
+			}))
+			defer server.Close()
+			saveTestCredentials(t, server.URL)
+			args := append([]string{"community", "section-homework", "update", "a", "--server", server.URL, "--jq", ".homework.id"}, tc.args...)
+			got := specification.Execute(t, NewCmdRoot(), specification.Input{Arguments: args})
+			if got.Err != nil || strings.TrimSpace(got.Output) != "a" || calls.Load() != 1 {
+				t.Fatalf("expected one successful update, got %+v and %d requests", got, calls.Load())
+			}
+		})
 	}
 }
 
