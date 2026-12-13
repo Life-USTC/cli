@@ -55,6 +55,12 @@ func ParseResponse[T any](resp *http.Response, err error) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	return PresentationData(model)
+}
+
+// PresentationData preserves the same output shape after a command has
+// inspected a typed response (for example, to verify a mutation receipt).
+func PresentationData(model any) (any, error) {
 	encoded, err := json.Marshal(model)
 	if err != nil {
 		return nil, err
