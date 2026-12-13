@@ -258,7 +258,9 @@ life-ustc community description get --target-type course --course-jw-id 139530 -
 校车站点编号与教务校区编号不同，请先用 `catalog bus campuses` 查看。
 `catalog bus next` 按上车站和下车站查询，末班车后会显示下次发车的上海日期。
 脚本可用 `--jq '.nextDeparture'`，没有班次时结果为 `null`。
-`catalog bus timetable` 展示完整线路，默认包含所有运行日。用 `--day-type auto`
+`catalog bus timetable` 默认展示完整线路和所有运行日。指定 `--from` 或 `--to` 后，终端按所选站点显示上下车时刻，并按上车时间筛选班次。若同一班车在中途站前后有已知时刻，客户端用两者的中间时间估算，标注 `(estimated)`。无法估算的时刻显示为 `—`。JSON 保留原始线路和站点时刻。
+
+用 `--day-type auto`
 选择上海当天的班次，或用 `weekday`、`saturday`、`sunday`、`weekend` 筛选。
 `--now` 接受带时区的时间或上海日期，例如 `2026-12-12T23:50:00+08:00`。
 
