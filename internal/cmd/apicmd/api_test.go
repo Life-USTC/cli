@@ -3,10 +3,33 @@ package apicmd
 import (
 	"net/http"
 	"reflect"
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/Life-USTC/CLI/internal/api"
 )
+
+func TestCompleteAPIPathsPreservesTypedPrefix(t *testing.T) {
+	cmd := NewCmdAPI()
+	for _, prefix := range []string{"", "api/", "/api/"} {
+		got, _ := completeAPIPaths(cmd, nil, prefix+"catalog/cour")
+		want := prefix + "catalog/courses"
+		if !slices.Contains(got, want) || normalizeAPIPath(want) != "/api/catalog/courses" {
+			t.Errorf("missing %q in %v", want, got)
+		}
+	}
+	if got, _ := completeAPIPaths(cmd, nil, "api"); !slices.Contains(got, "api/catalog/courses") {
+		t.Errorf("missing relative API path in %v", got)
+	}
+	if got, _ := completeAPIPaths(cmd, []string{"catalog/courses"}, ""); len(got) != 0 {
+		t.Errorf("suggested a second path: %v", got)
+	}
+	got, _ := completeAPIPaths(cmd, nil, "nonexistent")
+	if !strings.Contains(strings.Join(got, " "), "'catalog/courses'") {
+		t.Errorf("expected a working relative path in %v", got)
+	}
+}
 
 func TestNormalizeAPIPath(t *testing.T) {
 	cases := map[string]string{

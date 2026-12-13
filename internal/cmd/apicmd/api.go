@@ -36,18 +36,19 @@ func NewCmdAPI() *cobra.Command {
 		Long: `Make a raw request against the Life@USTC API.
 
 Paths are relative to /api. Supplying fields or an input file selects POST
-unless you specify a method with --method.`,
+unless you specify a method with --method. For GET and DELETE, fields
+append to the query string already in the path.`,
 		Example: `  # Fetch the current semester
   life-ustc api catalog/semesters/current
+
+  # Search one campus and print matching section codes
+  life-ustc api -X GET 'catalog/sections?campusId=22' -f search=计算机视觉 --jq '.data[].code'
 
   # Create a todo with form-like fields
   life-ustc api workspace/todos -F title='Write report' -F priority=high
 
   # Send an exact JSON body from a file
-  life-ustc api -X POST workspace/todos --input ./todo.json
-
-  # Script a response with jq
-  life-ustc api catalog/sections --jq '.data[].code'`,
+  life-ustc api -X POST workspace/todos --input ./todo.json`,
 		Args:              cobra.ExactArgs(1),
 		ValidArgsFunction: completeAPIPaths,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -55,9 +56,11 @@ unless you specify a method with --method.`,
 				return fmt.Errorf("--include cannot be combined with --json or --jq")
 			}
 
-			client, err := api.NewClient(cmdutil.ServerFromCmd(cmd), false)
-			if err != nil {
-				return err
+			if strings.TrimSpace(args[0]) == "" {
+				return fmt.Errorf("API path cannot be blank")
+			}
+			if cmd.Flags().Changed("input") && strings.TrimSpace(inputFile) == "" {
+				return fmt.Errorf("--input cannot be blank")
 			}
 
 			if inputFile != "" && (len(fields) > 0 || len(rawFields) > 0) {
@@ -66,6 +69,9 @@ unless you specify a method with --method.`,
 
 			requestMethod := strings.ToUpper(strings.TrimSpace(method))
 			if requestMethod == "" {
+				if cmd.Flags().Changed("method") {
+					return fmt.Errorf("--method cannot be blank. Use -X GET for query fields")
+				}
 				if inputFile != "" || len(fields) > 0 || len(rawFields) > 0 {
 					requestMethod = http.MethodPost
 				} else {
@@ -114,6 +120,10 @@ unless you specify a method with --method.`,
 				extraHeaders.Del("Content-Type")
 			}
 
+			client, err := api.NewClient(cmdutil.ServerFromCmd(cmd), false)
+			if err != nil {
+				return err
+			}
 			resp, err := client.DoRaw(api.Ctx(), requestMethod, normalizeAPIPath(args[0]), params, body, contentType, extraHeaders)
 			if err != nil {
 				return err
@@ -159,25 +169,25 @@ unless you specify a method with --method.`,
 }
 
 func completeAPIPaths(cmd *cobra.Command, args []string, toComplete string) ([]string, cobra.ShellCompDirective) {
-	var completions []string
-	absolute := strings.HasPrefix(toComplete, "/")
-	needle := toComplete
-	if !absolute && strings.HasPrefix(needle, "api/") {
-		needle = "/" + needle
-		absolute = true
+	if len(args) != 0 {
+		return nil, cobra.ShellCompDirectiveNoFileComp
 	}
-
+	// Keep the spelling the user started (catalog/…, api/catalog/… or /api/catalog/…).
+	trim := "/api/"
+	if strings.HasPrefix(toComplete, "/") {
+		trim = ""
+	} else if toComplete == "api" || strings.HasPrefix(toComplete, "api/") {
+		trim = "/"
+	}
+	var completions []string
 	for _, path := range knownAPIPaths {
-		candidate := path
-		if !absolute && strings.HasPrefix(path, "/api/") {
-			candidate = strings.TrimPrefix(path, "/api/")
-		}
-		if strings.HasPrefix(candidate, toComplete) || strings.HasPrefix(path, needle) {
+		candidate := strings.TrimPrefix(path, trim)
+		if strings.HasPrefix(candidate, toComplete) {
 			completions = append(completions, candidate)
 		}
 	}
 	if len(completions) == 0 {
-		completions = cobra.AppendActiveHelp(completions, "Use a raw path like '/api/catalog/courses' or a shorthand like 'courses'.")
+		completions = cobra.AppendActiveHelp(completions, "Use a full path like '/api/catalog/courses' or a relative path like 'catalog/courses'.")
 	}
 	return completions, cobra.ShellCompDirectiveNoFileComp
 }
