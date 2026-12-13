@@ -12,7 +12,6 @@ import (
 
 	"github.com/Life-USTC/CLI/internal/cmd/cmdutil"
 	"github.com/Life-USTC/client-core/calendar"
-	corepagination "github.com/Life-USTC/client-core/pagination"
 )
 
 const (
@@ -102,141 +101,29 @@ func FetchAllPages(
 		return nil, fmt.Errorf("page size must be positive")
 	}
 
-	progress := corepagination.NewProgress(1)
-	firstParams := cloneValues(params)
-	firstParams.Set("page", strconv.Itoa(progress.NextPage()))
-	firstParams.Set("pageSize", strconv.Itoa(pageSize))
-	first, err := fetch(ctx, firstParams)
+	read := func(page int) (any, error) {
+		pageParams := cloneValues(params)
+		pageParams.Set("page", strconv.Itoa(page))
+		pageParams.Set("pageSize", strconv.Itoa(pageSize))
+		return fetch(ctx, pageParams)
+	}
+	first, err := read(1)
 	if err != nil {
 		return nil, err
 	}
-	total, totalPages, err := pagination(first)
+	rows, err := cmdutil.CollectPages(first, read, path, key, pageSize, identityKey)
 	if err != nil {
 		return nil, err
 	}
-	firstResult := cmdutil.NewListResult(first, key)
-	if len(firstResult.Rows) > pageSize {
-		return nil, fmt.Errorf("%s returned an oversized page", path)
-	}
-	rows := append([]map[string]any(nil), firstResult.Rows...)
-	seen := make(map[string]struct{}, len(rows))
-	if identityKey != "" {
-		if err := collectIDs(seen, rows, identityKey, path); err != nil {
-			return nil, err
-		}
-	}
-
-	if totalPages < 0 || totalPages > 10000 {
-		return nil, fmt.Errorf("%s returned an invalid page count", path)
-	}
+	total := len(rows)
+	result := cmdutil.WithListRows(first, key, rows, total, 1)
+	pg := cmdutil.AsMap(cmdutil.AsMap(result)["pagination"])
+	pg["pageSize"] = total
 	if total == 0 {
-		if len(rows) != 0 || totalPages > 1 {
-			return nil, fmt.Errorf("%s returned inconsistent empty pagination", path)
-		}
-		progress = progress.AfterPage(len(rows), false)
-	} else {
-		if totalPages < 1 {
-			return nil, fmt.Errorf("%s returned no pages for %d results", path, total)
-		}
-		progress = progress.AfterPage(len(rows), totalPages > 1)
-		for page := progress.NextPage(); page != 0; page = progress.NextPage() {
-			pageParams := cloneValues(params)
-			pageParams.Set("page", strconv.Itoa(page))
-			pageParams.Set("pageSize", strconv.Itoa(pageSize))
-			payload, fetchErr := fetch(ctx, pageParams)
-			if fetchErr != nil {
-				return nil, fetchErr
-			}
-			pageTotal, pageCount, pageErr := pagination(payload)
-			if pageErr != nil {
-				return nil, pageErr
-			}
-			if pageTotal != total || pageCount != totalPages {
-				return nil, fmt.Errorf("%s changed pagination between pages", path)
-			}
-			pageResult := cmdutil.NewListResult(payload, key)
-			if len(pageResult.Rows) > pageSize {
-				return nil, fmt.Errorf("%s returned an oversized page", path)
-			}
-			if identityKey != "" {
-				if err := collectIDs(seen, pageResult.Rows, identityKey, path); err != nil {
-					return nil, err
-				}
-			}
-			rows = append(rows, pageResult.Rows...)
-			progress = progress.AfterPage(len(pageResult.Rows), page < totalPages)
-		}
+		pg["pageSize"] = pageSize
 	}
-	if progress.ReceivedCount() != total {
-		return nil, fmt.Errorf("%s returned %d of %d results", path, progress.ReceivedCount(), total)
-	}
-
-	result := cmdutil.NewListResult(first, key)
-	result.Raw = cmdutil.WithListRows(first, key, rows, total, 1)
-	if m := cmdutil.AsMap(result.Raw); m != nil {
-		if pg := cmdutil.AsMap(m["pagination"]); pg != nil {
-			pg["page"] = 1
-			resultPageSize := progress.ReceivedCount()
-			if resultPageSize == 0 {
-				resultPageSize = pageSize
-			}
-			pg["pageSize"] = resultPageSize
-			pg["total"] = total
-			pg["totalPages"] = 1
-		}
-	}
-	return result.Raw, nil
-}
-
-func pagination(data any) (total, totalPages int, err error) {
-	m := cmdutil.AsMap(data)
-	if m == nil {
-		return 0, 0, fmt.Errorf("paginated response is not an object")
-	}
-	pg := cmdutil.AsMap(m["pagination"])
-	if pg == nil {
-		return 0, 0, fmt.Errorf("paginated response has no pagination")
-	}
-	total, ok := integer(pg["total"])
-	if !ok || total < 0 {
-		return 0, 0, fmt.Errorf("paginated response has an invalid total")
-	}
-	totalPages, ok = integer(pg["totalPages"])
-	if !ok || totalPages < 0 {
-		return 0, 0, fmt.Errorf("paginated response has an invalid totalPages")
-	}
-	return total, totalPages, nil
-}
-
-func integer(value any) (int, bool) {
-	switch v := value.(type) {
-	case float64:
-		if v != float64(int(v)) {
-			return 0, false
-		}
-		return int(v), true
-	case int:
-		return v, true
-	case int64:
-		return int(v), true
-	default:
-		return 0, false
-	}
-}
-
-func collectIDs(seen map[string]struct{}, rows []map[string]any, key, path string) error {
-	for _, row := range rows {
-		value, ok := row[key]
-		if !ok || value == nil || strings.TrimSpace(fmt.Sprint(value)) == "" {
-			return fmt.Errorf("%s returned a row without %s", path, key)
-		}
-		id := fmt.Sprint(value)
-		if _, exists := seen[id]; exists {
-			return fmt.Errorf("%s returned duplicate %s %q", path, key, id)
-		}
-		seen[id] = struct{}{}
-	}
-	return nil
+	pg["totalPages"] = 1
+	return result, nil
 }
 
 type DateView string
