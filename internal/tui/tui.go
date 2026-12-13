@@ -5,14 +5,14 @@ import (
 	"strconv"
 	"strings"
 
+	"charm.land/bubbles/v2/textinput"
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 	"github.com/Life-USTC/CLI/internal/cmd/cmdutil"
 	"github.com/Life-USTC/CLI/internal/output"
-	"github.com/charmbracelet/bubbles/textinput"
-	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
+	"github.com/charmbracelet/colorprofile"
 	"github.com/fatih/color"
 	"github.com/mattn/go-runewidth"
-	"github.com/muesli/termenv"
 )
 
 type SearchForm struct {
@@ -64,6 +64,7 @@ type tableModel struct {
 	scroll    int
 	width     int
 	height    int
+	noColor   bool
 }
 
 type tableFetchMsg struct {
@@ -75,11 +76,12 @@ func RunSearchTable(spec SearchTable) error {
 	if spec.Fetch == nil {
 		return fmt.Errorf("missing TUI fetch function")
 	}
-	restoreColorProfile := configureSearchTableColors()
-	defer restoreColorProfile()
-
 	model := newTableModel(spec)
-	finalModel, err := tea.NewProgram(model, tea.WithAltScreen()).Run()
+	var options []tea.ProgramOption
+	if model.noColor {
+		options = append(options, tea.WithColorProfile(colorprofile.ASCII))
+	}
+	finalModel, err := tea.NewProgram(model, options...).Run()
 	if err != nil {
 		return err
 	}
@@ -89,25 +91,15 @@ func RunSearchTable(spec SearchTable) error {
 	return nil
 }
 
-func configureSearchTableColors() func() {
-	if !output.Current.NoColor && !color.NoColor {
-		return func() {}
-	}
-	previous := lipgloss.ColorProfile()
-	lipgloss.SetColorProfile(termenv.Ascii)
-	return func() {
-		lipgloss.SetColorProfile(previous)
-	}
-}
-
 func newTableModel(spec SearchTable) tableModel {
 	inputs, form := newSearchInputs(spec.Form)
 	spec.Form = form
 	return tableModel{
-		spec:   spec,
-		inputs: inputs,
-		width:  96,
-		height: 24,
+		spec:    spec,
+		inputs:  inputs,
+		width:   96,
+		height:  24,
+		noColor: output.Current.NoColor || color.NoColor,
 	}
 }
 
@@ -120,7 +112,7 @@ func newSearchInputs(form SearchForm) ([]textinput.Model, SearchForm) {
 	search.Placeholder = "keyword, code, or blank"
 	search.SetValue(form.Search)
 	search.CharLimit = 120
-	search.Width = 48
+	search.SetWidth(48)
 	search.Focus()
 
 	limit := textinput.New()
@@ -132,7 +124,7 @@ func newSearchInputs(form SearchForm) ([]textinput.Model, SearchForm) {
 		limit.SetValue("20")
 	}
 	limit.CharLimit = 4
-	limit.Width = 12
+	limit.SetWidth(12)
 
 	return []textinput.Model{search, limit}, form
 }
@@ -147,8 +139,9 @@ func (m tableModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.width = msg.Width
 		m.height = msg.Height
 		contentWidth := m.searchContentWidth()
-		m.inputs[0].Width = inputWidth(contentWidth, m.inputs[0].Prompt, 60)
-		m.inputs[1].Width = inputWidth(contentWidth, m.inputs[1].Prompt, 12)
+		m.inputs[0].SetWidth(inputWidth(contentWidth, m.inputs[0].Prompt, 60))
+		m.inputs[1].SetWidth(inputWidth(contentWidth, m.inputs[1].Prompt, 12))
+		m.syncScroll()
 		return m, nil
 	case tableFetchMsg:
 		m.mode = tableModeResults
@@ -160,7 +153,7 @@ func (m tableModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.err = msg.err.Error()
 		}
 		return m, nil
-	case tea.KeyMsg:
+	case tea.KeyPressMsg:
 		switch m.mode {
 		case tableModeSearch:
 			return m.updateSearch(msg)
@@ -185,7 +178,7 @@ func (m tableModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	return m, tea.Batch(cmds...)
 }
 
-func (m tableModel) updateSearch(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+func (m tableModel) updateSearch(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	switch msg.String() {
 	case "ctrl+c", "esc":
 		return m, tea.Quit
@@ -212,7 +205,7 @@ func (m tableModel) updateSearch(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	return m, tea.Batch(cmds...)
 }
 
-func (m tableModel) updateResults(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+func (m tableModel) updateResults(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	switch msg.String() {
 	case "ctrl+c", "esc", "q":
 		return m, tea.Quit
@@ -282,15 +275,17 @@ func (m tableModel) fetch(query SearchResult) tea.Cmd {
 	}
 }
 
-func (m tableModel) View() string {
+func (m tableModel) View() tea.View {
+	view := tea.View{AltScreen: true}
 	switch m.mode {
 	case tableModeLoading:
-		return m.loadingView()
+		view.Content = m.loadingView()
 	case tableModeResults:
-		return m.resultsView()
+		view.Content = m.resultsView()
 	default:
-		return m.searchView()
+		view.Content = m.searchView()
 	}
+	return view
 }
 
 func (m tableModel) searchView() string {
@@ -403,12 +398,16 @@ func (m tableModel) renderTable(width int) string {
 	}
 	gap := tableColumnGapFor(width, len(cols))
 	colWidths := tableColumnWidths(m.result.Rows, cols, width, gap)
+	highlight := selectedRowStyle
+	if m.noColor {
+		highlight = lipgloss.NewStyle().Reverse(true)
+	}
 	lines := []string{tableLine(cols, nil, colWidths, gap, width, true)}
 	for i, row := range visibleRows {
 		absolute := m.scroll + i
 		line := tableLine(cols, row, colWidths, gap, width, false)
 		if absolute == m.selected {
-			line = selectedRowStyle.Render(line)
+			line = highlight.Render(line)
 		}
 		lines = append(lines, line)
 	}
@@ -445,9 +444,7 @@ func (m *tableModel) syncScroll() {
 	if m.selected >= m.scroll+available {
 		m.scroll = m.selected - available + 1
 	}
-	if m.scroll < 0 {
-		m.scroll = 0
-	}
+	m.scroll = max(0, min(m.scroll, len(m.result.Rows)-available))
 }
 
 func (m tableModel) currentPage() int {

@@ -4,11 +4,11 @@ import (
 	"strings"
 	"testing"
 
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 	"github.com/Life-USTC/CLI/internal/output"
-	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
+	"github.com/charmbracelet/x/ansi"
 	"github.com/fatih/color"
-	"github.com/muesli/termenv"
 )
 
 func TestSearchResultFromInputs(t *testing.T) {
@@ -111,9 +111,9 @@ func TestSearchTableSubmitsAndShowsResults(t *testing.T) {
 			}, nil
 		},
 	})
-	updated, _ := m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	updated, _ := m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	m = updated.(tableModel)
-	updated, cmd := m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	updated, cmd := m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	m = updated.(tableModel)
 	if m.mode != tableModeLoading {
 		t.Fatalf("mode = %v, want loading", m.mode)
@@ -125,7 +125,7 @@ func TestSearchTableSubmitsAndShowsResults(t *testing.T) {
 	if got.Search != "math" || got.Limit != 2 {
 		t.Fatalf("fetch query = %#v", got)
 	}
-	rendered := m.View()
+	rendered := m.View().Content
 	if m.mode != tableModeResults || !strings.Contains(rendered, "Calculus") || !strings.Contains(rendered, "/ edit search") {
 		t.Fatalf("results view did not render expected content:\n%s", rendered)
 	}
@@ -140,7 +140,7 @@ func TestSearchTableEditReturnsToSearchWithoutQuitting(t *testing.T) {
 		},
 	})
 	m.mode = tableModeResults
-	updated, cmd := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("/")})
+	updated, cmd := m.Update(tea.KeyPressMsg{Code: '/', Text: "/"})
 	m = updated.(tableModel)
 	if cmd != nil {
 		t.Fatal("edit should not quit or fetch")
@@ -164,7 +164,7 @@ func TestSearchTableEnterSelectsHighlightedRow(t *testing.T) {
 		{"jwId": float64(202)},
 	}
 
-	updated, cmd := m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	updated, cmd := m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	m = updated.(tableModel)
 	if cmd == nil {
 		t.Fatal("enter should quit the TUI before opening the selected result")
@@ -177,26 +177,53 @@ func TestSearchTableEnterSelectsHighlightedRow(t *testing.T) {
 	}
 }
 
-func TestSearchTableNoColorUsesAsciiProfile(t *testing.T) {
-	previousProfile := lipgloss.ColorProfile()
-	previousNoColor := output.Current.NoColor
-	previousFatihNoColor := color.NoColor
-	lipgloss.SetColorProfile(termenv.ANSI256)
-	output.Current.NoColor = true
-	color.NoColor = false
+func TestSearchTableNoColorKeepsSelectionVisible(t *testing.T) {
+	previousNoColor, previousTerminal := output.Current.NoColor, color.NoColor
 	t.Cleanup(func() {
-		lipgloss.SetColorProfile(previousProfile)
-		output.Current.NoColor = previousNoColor
-		color.NoColor = previousFatihNoColor
+		output.Current.NoColor, color.NoColor = previousNoColor, previousTerminal
 	})
-
-	restore := configureSearchTableColors()
-	if got := lipgloss.ColorProfile(); got != termenv.Ascii {
-		t.Fatalf("color profile = %v, want Ascii", got)
+	for _, fromFlag := range []bool{true, false} {
+		output.Current.NoColor, color.NoColor = fromFlag, !fromFlag
+		m := newTableModel(SearchTable{
+			Columns:  []output.Column{{Header: "Code", Key: "code"}},
+			OnSelect: func(map[string]any) error { return nil },
+		})
+		m.mode = tableModeResults
+		m.result = TableResult{Rows: []map[string]any{{"code": "MATH101"}, {"code": "MATH202"}}}
+		before := m.View()
+		updated, _ := m.Update(tea.KeyPressMsg{Code: tea.KeyDown})
+		after := updated.View()
+		if !before.AltScreen || !after.AltScreen || ansi.Strip(before.Content) != ansi.Strip(after.Content) {
+			t.Fatal("moving the selection changed the result layout")
+		}
+		if !strings.Contains(before.Content, "\x1b[7mMATH101") || !strings.Contains(after.Content, "\x1b[7mMATH202") {
+			t.Fatalf("no reverse-video selection after moving down (flag=%t): %q", fromFlag, after.Content)
+		}
+		selected, _ := updated.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+		if got := selected.(tableModel).selection["code"]; got != "MATH202" {
+			t.Fatalf("selected %v, want MATH202", got)
+		}
 	}
-	restore()
-	if got := lipgloss.ColorProfile(); got != termenv.ANSI256 {
-		t.Fatalf("restored color profile = %v, want ANSI256", got)
+}
+
+func TestSearchTableResizeKeepsSelectionVisible(t *testing.T) {
+	m := newTableModel(SearchTable{
+		Columns:  []output.Column{{Header: "Code", Key: "code"}},
+		OnSelect: func(map[string]any) error { return nil },
+	})
+	m.mode = tableModeResults
+	m.result.Rows = []map[string]any{{"code": "MATH101"}, {"code": "MATH202"}}
+	updated, _ := m.Update(tea.KeyPressMsg{Code: tea.KeyDown})
+	for _, height := range []int{12, 22} {
+		updated, _ = updated.Update(tea.WindowSizeMsg{Width: 44, Height: height})
+		screen := ansi.Strip(updated.View().Content)
+		if !strings.Contains(screen, "MATH202") || strings.Contains(screen, "MATH101") != (height == 22) {
+			t.Fatalf("wrong rows at height %d:\n%s", height, screen)
+		}
+		selected, _ := updated.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+		if got := selected.(tableModel).selection["code"]; got != "MATH202" {
+			t.Fatalf("selected %v after resize, want MATH202", got)
+		}
 	}
 }
 
@@ -222,7 +249,7 @@ func TestSearchTableCanPageInsideResults(t *testing.T) {
 		Page:  1,
 	}
 
-	updated, cmd := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("n")})
+	updated, cmd := m.Update(tea.KeyPressMsg{Code: 'n', Text: "n"})
 	m = updated.(tableModel)
 	if m.mode != tableModeLoading || cmd == nil {
 		t.Fatalf("mode = %v, cmd nil = %v", m.mode, cmd == nil)
@@ -266,7 +293,7 @@ func TestSearchTableResultsFitCompactWindow(t *testing.T) {
 		Page:  1,
 	}
 
-	rendered := m.View()
+	rendered := m.View().Content
 	if renderedWidth := lipgloss.Width(rendered); renderedWidth > 40 {
 		t.Fatalf("rendered width = %d, want <= 40\n%s", renderedWidth, rendered)
 	}
@@ -279,12 +306,6 @@ func TestSearchTableResultsFitCompactWindow(t *testing.T) {
 }
 
 func TestSearchTableSelectedCJKRowDoesNotWrapWithColor(t *testing.T) {
-	previousProfile := lipgloss.ColorProfile()
-	lipgloss.SetColorProfile(termenv.ANSI256)
-	t.Cleanup(func() {
-		lipgloss.SetColorProfile(previousProfile)
-	})
-
 	m := newTableModel(SearchTable{
 		Columns: []output.Column{
 			{Header: "Code", Key: "code"},
@@ -323,9 +344,10 @@ func TestSearchTableSelectedCJKRowDoesNotWrapWithColor(t *testing.T) {
 	} {
 		updated, _ := m.Update(tea.WindowSizeMsg{Width: size.width, Height: size.height})
 		sized := updated.(tableModel)
-		selected := sized.View()
+		sized.noColor = false
+		selected := sized.View().Content
 		sized.selected = len(sized.result.Rows)
-		unselected := sized.View()
+		unselected := sized.View().Content
 		if selectedHeight, unselectedHeight := lipgloss.Height(selected), lipgloss.Height(unselected); selectedHeight != unselectedHeight {
 			t.Fatalf("%dx%d selected view height = %d, unselected view height = %d\nselected:\n%s\nunselected:\n%s", size.width, size.height, selectedHeight, unselectedHeight, selected, unselected)
 		}
@@ -349,7 +371,7 @@ func TestSearchTableErrorFitsCompactWindow(t *testing.T) {
 	m.query = SearchResult{Limit: 20}
 	m.err = `Get "http://127.0.0.1:1/api/catalog/courses?limit=20": dial tcp 127.0.0.1:1: socket: operation not permitted`
 
-	rendered := m.View()
+	rendered := m.View().Content
 	if renderedWidth := lipgloss.Width(rendered); renderedWidth > 40 {
 		t.Fatalf("rendered width = %d, want <= 40\n%s", renderedWidth, rendered)
 	}
