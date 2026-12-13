@@ -99,15 +99,41 @@ func TestBuildListParamsKeepsFalseDistinctFromAbsent(t *testing.T) {
 	}
 }
 
-func TestDateRegistrationUsesRegistrationColumns(t *testing.T) {
-	if got := dateStartKey("registration"); got != "applyStartAt" {
-		t.Fatalf("registration start key = %q", got)
+func TestEventWindowUsesCampusDates(t *testing.T) {
+	const (
+		begin = "2026-12-20T15:30:00Z"
+		end   = "2026-12-21T00:30:00+08:00"
+	)
+	for _, tc := range []struct {
+		start, end any
+		want       string
+	}{
+		{begin, "2026-12-20T15:55:00Z", "2026-12-20 23:30–23:55"},
+		{begin, end, "2026-12-20 23:30–2026-12-21 00:30"},
+		{begin, "2026-12-20T16:00:00Z", "2026-12-20 23:30–2026-12-21 00:00"},
+		{begin, nil, "Starts 2026-12-20 23:30"},
+		{nil, end, "Ends 2026-12-21 00:30"},
+		{nil, nil, ""},
+	} {
+		if got := eventWindow(tc.start, tc.end); got != tc.want {
+			t.Errorf("eventWindow(%v, %v) = %q, want %q", tc.start, tc.end, got, tc.want)
+		}
 	}
-	if got := dateEndKey("registration"); got != "applyEndAt" {
-		t.Fatalf("registration end key = %q", got)
+}
+
+func TestEventListRowUsesPublishedUnitAndKeepsSourceFields(t *testing.T) {
+	event := map[string]any{"department": "旧院系", "isActive": false, "sourceMissing": true}
+	row := eventListRow(event, "activity")
+	if row["unit"] != "旧院系" || row["activity"] != "Unknown" || row["sourceList"] != "Missing" {
+		t.Fatalf("unexpected legacy row: %v", row)
 	}
-	if got := dateStartKey("activity"); got != "startAt" {
-		t.Fatalf("activity start key = %q", got)
+	event["organizingUnit"] = map[string]any{"sourceId": "current", "name": nil}
+	row = eventListRow(event, "signup")
+	if row["unit"] != nil || row["signup"] != "Unknown" || row["activity"] != "" {
+		t.Fatalf("unexpected row for an unnamed unit: %v", row)
+	}
+	if _, ok := event["sourceList"]; ok || len(event) != 4 {
+		t.Fatalf("presentation fields leaked into the source: %v", event)
 	}
 }
 
