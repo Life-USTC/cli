@@ -125,7 +125,16 @@ func redactedRequestURL(requestURL *url.URL) string {
 func (c *Client) DoRaw(ctx context.Context, method, path string, params url.Values, body io.Reader, contentType string, headers http.Header) (*http.Response, error) {
 	u := c.Server + path
 	if len(params) > 0 {
-		u += "?" + params.Encode()
+		target, err := url.Parse(u)
+		if err != nil {
+			return nil, err
+		}
+		// Keep caller-provided escaping, repeated keys and parameter order.
+		if target.RawQuery != "" && !strings.HasSuffix(target.RawQuery, "&") {
+			target.RawQuery += "&"
+		}
+		target.RawQuery += params.Encode()
+		u = target.String()
 	}
 
 	requestHeaders := headers.Clone()
