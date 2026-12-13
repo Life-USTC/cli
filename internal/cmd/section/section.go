@@ -99,7 +99,7 @@ func runSectionList(cmd *cobra.Command, opts sectionListOpts) error {
 		return err
 	}
 	if useInteractive {
-		c, err := api.NewTypedClient(cmdutil.ServerFromCmd(cmd), false)
+		c, err := api.NewCatalogClient(cmdutil.ServerFromCmd(cmd))
 		if err != nil {
 			return err
 		}
@@ -129,7 +129,7 @@ func runSectionList(cmd *cobra.Command, opts sectionListOpts) error {
 			EmptyMessage: "No sections found. Try a broader search.",
 		})
 	}
-	c, err := api.NewTypedClient(cmdutil.ServerFromCmd(cmd), false)
+	c, err := api.NewCatalogClient(cmdutil.ServerFromCmd(cmd))
 	if err != nil {
 		return err
 	}
@@ -216,7 +216,7 @@ func runSectionView(cmd *cobra.Command, id string) error {
 	if err != nil {
 		return err
 	}
-	c, err := api.NewTypedClient(cmdutil.ServerFromCmd(cmd), false)
+	c, err := api.NewCatalogClient(cmdutil.ServerFromCmd(cmd))
 	if err != nil {
 		return err
 	}
@@ -275,7 +275,7 @@ func newCmdSchedules() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			c, err := api.NewTypedClient(cmdutil.ServerFromCmd(cmd), false)
+			c, err := api.NewCatalogClient(cmdutil.ServerFromCmd(cmd))
 			if err != nil {
 				return err
 			}
@@ -315,7 +315,7 @@ func newCmdCalendar() *cobra.Command {
 			if err := download.Validate(cmd); err != nil {
 				return err
 			}
-			c, err := api.NewTypedClient(cmdutil.ServerFromCmd(cmd), false)
+			c, err := api.NewCatalogClient(cmdutil.ServerFromCmd(cmd))
 			if err != nil {
 				return err
 			}
@@ -357,7 +357,7 @@ func newCmdMatchCodes() *cobra.Command {
 					return fmt.Errorf("section code %d must contain 1-64 letters, digits, dots, hyphens or underscores", i+1)
 				}
 			}
-			c, err := api.NewTypedClient(cmdutil.ServerFromCmd(cmd), false)
+			c, err := api.NewCatalogClient(cmdutil.ServerFromCmd(cmd))
 			if err != nil {
 				return err
 			}

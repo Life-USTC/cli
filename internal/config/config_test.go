@@ -56,3 +56,42 @@ func TestUnreadableStoresSurviveSettingsChanges(t *testing.T) {
 		}
 	}
 }
+
+func TestMissingSettingsAreCreatedOnlyOnWrite(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "settings")
+	t.Setenv("LIFE_USTC_CONFIG_DIR", dir)
+	t.Setenv("LIFE_USTC_SERVER", "")
+	if server, err := ResolveDefaultServer(); err != nil || server != DefaultServer {
+		t.Fatalf("default server = %q, err = %v", server, err)
+	}
+	if cred, err := LoadCredentials(DefaultServer); err != nil || cred != nil {
+		t.Fatalf("unexpected credential or error %v", err)
+	}
+	if removed, err := RemoveCredentials(DefaultServer); err != nil || removed {
+		t.Fatalf("removed=%t err=%v", removed, err)
+	}
+	if _, err := os.Stat(dir); !os.IsNotExist(err) {
+		t.Fatalf("read created settings directory: %v", err)
+	}
+	if err := SaveCredentials(DefaultServer, &Credential{AccessToken: "fixture"}); err != nil {
+		t.Fatal(err)
+	}
+	if cred, err := LoadCredentials(DefaultServer); err != nil || cred == nil || cred.AccessToken != "fixture" {
+		t.Fatalf("first credential write failed: %v", err)
+	}
+}
+
+func TestFailedConfigRenameLeavesNoTemporaryFile(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("LIFE_USTC_CONFIG_DIR", dir)
+	if err := os.Mkdir(filepath.Join(dir, "config.json"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := SaveConfig(&Config{Server: DefaultServer}); err == nil {
+		t.Fatal("expected a failure replacing a directory")
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil || len(entries) != 1 || entries[0].Name() != "config.json" || !entries[0].IsDir() {
+		t.Fatalf("unexpected entries after failed rename: %v, err=%v", entries, err)
+	}
+}

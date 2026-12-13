@@ -89,7 +89,7 @@ func newCatalogSchedule(use string) *cobra.Command {
 				Page:        cmdutil.Int64PtrIfPositive(page),
 				PageSize:    cmdutil.Int64PtrIfPositive(filters.limit),
 			}
-			c, err := api.NewTypedClient(cmdutil.ServerFromCmd(cmd), false)
+			c, err := api.NewCatalogClient(cmdutil.ServerFromCmd(cmd))
 			if err != nil {
 				return err
 			}

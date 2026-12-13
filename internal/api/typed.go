@@ -11,6 +11,7 @@ import (
 	"errors"
 	"net/http"
 
+	"github.com/Life-USTC/CLI/internal/config"
 	coreserver "github.com/Life-USTC/client-core/server"
 	"github.com/Life-USTC/client-core/server/openapi"
 )
@@ -29,7 +30,17 @@ type ResponseStatusError struct {
 func (e *ResponseStatusError) Error() string { return e.err.Error() }
 func (e *ResponseStatusError) Unwrap() error { return e.err }
 
-// NewTypedClient creates a TypedClient with auth, using the generated OpenAPI client.
+// NewCatalogClient makes public catalog requests without reading, refreshing
+// or sending a saved account token. Keep normal timeouts and verbose logging.
+func NewCatalogClient(server string) (*TypedClient, error) {
+	if err := config.ValidateServer(server); err != nil {
+		return nil, err
+	}
+	return &TypedClient{Client: coreserver.NewRESTClient(server, newHTTPClient(http.DefaultTransport))}, nil
+}
+
+// NewTypedClient uses a saved account when available. Set requireAuth for
+// private operations, and use NewCatalogClient for anonymous catalog lookups.
 func NewTypedClient(server string, requireAuth bool) (*TypedClient, error) {
 	client, err := NewClientWithRefresh(server, requireAuth, nil)
 	if err != nil {

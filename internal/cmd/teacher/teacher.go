@@ -52,7 +52,7 @@ func runTeacherList(cmd *cobra.Command, opts teacherListOpts) error {
 		return err
 	}
 	if useInteractive {
-		c, err := api.NewTypedClient(cmdutil.ServerFromCmd(cmd), false)
+		c, err := api.NewCatalogClient(cmdutil.ServerFromCmd(cmd))
 		if err != nil {
 			return err
 		}
@@ -82,7 +82,7 @@ func runTeacherList(cmd *cobra.Command, opts teacherListOpts) error {
 			EmptyMessage: "No teachers found. Try a broader search.",
 		})
 	}
-	c, err := api.NewTypedClient(cmdutil.ServerFromCmd(cmd), false)
+	c, err := api.NewCatalogClient(cmdutil.ServerFromCmd(cmd))
 	if err != nil {
 		return err
 	}
@@ -152,7 +152,7 @@ func runTeacherView(cmd *cobra.Command, id string) error {
 	if err != nil {
 		return err
 	}
-	c, err := api.NewTypedClient(cmdutil.ServerFromCmd(cmd), false)
+	c, err := api.NewCatalogClient(cmdutil.ServerFromCmd(cmd))
 	if err != nil {
 		return err
 	}

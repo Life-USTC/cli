@@ -34,7 +34,7 @@ func NewCmdCatalogLink() *cobra.Command {
 			if cmd.Flags().Changed("locale") && !params.Locale.Valid() {
 				return errors.New("--locale must be zh-cn or en-us")
 			}
-			client, err := api.NewTypedClient(cmdutil.ServerFromCmd(cmd), false)
+			client, err := api.NewCatalogClient(cmdutil.ServerFromCmd(cmd))
 			if err != nil {
 				return err
 			}
