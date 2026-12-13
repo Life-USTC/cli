@@ -12,7 +12,38 @@ import (
 	"testing"
 
 	"github.com/Life-USTC/CLI/internal/specification"
+	openapi "github.com/Life-USTC/client-core/server/openapi"
+	"github.com/spf13/cobra"
 )
+
+func TestCommentFlagChoicesMatchTheAPI(t *testing.T) {
+	root := NewCmdRoot()
+	for _, tc := range []struct{ command, flag, prefix, want string }{
+		{"react", "type", "he", "heart"},
+		{"create", "visibility", "log", "logged_in_only"},
+		{"update", "visibility", "pu", "public"},
+	} {
+		cmd := findCommand(root, "community", "comment", tc.command)
+		complete, ok := cmd.GetFlagCompletionFunc(tc.flag)
+		if !ok {
+			t.Fatalf("missing completion for %s --%s", tc.command, tc.flag)
+		}
+		values, directive := complete(cmd, nil, tc.prefix)
+		if len(values) != 1 || values[0] != tc.want || directive != cobra.ShellCompDirectiveNoFileComp {
+			t.Errorf("%s --%s %q produced %v, directive %v", tc.command, tc.flag, tc.prefix, values, directive)
+		}
+		all, _ := complete(cmd, nil, "")
+		for _, value := range all {
+			if tc.flag == "type" {
+				if !openapi.CommentReactionRequestSchemaType(value).Valid() || !openapi.RemoveCommentReactionParamsType(value).Valid() {
+					t.Errorf("unsupported reaction %q", value)
+				}
+			} else if !openapi.CommentCreateRequestSchemaVisibility(value).Valid() || !openapi.CommentUpdateRequestSchemaVisibility(value).Valid() {
+				t.Errorf("unsupported visibility %q", value)
+			}
+		}
+	}
+}
 
 func TestDeleteNeverConfirmsFromPipedInput(t *testing.T) {
 	t.Setenv("LIFE_USTC_CONFIG_DIR", t.TempDir())

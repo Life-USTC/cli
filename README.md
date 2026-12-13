@@ -142,6 +142,24 @@ id=$(life-ustc workspace todo create --title "归还图书" --due 2027-01-08T18:
 
 批量操作保留每条结果，部分失败时退出码非零。可以用 `life-ustc workspace homework complete <homework-id> --jq '.results[] | select(.success == false) | .homeworkId'` 查看失败的作业。若回包缺失或输出筛选失败，请先查看列表确认结果再决定是否重试。
 
+### 班级与课程评论
+
+在 `catalog section get` 的结果中，`JW ID` 对应教学班，`Course JW ID` 对应整门课。下面两条命令分别查看「计算机视觉」某个班和这门课的讨论。
+
+```bash
+life-ustc community comment list --target-type section --section-jw-id 178547 --limit 10
+life-ustc community comment list --target-type course --course-jw-id 139530 --limit 10
+```
+
+登录后可以在同一目标下回复。先从列表复制评论 ID，核对班级和可见范围，再运行命令。下面的回复仅登录用户可见。省略 `--parent-id` 会发布新评论，传入空值则停止操作。
+
+```bash
+life-ustc community comment create --target-type section --section-jw-id 178547 \
+  --parent-id "$comment_id" --body "请问阅读材料在哪里？" --visibility logged_in_only
+```
+
+使用内部编号时，改用 `--target-id`。评价某位教师在特定班级的授课时，选择 `--target-type section-teacher`，配合 `--section-jw-id` 与 `--teacher-id`。若提交后未收到确认，先查看原讨论再决定是否重试。
+
 ### 校车
 
 校车站点编号与教务校区编号不同，请先用 `catalog bus campuses` 查看。

@@ -5,6 +5,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/Life-USTC/CLI/internal/cmd/comment"
 	"github.com/Life-USTC/CLI/internal/config"
 )
 
@@ -55,6 +56,10 @@ func registerCompletionMetadata(root *cobra.Command) {
 
 	registerFlagCompletion(root, []string{"community", "comment", "list"}, "target-type", commentTargetTypeCompletions)
 	registerFlagCompletion(root, []string{"community", "comment", "create"}, "target-type", commentTargetTypeCompletions)
+	registerFlagCompletion(root, []string{"community", "comment", "react"}, "type", comment.ReactionNames())
+	for _, name := range []string{"create", "update"} {
+		registerFlagCompletion(root, []string{"community", "comment", name}, "visibility", []string{"public", "logged_in_only"})
+	}
 	registerFlagCompletion(root, []string{"community", "description", "get"}, "target-type", descriptionTargetTypeCompletions)
 	registerFlagCompletion(root, []string{"community", "description", "set"}, "target-type", descriptionTargetTypeCompletions)
 	registerFlagCompletion(root, []string{"api"}, "method", []string{
