@@ -293,6 +293,22 @@ func TestTableToEmptyWritesToWriter(t *testing.T) {
 	}
 }
 
+func TestTableFallbackOnlyWhenDisplayWidthWouldClipContent(t *testing.T) {
+	rows := []map[string]any{{"course": "数学分析", "time": "23:00–01:00 (+1)"}}
+	cols := []Column{{Header: "Course", Key: "course"}, {Header: "Time", Key: "time"}}
+	fit := displayWidth("数学分析  23:00–01:00 (+1)")
+	for _, width := range []int{fit - 1, fit, fit + 1} {
+		var b strings.Builder
+		tableTo(&b, rows, cols, "empty", width, func() { b.WriteString("narrow") })
+		if width < fit && b.String() != "narrow" {
+			t.Errorf("expected the narrow view, got %q", b.String())
+		}
+		if width >= fit && !strings.Contains(b.String(), "23:00–01:00 (+1)") {
+			t.Errorf("missing complete time in %q", b.String())
+		}
+	}
+}
+
 // TestTableToNilCellValues ensures nil column values are rendered as "-".
 func TestTableToNilCellValues(t *testing.T) {
 	var buf strings.Builder

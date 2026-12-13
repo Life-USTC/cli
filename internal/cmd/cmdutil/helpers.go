@@ -148,17 +148,20 @@ func FormatWeekday(value any) (string, bool) {
 }
 
 // FormatHHMM converts numeric API times such as 830 to "08:30".
-// Already-formatted "08:30" strings pass through unchanged.
+// Accept midnight, including the end-of-day clock 24:00.
 func FormatHHMM(value any) (string, bool) {
 	var raw int
 	switch v := value.(type) {
 	case float64:
 		raw = int(v)
+		if float64(raw) != v {
+			return "", false
+		}
 	case int:
 		raw = v
 	case string:
 		if len(v) == 5 && v[2] == ':' {
-			return v, true
+			v = v[:2] + v[3:]
 		}
 		n, err := strconv.Atoi(v)
 		if err != nil {
@@ -166,6 +169,9 @@ func FormatHHMM(value any) (string, bool) {
 		}
 		raw = n
 	default:
+		return "", false
+	}
+	if raw < 0 || raw > 2400 || raw%100 >= 60 {
 		return "", false
 	}
 	return fmt.Sprintf("%02d:%02d", raw/100, raw%100), true

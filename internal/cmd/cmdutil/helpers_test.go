@@ -18,6 +18,19 @@ func TestShouldUseInteractiveDisabled(t *testing.T) {
 	}
 }
 
+func TestFormatHHMMRejectsImpossibleExamClocks(t *testing.T) {
+	for _, value := range []any{nil, 930.5, -1, 1260, 2401, "24:01", "12:60", "text"} {
+		if clock, ok := FormatHHMM(value); ok || clock != "" {
+			t.Errorf("FormatHHMM(%v) = %q, %v", value, clock, ok)
+		}
+	}
+	for value, want := range map[any]string{0: "00:00", 930.0: "09:30", "1430": "14:30", "00:05": "00:05", 2400: "24:00"} {
+		if got, ok := FormatHHMM(value); !ok || got != want {
+			t.Errorf("FormatHHMM(%v) = %q, %v, want %q", value, got, ok, want)
+		}
+	}
+}
+
 func TestShouldUseInteractiveForceRequiresTTY(t *testing.T) {
 	cmd := &cobra.Command{Use: "test"}
 	if _, err := ShouldUseInteractive(cmd, true, false); err == nil {

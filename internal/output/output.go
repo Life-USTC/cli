@@ -208,6 +208,10 @@ func Table(rows []map[string]any, cols []Column) {
 }
 
 func TableTo(w io.Writer, rows []map[string]any, cols []Column, emptyMsg string) {
+	tableTo(w, rows, cols, emptyMsg, termWidth(), nil)
+}
+
+func tableTo(w io.Writer, rows []map[string]any, cols []Column, emptyMsg string, width int, narrow func()) {
 	if len(rows) == 0 {
 		_, _ = fmt.Fprintln(w, color.New(color.Faint).Sprint(emptyMsg))
 		return
@@ -242,8 +246,6 @@ func TableTo(w io.Writer, rows []map[string]any, cols []Column, emptyMsg string)
 		}
 	}
 
-	// Truncate last column to fit terminal if needed
-	tw := termWidth()
 	totalWidth := 0
 	for i, cw := range colWidths {
 		totalWidth += cw
@@ -251,10 +253,14 @@ func TableTo(w io.Writer, rows []map[string]any, cols []Column, emptyMsg string)
 			totalWidth += gap
 		}
 	}
-	if totalWidth > tw && len(colWidths) > 1 {
+	if totalWidth > width && narrow != nil {
+		narrow()
+		return
+	}
+	if totalWidth > width && len(colWidths) > 1 {
 		// Proportionally shrink all columns to fit.
 		// Compute available space (subtract inter-column gaps).
-		available := tw - (len(colWidths)-1)*gap
+		available := width - (len(colWidths)-1)*gap
 		if available < len(colWidths)*4 {
 			available = len(colWidths) * 4
 		}
@@ -335,6 +341,12 @@ type KVPair struct {
 // --- High-level helpers ---
 
 func OutputList(raw any, rows []map[string]any, cols []Column, total, page int) error {
+	return OutputListWithFallback(raw, rows, cols, total, page, nil)
+}
+
+// OutputListWithFallback uses narrow instead of clipping cells when the full
+// table won't fit. JSON, pagination and empty states are shared with OutputList.
+func OutputListWithFallback(raw any, rows []map[string]any, cols []Column, total, page int, narrow func()) error {
 	if IsJSON() {
 		return JSON(raw)
 	}
@@ -367,7 +379,7 @@ func OutputList(raw any, rows []map[string]any, cols []Column, total, page int) 
 		return nil
 	}
 
-	Table(rows, cols)
+	tableTo(os.Stdout, rows, cols, "No results.", termWidth(), narrow)
 	return nil
 }
 
