@@ -274,7 +274,18 @@ func newCmdGet() *cobra.Command {
 		Use:     "get <young-id>",
 		Aliases: []string{"show"},
 		Short:   "View a Young event",
-		Args:    cobra.ExactArgs(1),
+		Long: `Use the Young ID from the event list.
+The terminal prefers structured details.
+--json and --jq keep rawJson by default.
+Add --structured to omit it, even if a 404
+requires a retry on the older endpoint.`,
+		Example: `  id=$(life-ustc catalog young-event --limit 1 \
+    --jq '.data[0].youngId // empty')
+  if [ -n "$id" ]; then
+    life-ustc catalog young-event get "$id" \
+      --structured --jq '.location // "TBD"'
+  fi`,
+		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			youngID, err := youngutil.RequireID(args[0], "<young-id>")
 			if err != nil {
@@ -342,7 +353,7 @@ func newCmdGet() *cobra.Command {
 			}, "Young event")
 		},
 	}
-	cmd.Flags().BoolVar(&structured, "structured", false, "Omit the upstream raw payload from JSON and jq output")
+	cmd.Flags().BoolVar(&structured, "structured", false, "Omit rawJson from JSON and jq")
 	return cmd
 }
 
