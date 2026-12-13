@@ -2,6 +2,7 @@ package auth
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"strings"
@@ -9,6 +10,7 @@ import (
 
 	"github.com/Life-USTC/CLI/internal/config"
 	coreserver "github.com/Life-USTC/client-core/server"
+	"golang.org/x/oauth2"
 )
 
 // LoginDeviceCode runs the RFC 8628 Device Authorization Grant flow.
@@ -30,6 +32,9 @@ func LoginDeviceCode(server string) (*config.Credential, error) {
 	if deviceEndpoint == "" {
 		return nil, fmt.Errorf("server does not support device authorization (no device_authorization_endpoint in metadata)")
 	}
+	if tokenEndpoint == "" {
+		return nil, errors.New("server does not advertise a token_endpoint")
+	}
 	if regEndpoint == "" {
 		return nil, fmt.Errorf("server does not advertise a registration_endpoint")
 	}
@@ -47,7 +52,10 @@ func LoginDeviceCode(server string) (*config.Credential, error) {
 	if err != nil {
 		return nil, err
 	}
-	clientID, _ := clientInfo["client_id"].(string)
+	clientID := stringFromMap(clientInfo, "client_id")
+	if clientID == "" {
+		return nil, errors.New("client registration response missing client_id")
+	}
 
 	grant := coreserver.NewOAuthPublicGrant(&http.Client{Timeout: 15 * time.Second}, coreserver.OAuthPublicGrantConfig{
 		DeviceAuthorizationEndpoint: deviceEndpoint,
@@ -59,34 +67,54 @@ func LoginDeviceCode(server string) (*config.Credential, error) {
 	ctx := context.Background()
 	res, err := grant.RequestDeviceCode(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("device authorization request failed: %w", err)
+		var rejected *oauth2.RetrieveError
+		if errors.As(err, &rejected) {
+			err = errors.New("the server rejected the device code request")
+		}
+		return nil, fmt.Errorf("%w\nTry life-ustc account login for browser sign-in", err)
 	}
 
-	// Display instructions to user
+	link := deviceVerificationLink(res)
 	fmt.Println()
 	fmt.Println("To sign in, visit:")
-	if res.VerificationURIComplete != "" {
-		fmt.Printf("  %s\n", res.VerificationURIComplete)
-	} else {
-		fmt.Printf("  %s\n", res.VerificationURI)
-	}
+	fmt.Printf("  %s\n", link)
 	fmt.Println()
-	fmt.Printf("And enter the code: %s\n\n", res.UserCode)
-
-	// Try to open browser
-	if res.VerificationURIComplete != "" {
-		_ = openBrowser(res.VerificationURIComplete)
-	} else {
-		_ = openBrowser(res.VerificationURI)
-	}
+	fmt.Printf("And enter the code: %s\n\n", strings.TrimSpace(res.UserCode))
+	_ = openBrowser(link)
 
 	fmt.Println("Waiting for authorization...")
 
 	tok, err := grant.PollDeviceToken(ctx, res)
 	if err != nil {
-		return nil, fmt.Errorf("device authorization failed: %w", err)
+		return nil, devicePollError(err, res.Expiry)
 	}
 
 	token := newOAuthToken(tok)
 	return oauthTokenToCredential(clientID, resource, token, "", scope, time.Now())
+}
+
+func deviceVerificationLink(res *oauth2.DeviceAuthResponse) string {
+	if link := strings.TrimSpace(res.VerificationURIComplete); link != "" {
+		return link
+	}
+	return strings.TrimSpace(res.VerificationURI)
+}
+
+func devicePollError(err error, deadline time.Time) error {
+	const retry = "Run life-ustc account login --device to try again"
+	status, _ := coreserver.ClassifyOAuthDevicePollError(err)
+	switch {
+	case status == coreserver.OAuthDevicePollExpired ||
+		(errors.Is(err, context.DeadlineExceeded) && !time.Now().Before(deadline)):
+		return errors.New("the device code expired. " + retry)
+	case status == coreserver.OAuthDevicePollDenied:
+		return errors.New("device sign-in was denied. " + retry)
+	case status == coreserver.OAuthDevicePollInvalid:
+		return errors.New("the device code is no longer valid. " + retry)
+	}
+	var rejected *oauth2.RetrieveError
+	if errors.As(err, &rejected) {
+		return errors.New("the server could not finish device sign-in. " + retry)
+	}
+	return fmt.Errorf("device authorization failed: %w", err)
 }
