@@ -83,7 +83,7 @@ func TestTodoWritesRespectJSONAndJQ(t *testing.T) {
 		{[]string{"complete", "a", "--jq", ".results[0].todoId"},
 			"PATCH", "/batch", `{"results":[{"todoId":"a","success":true,"completed":true,"todo":` + item + `}]}`, "a", false},
 		{[]string{"reopen", "a", "b", "--jq", ".results[] | select(.success == false) | .todoId"},
-			"PATCH", "/batch", `{"results":[{"todoId":"a","success":true},{"todoId":"b","success":false,"error":{"message":"gone","code":"not_found"}}]}`, "b", true},
+			"PATCH", "/batch", `{"results":[{"todoId":"a","success":true,"completed":false},{"todoId":"b","success":false,"error":{"message":"gone","code":"not_found"}}]}`, "b", true},
 		{[]string{"delete", "a", "--yes", "--json"},
 			"DELETE", "/a", `{"success":true}`, "{\n  \"success\": true\n}", false},
 		{[]string{"complete", "a", "--json"}, "PATCH", "/batch", `{"results":[]}`, "", true},

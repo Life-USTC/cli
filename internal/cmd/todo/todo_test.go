@@ -443,8 +443,8 @@ func TestAnnotateTodoRows_EmptySlice(t *testing.T) {
 func TestReportTodoBatchResults_AllSuccess(t *testing.T) {
 	data := map[string]any{
 		"results": []any{
-			map[string]any{"todoId": "t1", "success": true},
-			map[string]any{"todoId": "t2", "success": true},
+			map[string]any{"todoId": "t1", "success": true, "completed": true},
+			map[string]any{"todoId": "t2", "success": true, "completed": true},
 		},
 	}
 	rows := []map[string]any{
@@ -459,7 +459,7 @@ func TestReportTodoBatchResults_AllSuccess(t *testing.T) {
 func TestReportTodoBatchResults_PartialFailure(t *testing.T) {
 	data := map[string]any{
 		"results": []any{
-			map[string]any{"todoId": "t1", "success": true},
+			map[string]any{"todoId": "t1", "success": true, "completed": true},
 			map[string]any{"todoId": "t2", "success": false, "error": map[string]any{"message": "not found"}},
 		},
 	}
@@ -487,13 +487,13 @@ func TestTodoDeadlinePrecision(t *testing.T) {
 }
 
 func TestTodoBatchResultsMustMatchEveryTargetOnce(t *testing.T) {
-	ok := map[string]any{"todoId": "t1", "success": true}
+	ok := map[string]any{"todoId": "t1", "success": true, "completed": true}
 	for _, results := range [][]any{
 		nil, {ok}, {ok, ok}, {ok, "unknown"},
 		{ok, map[string]any{"todoId": "other", "success": true}},
 		{ok, map[string]any{"todoId": "t2"}},
 	} {
-		if err := validateBatchResults([]string{"t1", "t2"}, results); err == nil {
+		if err := reportTodoBatchResults(map[string]any{"results": results}, []string{"t1", "t2"}, nil, true); err == nil {
 			t.Errorf("unexpectedly accepted batch response %v", results)
 		}
 	}

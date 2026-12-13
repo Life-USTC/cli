@@ -256,11 +256,8 @@ func pickByInput(rows []map[string]any, input string, idKey string) map[string]a
 	return map[string]any{idKey: input}
 }
 
-// Confirm asks for a y/N confirmation unless yes is already true.
-func Confirm(prompt string, yes bool) bool {
-	if yes {
-		return true
-	}
+// confirm reads one response from an interactive terminal.
+func confirm(prompt string) bool {
 	fmt.Printf("%s ", outputPrompt(prompt+" (y/N)"))
 	scanner := bufio.NewScanner(os.Stdin)
 	if scanner.Scan() && strings.EqualFold(strings.TrimSpace(scanner.Text()), "y") {

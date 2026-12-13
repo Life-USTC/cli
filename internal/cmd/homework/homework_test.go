@@ -74,15 +74,15 @@ func TestFilterHomeworkRows_TAPendingUsesDeadline(t *testing.T) {
 func TestReportHomeworkBatchResults_AllSuccess(t *testing.T) {
 	data := map[string]any{
 		"results": []any{
-			map[string]any{"homeworkId": "h1", "success": true},
-			map[string]any{"homeworkId": "h2", "success": true},
+			map[string]any{"homeworkId": "h1", "success": true, "completed": true},
+			map[string]any{"homeworkId": "h2", "success": true, "completed": true},
 		},
 	}
 	rows := []map[string]any{
 		{"id": "h1", "title": "PS1"},
 		{"id": "h2", "title": "PS2"},
 	}
-	if err := reportHomeworkBatchResults(data, rows, true); err != nil {
+	if err := reportHomeworkBatchResults(data, []string{"h1", "h2"}, rows, true); err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
 }
@@ -90,11 +90,11 @@ func TestReportHomeworkBatchResults_AllSuccess(t *testing.T) {
 func TestReportHomeworkBatchResults_PartialFailure(t *testing.T) {
 	data := map[string]any{
 		"results": []any{
-			map[string]any{"homeworkId": "h1", "success": true},
+			map[string]any{"homeworkId": "h1", "success": true, "completed": true},
 			map[string]any{"homeworkId": "h2", "success": false, "error": map[string]any{"message": "not found"}},
 		},
 	}
-	err := reportHomeworkBatchResults(data, []map[string]any{{"id": "h1", "title": "PS1"}}, true)
+	err := reportHomeworkBatchResults(data, []string{"h1", "h2"}, []map[string]any{{"id": "h1", "title": "PS1"}}, true)
 	if err == nil {
 		t.Fatal("expected error for partial failure, got nil")
 	}

@@ -98,10 +98,7 @@ func newCmdSectionList() *cobra.Command {
 }
 
 func newCmdSectionCreate() *cobra.Command {
-	var (
-		title, desc, publishedAt, submissionStart, submissionDue string
-		major, requiresTeam                                      bool
-	)
+	var fields homeworkFields
 	cmd := &cobra.Command{
 		Use:     "create [section-id]",
 		Aliases: []string{"new"},
@@ -109,11 +106,14 @@ func newCmdSectionCreate() *cobra.Command {
 		Long:    "Create a homework for a section. When run interactively without a section ID, lets you choose from your subscribed sections.",
 		Args:    cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if err := fields.validate(cmd); err != nil {
+				return err
+			}
 			sectionID := ""
 			if len(args) == 1 {
 				sectionID = args[0]
 			} else {
-				if !cmdutil.IsInteractive() {
+				if !cmdutil.CanPrompt() {
 					return fmt.Errorf("section id is required in non-interactive mode")
 				}
 				var err error
@@ -129,78 +129,86 @@ func newCmdSectionCreate() *cobra.Command {
 			if _, err := cmdutil.ParseCatalogID("section ID", sectionID); err != nil {
 				return err
 			}
-			if title == "" && !cmd.Flags().Changed("title") {
-				if !cmdutil.IsInteractive() {
+			if fields.title == "" {
+				if !cmdutil.CanPrompt() {
 					return fmt.Errorf("--title is required in non-interactive mode")
 				}
 				output.Panel("New homework", "Add homework to section "+sectionID+".", "Optional details can be left blank.")
-				title = cmdutil.PromptText("Homework title")
-				if desc == "" {
-					desc = cmdutil.PromptText("Description (optional)")
+				fields.title = cmdutil.PromptText("Homework title")
+				if !cmd.Flags().Changed("description") {
+					fields.description = cmdutil.PromptText("Description (optional)")
 				}
-				if submissionDue == "" {
-					submissionDue = cmdutil.PromptText("Submission due (optional, YYYY-MM-DD or RFC3339)")
+				if fields.submissionDue == "" {
+					fields.submissionDue = cmdutil.PromptText("Submission due (optional, YYYY-MM-DD or RFC3339)")
+				}
+				if err := fields.validate(cmd); err != nil {
+					return err
 				}
 			}
-			title = strings.TrimSpace(title)
-			if title == "" {
+			if fields.title == "" {
 				return fmt.Errorf("--title cannot be blank")
+			}
+			sectionIDValue := openapi.HomeworkCreateRequestSchema_0_SectionId{}
+			if err := sectionIDValue.FromHomeworkCreateRequestSchema0SectionId0(sectionID); err != nil {
+				return err
+			}
+			schemaBody := openapi.HomeworkCreateRequestSchema0{
+				SectionId: sectionIDValue,
+				Title:     fields.title,
+			}
+			if fields.description != "" {
+				schemaBody.Description = &fields.description
+			}
+			if fields.publishedAt != "" {
+				publishedAtUnion := openapi.HomeworkCreateRequestSchema_0_PublishedAt{}
+				if err := publishedAtUnion.FromHomeworkCreateRequestSchema0PublishedAt0(fields.publishedAt); err != nil {
+					return err
+				}
+				schemaBody.PublishedAt = &publishedAtUnion
+			}
+			if fields.submissionStart != "" {
+				submissionStartUnion := openapi.HomeworkCreateRequestSchema_0_SubmissionStartAt{}
+				if err := submissionStartUnion.FromHomeworkCreateRequestSchema0SubmissionStartAt0(fields.submissionStart); err != nil {
+					return err
+				}
+				schemaBody.SubmissionStartAt = &submissionStartUnion
+			}
+			if fields.submissionDue != "" {
+				submissionDueUnion := openapi.HomeworkCreateRequestSchema_0_SubmissionDueAt{}
+				if err := submissionDueUnion.FromHomeworkCreateRequestSchema0SubmissionDueAt0(fields.submissionDue); err != nil {
+					return err
+				}
+				schemaBody.SubmissionDueAt = &submissionDueUnion
+			}
+			if fields.major {
+				schemaBody.IsMajor = &fields.major
+			}
+			if fields.requiresTeam {
+				schemaBody.RequiresTeam = &fields.requiresTeam
+			}
+			body := openapi.CommunitySectionHomeworkCreateJSONRequestBody{}
+			if err := body.FromHomeworkCreateRequestSchema0(schemaBody); err != nil {
+				return err
 			}
 			c, err := api.NewTypedClient(cmdutil.ServerFromCmd(cmd), true)
 			if err != nil {
 				return err
 			}
-			sectionId := openapi.HomeworkCreateRequestSchema_0_SectionId{}
-			_ = sectionId.FromHomeworkCreateRequestSchema0SectionId0(sectionID)
-			schemaBody := openapi.HomeworkCreateRequestSchema0{
-				SectionId: sectionId,
-				Title:     title,
-			}
-			if desc != "" {
-				schemaBody.Description = &desc
-			}
-			if publishedAt != "" {
-				publishedAtUnion := openapi.HomeworkCreateRequestSchema_0_PublishedAt{}
-				_ = publishedAtUnion.FromHomeworkCreateRequestSchema0PublishedAt0(publishedAt)
-				schemaBody.PublishedAt = &publishedAtUnion
-			}
-			if submissionStart != "" {
-				submissionStartUnion := openapi.HomeworkCreateRequestSchema_0_SubmissionStartAt{}
-				_ = submissionStartUnion.FromHomeworkCreateRequestSchema0SubmissionStartAt0(submissionStart)
-				schemaBody.SubmissionStartAt = &submissionStartUnion
-			}
-			if submissionDue != "" {
-				submissionDueUnion := openapi.HomeworkCreateRequestSchema_0_SubmissionDueAt{}
-				_ = submissionDueUnion.FromHomeworkCreateRequestSchema0SubmissionDueAt0(submissionDue)
-				schemaBody.SubmissionDueAt = &submissionDueUnion
-			}
-			if major {
-				schemaBody.IsMajor = &major
-			}
-			if requiresTeam {
-				schemaBody.RequiresTeam = &requiresTeam
-			}
-			body := openapi.CommunitySectionHomeworkCreateJSONRequestBody{}
-			_ = body.FromHomeworkCreateRequestSchema0(schemaBody)
 			data, err := api.ParseResponse[openapi.HomeworkCreateResponseSchema](
 				c.CommunitySectionHomeworkCreate(api.Ctx(), body),
 			)
 			if err != nil {
 				return err
 			}
-			m := cmdutil.AsMap(cmdutil.AsMap(data)["homework"])
-			id, _ := m["id"].(string)
-			output.Success(fmt.Sprintf("Created homework %s: %s", id, title))
-			return nil
+			homework := cmdutil.AsMap(cmdutil.AsMap(data)["homework"])
+			id, _ := homework["id"].(string)
+			if strings.TrimSpace(id) == "" {
+				return unconfirmedHomework()
+			}
+			return cmdutil.WriteResult(data, fmt.Sprintf("Created homework %s: %s", id, fields.title))
 		},
 	}
-	cmd.Flags().StringVarP(&title, "title", "t", "", "Title")
-	cmd.Flags().StringVar(&desc, "description", "", "Description")
-	cmd.Flags().StringVar(&publishedAt, "published-at", "", "Publish date (ISO 8601)")
-	cmd.Flags().StringVar(&submissionStart, "submission-start", "", "Submission start date")
-	cmd.Flags().StringVar(&submissionDue, "submission-due", "", "Submission due date")
-	cmd.Flags().BoolVar(&major, "major", false, "Major assignment")
-	cmd.Flags().BoolVar(&requiresTeam, "requires-team", false, "Requires a team submission")
+	fields.addFlags(cmd)
 	return cmd
 }
 
@@ -602,22 +610,69 @@ func homeworkTitleFromRow(row map[string]any) string {
 }
 
 func newCmdUpdate() *cobra.Command {
-	var (
-		title, publishedAt, submissionStart, submissionDue string
-		major, notMajor, requiresTeam, noTeam              bool
-	)
+	var fields homeworkFields
+	var notMajor, noTeam bool
 	cmd := &cobra.Command{
 		Use:   "update [homework-id]",
 		Short: "Update a homework",
 		Long:  "Update a homework. When run interactively without an ID, shows homeworks and lets you pick one.",
 		Args:  cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if err := fields.validate(cmd); err != nil {
+				return err
+			}
+			if fields.major && notMajor {
+				return fmt.Errorf("--major and --not-major cannot be used together")
+			}
+			if fields.requiresTeam && noTeam {
+				return fmt.Errorf("--requires-team and --no-team cannot be used together")
+			}
+			body := openapi.CommunitySectionHomeworkUpdateJSONRequestBody{}
+			if fields.title != "" {
+				body.Title = &fields.title
+			}
+			if cmd.Flags().Changed("description") {
+				body.Description = &fields.description
+			}
+			if fields.publishedAt != "" {
+				publishedAtUnion := openapi.HomeworkUpdateRequestSchema_PublishedAt{}
+				if err := publishedAtUnion.FromHomeworkUpdateRequestSchemaPublishedAt0(fields.publishedAt); err != nil {
+					return err
+				}
+				body.PublishedAt = &publishedAtUnion
+			}
+			if fields.submissionStart != "" {
+				submissionStartUnion := openapi.HomeworkUpdateRequestSchema_SubmissionStartAt{}
+				if err := submissionStartUnion.FromHomeworkUpdateRequestSchemaSubmissionStartAt0(fields.submissionStart); err != nil {
+					return err
+				}
+				body.SubmissionStartAt = &submissionStartUnion
+			}
+			if fields.submissionDue != "" {
+				submissionDueUnion := openapi.HomeworkUpdateRequestSchema_SubmissionDueAt{}
+				if err := submissionDueUnion.FromHomeworkUpdateRequestSchemaSubmissionDueAt0(fields.submissionDue); err != nil {
+					return err
+				}
+				body.SubmissionDueAt = &submissionDueUnion
+			}
+			if fields.major || notMajor {
+				body.IsMajor = &fields.major
+			}
+			if fields.requiresTeam || noTeam {
+				body.RequiresTeam = &fields.requiresTeam
+			}
+			if body == (openapi.CommunitySectionHomeworkUpdateJSONRequestBody{}) {
+				return fmt.Errorf("nothing to update — specify at least one flag")
+			}
 			id := ""
 			if len(args) == 1 {
 				id = strings.TrimSpace(args[0])
+				if id == "" {
+					return fmt.Errorf("homework ID cannot be blank")
+				}
 			}
 			if id == "" {
-				if !cmdutil.IsInteractive() {
+				if !cmdutil.CanPrompt() {
 					return fmt.Errorf("homework id is required in non-interactive mode")
 				}
 				picked, err := promptHomeworkPick(cmd, myHomeworkListOpts{limit: 20}, "Pick a homework to update")
@@ -629,80 +684,28 @@ func newCmdUpdate() *cobra.Command {
 				}
 				id, _ = picked["id"].(string)
 			}
-			if major && notMajor {
-				return fmt.Errorf("--major and --not-major cannot be used together")
-			}
-			if requiresTeam && noTeam {
-				return fmt.Errorf("--requires-team and --no-team cannot be used together")
+			if strings.TrimSpace(id) == "" {
+				return fmt.Errorf("missing ID for selected homework")
 			}
 			c, err := api.NewTypedClient(cmdutil.ServerFromCmd(cmd), true)
 			if err != nil {
 				return err
 			}
-			body := openapi.CommunitySectionHomeworkUpdateJSONRequestBody{}
-			hasUpdate := false
-			if title != "" {
-				body.Title = &title
-				hasUpdate = true
-			}
-			if publishedAt != "" {
-				publishedAtUnion := openapi.HomeworkUpdateRequestSchema_PublishedAt{}
-				_ = publishedAtUnion.FromHomeworkUpdateRequestSchemaPublishedAt0(publishedAt)
-				body.PublishedAt = &publishedAtUnion
-				hasUpdate = true
-			}
-			if submissionStart != "" {
-				submissionStartUnion := openapi.HomeworkUpdateRequestSchema_SubmissionStartAt{}
-				_ = submissionStartUnion.FromHomeworkUpdateRequestSchemaSubmissionStartAt0(submissionStart)
-				body.SubmissionStartAt = &submissionStartUnion
-				hasUpdate = true
-			}
-			if submissionDue != "" {
-				submissionDueUnion := openapi.HomeworkUpdateRequestSchema_SubmissionDueAt{}
-				_ = submissionDueUnion.FromHomeworkUpdateRequestSchemaSubmissionDueAt0(submissionDue)
-				body.SubmissionDueAt = &submissionDueUnion
-				hasUpdate = true
-			}
-			if major {
-				t := true
-				body.IsMajor = &t
-				hasUpdate = true
-			}
-			if notMajor {
-				f := false
-				body.IsMajor = &f
-				hasUpdate = true
-			}
-			if requiresTeam {
-				t := true
-				body.RequiresTeam = &t
-				hasUpdate = true
-			}
-			if noTeam {
-				f := false
-				body.RequiresTeam = &f
-				hasUpdate = true
-			}
-			if !hasUpdate {
-				return fmt.Errorf("nothing to update — specify at least one flag")
-			}
-			_, err = api.ParseResponse[openapi.HomeworkUpdateResponseSchema](
+			data, err := api.ParseResponse[openapi.HomeworkUpdateResponseSchema](
 				c.CommunitySectionHomeworkUpdate(api.Ctx(), id, body),
 			)
 			if err != nil {
 				return err
 			}
-			output.Success("Homework updated.")
-			return nil
+			response := cmdutil.AsMap(data)
+			if response["success"] != true || cmdutil.AsMap(response["homework"])["id"] != id {
+				return unconfirmedHomework()
+			}
+			return cmdutil.WriteResult(data, "Homework updated.")
 		},
 	}
-	cmd.Flags().StringVarP(&title, "title", "t", "", "Title")
-	cmd.Flags().BoolVar(&major, "major", false, "Mark as major")
+	fields.addFlags(cmd)
 	cmd.Flags().BoolVar(&notMajor, "not-major", false, "Mark as not major")
-	cmd.Flags().StringVar(&publishedAt, "published-at", "", "Publish date")
-	cmd.Flags().StringVar(&submissionStart, "submission-start", "", "Submission start")
-	cmd.Flags().StringVar(&submissionDue, "submission-due", "", "Submission due")
-	cmd.Flags().BoolVar(&requiresTeam, "requires-team", false, "Mark as requiring team")
 	cmd.Flags().BoolVar(&noTeam, "no-team", false, "Mark as not requiring team")
 	return cmd
 }
@@ -713,16 +716,19 @@ func newCmdDelete() *cobra.Command {
 		Use:     "delete [homework-id]",
 		Aliases: []string{"rm"},
 		Short:   "Delete a homework (soft delete)",
-		Long:    "Delete a homework. When run interactively without an ID, shows homeworks and lets you pick one.",
+		Long:    "Delete a homework. When run interactively without an ID, shows homeworks and lets you pick one. Scripts must supply an ID and --yes.",
 		Args:    cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			id := ""
 			var row map[string]any
 			if len(args) == 1 {
 				id = strings.TrimSpace(args[0])
+				if id == "" {
+					return fmt.Errorf("homework ID cannot be blank")
+				}
 			}
 			if id == "" {
-				if !cmdutil.IsInteractive() {
+				if !cmdutil.CanPrompt() {
 					return fmt.Errorf("homework id is required in non-interactive mode")
 				}
 				picked, err := promptHomeworkPick(cmd, myHomeworkListOpts{limit: 20}, "Pick a homework to delete")
@@ -734,26 +740,34 @@ func newCmdDelete() *cobra.Command {
 				}
 				id, _ = picked["id"].(string)
 				row = picked
+			} else {
+				row = map[string]any{"id": id}
+			}
+			if strings.TrimSpace(id) == "" {
+				return fmt.Errorf("missing ID for selected homework")
 			}
 			label := homeworkTitleFromRow(row)
-			if !cmdutil.Confirm(fmt.Sprintf("Delete %s?", label), yes) {
-				return nil
+			confirmed, err := cmdutil.ConfirmDelete(label, yes)
+			if err != nil || !confirmed {
+				return err
 			}
 			c, err := api.NewTypedClient(cmdutil.ServerFromCmd(cmd), true)
 			if err != nil {
 				return err
 			}
-			_, err = api.ParseResponse[openapi.SuccessResponseSchema](
+			data, err := api.ParseResponse[openapi.SuccessResponseSchema](
 				c.CommunitySectionHomeworkDelete(api.Ctx(), id),
 			)
 			if err != nil {
 				return err
 			}
-			output.Success(fmt.Sprintf("Deleted: %s", label))
-			return nil
+			if cmdutil.AsMap(data)["success"] != true {
+				return unconfirmedHomework()
+			}
+			return cmdutil.WriteResult(data, "Deleted: "+label)
 		},
 	}
-	cmd.Flags().BoolVarP(&yes, "yes", "y", false, "Skip confirmation")
+	cmd.Flags().BoolVarP(&yes, "yes", "y", false, "Skip confirmation (required for scripts)")
 	return cmd
 }
 
@@ -778,7 +792,7 @@ func newCmdCompletion(completed bool) *cobra.Command {
 					ids[i] = strings.TrimSpace(arg)
 				}
 			} else {
-				if !cmdutil.IsInteractive() {
+				if !cmdutil.CanPrompt() {
 					return fmt.Errorf("homework id is required in non-interactive mode")
 				}
 				opts := myHomeworkListOpts{limit: 20}
@@ -805,6 +819,9 @@ func newCmdCompletion(completed bool) *cobra.Command {
 }
 
 func setHomeworksCompleted(cmd *cobra.Command, ids []string, rows []map[string]any, completed bool) error {
+	if err := cmdutil.ValidateBatchIDs(ids, "homework", 100); err != nil {
+		return err
+	}
 	c, err := api.NewTypedClient(cmdutil.ServerFromCmd(cmd), true)
 	if err != nil {
 		return err
@@ -822,10 +839,10 @@ func setHomeworksCompleted(cmd *cobra.Command, ids []string, rows []map[string]a
 	if err != nil {
 		return err
 	}
-	return reportHomeworkBatchResults(data, rows, completed)
+	return reportHomeworkBatchResults(data, ids, rows, completed)
 }
 
-func reportHomeworkBatchResults(data any, rows []map[string]any, completed bool) error {
+func reportHomeworkBatchResults(data any, ids []string, rows []map[string]any, completed bool) error {
 	labels := make(map[string]string, len(rows))
 	for _, row := range rows {
 		id, _ := row["id"].(string)
@@ -834,42 +851,5 @@ func reportHomeworkBatchResults(data any, rows []map[string]any, completed bool)
 		}
 	}
 
-	m, ok := data.(map[string]any)
-	if !ok {
-		return fmt.Errorf("unexpected batch response format")
-	}
-	results, _ := m["results"].([]any)
-
-	var failures []string
-	for _, r := range results {
-		result, ok := r.(map[string]any)
-		if !ok {
-			continue
-		}
-		id, _ := result["homeworkId"].(string)
-		success, _ := result["success"].(bool)
-		if success {
-			label := labels[id]
-			if label == "" {
-				label = id
-			}
-			if completed {
-				output.Success(fmt.Sprintf("Completed: %s", label))
-			} else {
-				output.Success(fmt.Sprintf("Reopened: %s", label))
-			}
-			continue
-		}
-		if errMap, ok := result["error"].(map[string]any); ok {
-			msg, _ := errMap["message"].(string)
-			failures = append(failures, fmt.Sprintf("%s: %s", id, msg))
-		} else {
-			failures = append(failures, id)
-		}
-	}
-
-	if len(failures) > 0 {
-		return fmt.Errorf("failed to update %d homework(s):\n%s", len(failures), strings.Join(failures, "\n"))
-	}
-	return nil
+	return cmdutil.ReportCompletion(data, ids, "homeworkId", labels, completed)
 }

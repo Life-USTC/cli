@@ -95,7 +95,9 @@ id=$(life-ustc workspace todo create --title "归还图书" --due 2027-01-08T18:
   life-ustc workspace todo update "$id" --priority high --json
 ```
 
-创建、更新、完成、恢复和删除都支持 `--json` 与 `--jq`。脚本模式不会进入交互选择器，删除时还需明确提供 `--yes`。批量操作保留每条结果，部分失败时退出码非零。若回包缺失或筛选失败，请先查看待办列表再决定是否重试。
+待办和作业的创建、更新、完成、恢复和删除都支持 `--json` 与 `--jq`。作业可用 `life-ustc community section-homework update <homework-id> --description "补充要求"` 更新说明。脚本删除待办、作业、评论或上传文件时必须提供目标 ID 与 `--yes`。管道输入的 `y` 不会确认删除。
+
+批量操作保留每条结果，部分失败时退出码非零。可以用 `life-ustc workspace homework complete <homework-id> --jq '.results[] | select(.success == false) | .homeworkId'` 查看失败的作业。若回包缺失或输出筛选失败，请先查看列表确认结果再决定是否重试。
 
 ### 校车
 
