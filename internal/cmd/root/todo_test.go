@@ -47,6 +47,8 @@ func TestInvalidTodoInputStopsBeforeCredentialsAndRequests(t *testing.T) {
 		{"create", "--title", "x", "--due", "2026-02-29"},
 		{"update", "a", "--due", "2027-01-01T25:00:00Z"},
 		{"update", "a", "--completed", "--not-completed"},
+		{"update", "a", "--title", "Review", "--completed=true", "--not-completed=true"},
+		{"update", "a", "--not-completed=false"},
 		{"update", "a", "--title", "  ", "--completed"},
 		{"update", "a", "--priority", "mistyped"}, {"update", "a"},
 		{"update", "a", "--clear-content", "--content", "notes"},
@@ -102,6 +104,10 @@ func TestTodoUpdateSendsOnlyRequestedChanges(t *testing.T) {
 		{"replace description", []string{"--content", "Pack notes", "--clear-due"}, map[string]any{"content": "Pack notes", "dueAt": nil}},
 		{"replace deadline", []string{"--due", deadline, "--clear-content"}, map[string]any{"dueAt": deadline, "content": nil}},
 		{"disabled flags", []string{"--completed", "--clear-content=false", "--clear-due=false"}, map[string]any{"completed": true}},
+		{"explicit false", []string{"--completed=false"}, map[string]any{"completed": false}},
+		{"reopen with rename", []string{"--completed=false", "--title", "Review"}, map[string]any{"completed": false, "title": "Review"}},
+		{"disabled inverse", []string{"--not-completed=false", "--title", "Review"}, map[string]any{"title": "Review"}},
+		{"agreeing flags", []string{"--completed=false", "--not-completed"}, map[string]any{"completed": false}},
 		{"clear both", []string{"--clear-content", "--clear-due", "--priority", "low", "--not-completed"},
 			map[string]any{"content": nil, "dueAt": nil, "priority": "low", "completed": false}},
 	}
@@ -146,6 +152,14 @@ func TestTodoWritesRespectJSONAndJQ(t *testing.T) {
 			"POST", "", `{"id":"a"}`, "", true},
 		{[]string{"update", "a", "--priority", "high", "--jq", ".todo.id"},
 			"PATCH", "/a", `{"success":true,"todo":` + item + `}`, "a", false},
+		{[]string{"update", "a", "--clear-due"},
+			"PATCH", "/a", `{"success":true}`, "", true},
+		{[]string{"update", "a", "--clear-due", "--json"},
+			"PATCH", "/a", `{"success":true,"todo":{"id":"other","title":"Unrelated"}}`, "", true},
+		{[]string{"update", "a", "--clear-due", "--jq", ".todo.id"},
+			"PATCH", "/a", `{"success":true,"todo":{"id":""}}`, "", true},
+		{[]string{"update", "a", "--clear-due", "--jq", ".todo.id"},
+			"PATCH", "/a", `{"success":false,"todo":` + item + `}`, "", true},
 		{[]string{"complete", "a", "--jq", ".results[0].todoId"},
 			"PATCH", "/batch", `{"results":[{"todoId":"a","success":true,"completed":true,"todo":` + item + `}]}`, "a", false},
 		{[]string{"reopen", "a", "b", "--jq", ".results[] | select(.success == false) | .todoId"},
@@ -175,7 +189,8 @@ func TestTodoWritesRespectJSONAndJQ(t *testing.T) {
 			defer server.Close()
 			saveTestCredentials(t, server.URL)
 			got := todoCommand(t, server.URL, tt.args...)
-			if tt.args[len(tt.args)-1] == "error" && (got.Err == nil || !strings.Contains(got.Err.Error(), "before retrying")) {
+			unconfirmed := tt.args[0] == "update" && tt.wantError
+			if (unconfirmed || tt.args[len(tt.args)-1] == "error") && (got.Err == nil || !strings.Contains(got.Err.Error(), "before retrying")) {
 				t.Errorf("expected write recovery advice, got %v", got.Err)
 			}
 			if (got.Err != nil) != tt.wantError || strings.TrimSpace(got.Output) != tt.want || requests.Load() != 1 {

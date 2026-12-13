@@ -45,10 +45,6 @@ func validateTodoFields(cmd *cobra.Command, title, content, priority, due string
 	return nil
 }
 
-func reportTodoWrite(data any, message string) error {
-	success, _ := cmdutil.AsMap(data)["success"].(bool)
-	if !success {
-		return fmt.Errorf("the server did not confirm this change. Check your list before retrying")
-	}
-	return cmdutil.WriteResult(data, message)
+func unconfirmedTodo() error {
+	return fmt.Errorf("the server did not confirm this change. Check your list before retrying")
 }

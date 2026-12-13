@@ -248,6 +248,8 @@ id=$(life-ustc workspace todo create --title "归还图书" --due 2027-01-08T18:
 
 开发版的 `workspace todo update` 只修改指定的字段。用 `life-ustc workspace todo update "$id" --clear-due` 移除截止时间，或用 `--clear-content` 清空描述。两者可以一起使用。更新时，`--due` 和 `--content` 不能留空，也不能与各自的清空选项一起使用。发布版 `v0.3.0` 不支持这两个清空选项。
 
+开发版用 `--completed` 标记完成，用 `--completed=false` 或 `--not-completed` 恢复为未完成。省略这两个选项会保留原来的状态，`--not-completed=false` 也不会改变状态。如果服务器未确认同一条待办，命令会提示先核对列表再重试。
+
 在终端里执行 `life-ustc workspace todo complete`，可以输入列表左侧的序号或粘贴 ID。直接按回车取消。作业和上传文件也使用相同的选择方式。若 ID 全是数字，请在命令里直接传入，例如 `life-ustc workspace todo complete <id>`。
 
 执行 `life-ustc community section-homework create` 时，输入序号或列表中的教学班 ID。若两者指向不同的班级，命令会停止。可用 `life-ustc community section-homework create <section-id>` 明确指定教学班。创建待办或作业时，按回车可跳过选填项。在空白输入行按 Ctrl-D 取消整次创建。
