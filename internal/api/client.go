@@ -34,6 +34,31 @@ func requestError(err error) error {
 	return err
 }
 
+// WriteRejected identifies a definite response rejection. A timeout or server
+// error can follow a committed write and requires checking the saved state.
+func WriteRejected(err error) bool {
+	status, ok := errors.AsType[*ResponseStatusError](err)
+	return ok && status.StatusCode < http.StatusInternalServerError && status.StatusCode != http.StatusRequestTimeout
+}
+
+// SafeResponseError retains session and status guidance without echoing private
+// links, pinned websites or arbitrary provider response bodies.
+func SafeResponseError(err error) error {
+	if session, ok := errors.AsType[auth.SessionError](err); ok {
+		return session
+	}
+	if status, ok := errors.AsType[*ResponseStatusError](err); ok {
+		return fmt.Errorf("HTTP %d %s", status.StatusCode, http.StatusText(status.StatusCode))
+	}
+	if errors.Is(err, context.Canceled) {
+		return context.Canceled
+	}
+	if errors.Is(err, context.DeadlineExceeded) {
+		return context.DeadlineExceeded
+	}
+	return errors.New("missing or unreadable response")
+}
+
 // NewClient creates a client, optionally requiring auth.
 func NewClient(server string, requireAuth bool) (*Client, error) {
 	return NewClientWithRefresh(server, requireAuth, nil)

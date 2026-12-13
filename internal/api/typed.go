@@ -86,6 +86,8 @@ func readModel[T any](resp *http.Response, err error) (*T, error) {
 		validate = coreserver.RequireBusPreferenceFields
 	case *openapi.DescriptionUpsertResponseSchema:
 		validate = checkDescriptionUpdate
+	case *openapi.WorkspaceLinkPinResponseSchema:
+		validate = checkLinkPinStatus
 	default:
 		return coreserver.ReadJSONResponse[T](resp, err)
 	}
@@ -101,6 +103,21 @@ func readModel[T any](resp *http.Response, err error) (*T, error) {
 		return nil, err
 	}
 	return &model, nil
+}
+
+// A successful pin response explicitly returns error: null. A missing field
+// otherwise decodes to the same nil pointer in the generated model.
+func checkLinkPinStatus(doc []byte) error {
+	var fields struct {
+		Error json.RawMessage `json:"error"`
+	}
+	if err := json.Unmarshal(doc, &fields); err != nil {
+		return err
+	}
+	if string(fields.Error) != "null" {
+		return errors.New("unconfirmed link pin status")
+	}
+	return nil
 }
 
 // An explicit false means the description was created.
