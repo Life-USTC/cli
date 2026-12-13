@@ -50,6 +50,8 @@ life-ustc workspace todo create --help --json
 交互终端下，裸的 `course` / `section` / `teacher` 列表会打开 TUI；加过滤或
 `--no-interactive` 则输出表格。机器可读输出：`--json` / `--format json`，可用 `--jq`。
 
+第二课堂的 `--active true` 筛选校方报名列表，`false` 筛选历史列表。请在活动详情核对报名时间和要求。按日、周或月查看活动时也可用 `--module` 和 `--activity-level`。
+
 下载教学班日历或上传文件时，默认直接输出文件内容。用 `-o 文件名` 保存到本地，下载成功后才会替换已有文件。加 `--json` 查看保存路径和字节数，也可用 `--jq .path` 取路径。
 
 登录支持浏览器 OAuth（PKCE）与设备码；默认 server 为生产站点，也可用
@@ -66,6 +68,7 @@ life-ustc catalog section calendar <jw-id> -o section.ics --json
 life-ustc catalog link -q tushuguan --locale zh-cn
 life-ustc catalog link --query library --locale en-us --jq '.links[].url'
 life-ustc catalog young-event --active true --limit 20
+life-ustc catalog young-event --module 智 --activity-level 校级 --limit 10
 life-ustc catalog young-organizer list --search 学生会
 life-ustc catalog young-event date week 2026-09-15
 life-ustc workspace calendar events --date-from 2026-09-01 --date-to 2026-09-30

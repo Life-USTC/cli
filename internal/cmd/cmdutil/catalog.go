@@ -4,8 +4,6 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
-	"unicode/utf16"
-	"unicode/utf8"
 
 	"github.com/spf13/cobra"
 )
@@ -87,7 +85,7 @@ func (opts CatalogListOptions) SearchFilters() (search, name *string) {
 	if keyword == "" {
 		return nil, nil
 	}
-	if first, width := utf8.DecodeRuneInString(keyword); width == len(keyword) && utf16.RuneLen(first) == 1 {
+	if TrimmedUTF16Length(keyword) == 1 {
 		return nil, &keyword
 	}
 	return &keyword, nil
