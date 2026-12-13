@@ -3,17 +3,18 @@ package young_workspace
 import (
 	"context"
 	"fmt"
-	"github.com/Life-USTC/client-core/server/openapi"
 	"net/url"
 	"strconv"
 	"strings"
 
+	"github.com/Life-USTC/client-core/server/openapi"
 	"github.com/spf13/cobra"
 
 	"github.com/Life-USTC/CLI/internal/api"
 	"github.com/Life-USTC/CLI/internal/cmd/cmdutil"
 	"github.com/Life-USTC/CLI/internal/cmd/youngutil"
 	"github.com/Life-USTC/CLI/internal/output"
+	"github.com/Life-USTC/CLI/internal/timeutil"
 )
 
 // NewCmdYoungEventSubscription manages personal Young event subscriptions.
@@ -304,6 +305,7 @@ func newNotificationList() *cobra.Command {
 		Use:     "list",
 		Aliases: []string{"ls"},
 		Short:   "List your Young notifications",
+		Example: "  life-ustc workspace young-notification list --unread --limit 10",
 		Args:    cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			params, err := listParams(page, limit)
@@ -331,28 +333,83 @@ func newNotificationList() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			list := cmdutil.NewListResult(data, "data")
-			return output.OutputList(list.Raw, list.Rows, []output.Column{
-				{Header: "Created", Key: "createdAt"},
-				{Header: "Title", Key: "title"},
-				{Header: "Kind", Key: "kind"},
-				{Header: "Read", Key: "readAt"},
-				{Header: "Young ID", Key: "youngId"},
-				{Header: "Organizer ID", Key: "organizerId"},
-			}, list.Total, list.Page)
+			return outputNotifications(cmdutil.NewListResult(data, "data"))
 		},
 	}
-	cmd.Flags().BoolVar(&unread, "unread", false, "Show only unread notifications (or false for read notifications)")
+	cmd.Flags().BoolVar(&unread, "unread", false, "Show unread notifications only (default: all notifications)")
 	cmd.Flags().IntVarP(&page, "page", "p", 0, "Page number")
 	cmd.Flags().IntVarP(&limit, "limit", "L", 0, "Number of notifications per page")
 	return cmd
+}
+
+func notificationTime(value any) string {
+	raw, _ := value.(string)
+	if at, ok := timeutil.ParseAPI(raw); ok && !at.IsZero() {
+		return timeutil.FormatDeadline(at)
+	}
+	return "-"
+}
+
+func outputNotifications(list cmdutil.ListResult) error {
+	if output.IsJSON() {
+		return output.JSON(list.Raw)
+	}
+	rows := make([]map[string]any, len(list.Rows))
+	for i, alert := range list.Rows {
+		read := "Unread"
+		if alert["readAt"] != nil {
+			read = notificationTime(alert["readAt"])
+		}
+		rows[i] = map[string]any{
+			"id": alert["id"], "title": alert["title"], "kind": alert["kind"],
+			"created": notificationTime(alert["createdAt"]), "read": read,
+			"youngId": alert["youngId"], "organizerId": alert["organizerId"],
+		}
+	}
+	columns := []output.Column{
+		{Header: "Created (Shanghai)", Key: "created"},
+		{Header: "Title", Key: "title"},
+		{Header: "Kind", Key: "kind"},
+		{Header: "Read (Shanghai)", Key: "read"},
+		{Header: "Notification ID", Key: "id"},
+		{Header: "Young ID", Key: "youngId"},
+		{Header: "Organizer ID", Key: "organizerId"},
+	}
+	return output.OutputListWithFallback(list.Raw, rows, columns, list.Total, list.Page, func() {
+		output.Dim("Times in Asia/Shanghai")
+		for i, row := range rows {
+			if i > 0 {
+				fmt.Println()
+			}
+			output.Bold(output.FormatCellPlain(row["title"]) + " · " + output.FormatCellPlain(row["kind"]))
+			read := row["read"].(string)
+			if read != "Unread" {
+				read = "Read " + read
+			}
+			fmt.Printf("%s · %s\n", row["created"], read)
+			fmt.Printf("Notification ID %s\n", output.FormatCellPlain(row["id"]))
+			var refs []string
+			if id := row["youngId"]; id != nil {
+				refs = append(refs, "Young ID "+output.FormatCellPlain(id))
+			}
+			if id := row["organizerId"]; id != nil {
+				refs = append(refs, "Organizer ID "+output.FormatCellPlain(id))
+			}
+			if len(refs) != 0 {
+				output.Dim(strings.Join(refs, " · "))
+			}
+		}
+	})
 }
 
 func newNotificationRead() *cobra.Command {
 	return &cobra.Command{
 		Use:   "read <notification-id>",
 		Short: "Mark a Young notification as read",
-		Args:  cobra.ExactArgs(1),
+		Long:  "Copy the Notification ID from the list to mark one alert as read. Young ID and Organizer ID identify different records.",
+		Example: "  life-ustc workspace young-notification list --unread --limit 10\n" +
+			"  life-ustc workspace young-notification read \"$notification_id\"",
+		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			notificationID, err := youngutil.RequireID(args[0], "<notification-id>")
 			if err != nil {
@@ -362,14 +419,15 @@ func newNotificationRead() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			data, err := api.ParseResponse[openapi.YoungNotificationReadSchema](client.PostApiWorkspaceYoungNotificationsIdRead(cmd.Context(), notificationID))
+			receipt, err := api.ReadTypedResponse[openapi.YoungNotificationReadSchema](client.PostApiWorkspaceYoungNotificationsIdRead(cmd.Context(), notificationID))
+			const check = "Check 'life-ustc workspace young-notification list' before retrying"
 			if err != nil {
-				return err
+				return fmt.Errorf("could not confirm read status (%w). %s", err, check)
 			}
-			return output.OutputDetail(data, []output.FieldDef{
-				{Key: "id", Label: "Notification ID"},
-				{Key: "success", Label: "Success"},
-			}, "Young notification")
+			if receipt.Id != notificationID || !receipt.Success {
+				return fmt.Errorf("could not confirm read status for this notification. %s", check)
+			}
+			return cmdutil.WriteResult(receipt, "Marked notification "+notificationID+" as read.")
 		},
 	}
 }
