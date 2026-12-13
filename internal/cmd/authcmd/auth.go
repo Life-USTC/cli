@@ -143,7 +143,7 @@ func NewCmdToken() *cobra.Command {
 			if config.IsTokenExpired(cred) {
 				newCred, err := auth.RefreshToken(server, cred)
 				if err != nil {
-					return fmt.Errorf("token expired and refresh failed: %w", err)
+					return err
 				}
 				cred = newCred
 				if err := config.SaveCredentials(server, cred); err != nil {

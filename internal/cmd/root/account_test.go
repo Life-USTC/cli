@@ -19,6 +19,58 @@ func runAccount(t *testing.T, args ...string) specification.Observation {
 	return specification.Execute(t, NewCmdRoot(), specification.Input{Arguments: append([]string{"account"}, args...)})
 }
 
+func TestAccountTokenRefreshFailureKeepsSavedLoginAndOmitsProviderDetails(t *testing.T) {
+	for _, tc := range []struct{ code, want string }{
+		{"invalid_grant", "life-ustc account login"},
+		{"invalid_scope", "life-ustc account login"},
+		{"invalid_target", "life-ustc account login"},
+		{"invalid_client", "life-ustc account login"},
+		{"unauthorized_client", "life-ustc account login"},
+		{"private-code", "HTTP 400"},
+		{"server_error", "HTTP 400"},
+	} {
+		t.Run(tc.code, func(t *testing.T) {
+			var requests atomic.Int32
+			mux := http.NewServeMux()
+			mux.HandleFunc("/.well-known/oauth-authorization-server/api/auth", func(w http.ResponseWriter, r *http.Request) {
+				_ = json.NewEncoder(w).Encode(map[string]string{"token_endpoint": "http://" + r.Host + "/token"})
+			})
+			mux.HandleFunc("/token", func(w http.ResponseWriter, _ *http.Request) {
+				requests.Add(1)
+				w.WriteHeader(http.StatusBadRequest)
+				_ = json.NewEncoder(w).Encode(map[string]string{
+					"error": tc.code, "error_description": "private-details", "error_uri": "https://example.test/private",
+				})
+			})
+			server := httptest.NewServer(mux)
+			defer server.Close()
+			t.Setenv("LIFE_USTC_CONFIG_DIR", t.TempDir())
+			t.Setenv("LIFE_USTC_SERVER", server.URL)
+			cred := config.Credential{
+				ClientID: "fixture", RefreshToken: "private-refresh", AccessToken: "private-access", ExpiresAt: 1,
+			}
+			if err := config.SaveCredentials(server.URL, &cred); err != nil {
+				t.Fatal(err)
+			}
+			for _, args := range [][]string{{"token"}, {"token", "--json"}} {
+				got := runAccount(t, args...)
+				if got.Output != "" || got.Err == nil || !strings.Contains(got.Err.Error(), tc.want) ||
+					strings.Contains(got.Err.Error(), "private") || strings.Count(got.Err.Error(), "refresh failed") > 1 ||
+					(tc.want == "HTTP 400" && strings.Contains(got.Err.Error(), "account login")) {
+					t.Errorf("expected a safe diagnostic and empty token output, got %v", got.Err)
+				}
+				saved, err := config.LoadCredentials(server.URL)
+				if err != nil || saved == nil || *saved != cred {
+					t.Fatalf("failed refresh changed the saved login, error = %v", err)
+				}
+			}
+			if requests.Load() != 2 {
+				t.Fatalf("expected one refresh per command, got %d", requests.Load())
+			}
+		})
+	}
+}
+
 func TestAccountRejectsAmbiguousTargets(t *testing.T) {
 	t.Setenv("LIFE_USTC_CONFIG_DIR", t.TempDir())
 	const selected = "https://localhost"
