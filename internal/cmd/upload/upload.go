@@ -50,22 +50,42 @@ func runUploadList(cmd *cobra.Command) error {
 	}
 	list := cmdutil.NewListResult(data, "data").FinalizeServerSide(0)
 
-	if !output.IsJSON() {
-		m := cmdutil.AsMap(data)
-		if m != nil {
-			used, _ := cmdutil.AsMap(m["meta"])["usedBytes"].(float64)
-			quota, _ := cmdutil.AsMap(m["meta"])["quotaBytes"].(float64)
-			if quota > 0 {
-				output.Dim(fmt.Sprintf("  Usage: %s / %s", humanSize(int64(used)), humanSize(int64(quota))))
-			}
+	if output.IsJSON() {
+		return output.JSON(list.Raw)
+	}
+	meta := cmdutil.AsMap(cmdutil.AsMap(data)["meta"])
+	used, _ := meta["usedBytes"].(float64)
+	quota, _ := meta["quotaBytes"].(float64)
+	if quota > 0 {
+		output.Dim(fmt.Sprintf("  Usage: %s / %s", humanSize(int64(used)), humanSize(int64(quota))))
+	}
+	if len(list.Rows) == 0 {
+		output.Dim("  No uploads found.")
+		output.Hint("see an upload example with\nlife-ustc workspace upload create --help")
+		return nil
+	}
+
+	rows := make([]map[string]any, len(list.Rows))
+	for i, row := range list.Rows {
+		rows[i] = map[string]any{
+			"id":       output.Literal(output.FormatCellPlain(row["id"])),
+			"filename": output.Literal(output.FormatCellPlain(row["filename"])),
+			"size":     row["size"],
 		}
 	}
 
-	return output.OutputList(list.Raw, list.Rows, []output.Column{
+	return output.OutputListWithFallback(list.Raw, rows, []output.Column{
 		{Header: "ID", Key: "id"},
 		{Header: "Filename", Key: "filename"},
 		{Header: "Size", Key: "size"},
-	}, list.Total, list.Page)
+	}, list.Total, list.Page, func() {
+		for _, row := range rows {
+			output.WrappedKV([]output.KVPair{
+				{Key: "Filename", Value: row["filename"]},
+				{Key: "Size", Value: row["size"]},
+			}, fmt.Sprintf("ID %s", row["id"]))
+		}
+	})
 }
 
 func newCmdList() *cobra.Command {
@@ -148,8 +168,8 @@ func newCmdFile() *cobra.Command {
 			if output.IsJSON() {
 				return cmdutil.WriteResult(result.Completion, "")
 			}
-			output.Success(fmt.Sprintf("Uploaded %s (key: %s)", filename, result.Key))
-			output.KV([]output.KVPair{{Key: "Upload ID", Value: saved.Id}})
+			output.Success(fmt.Sprintf("Uploaded %s (key: %s)", output.Literal(filename), output.Literal(result.Key)))
+			output.KV([]output.KVPair{{Key: "Upload ID", Value: output.Literal(saved.Id)}})
 			return nil
 		},
 	}
@@ -340,12 +360,12 @@ func uploadLabelFromRow(row map[string]any) string {
 		return "this upload"
 	}
 	filename, _ := row["filename"].(string)
-	if filename != "" {
-		return filename
+	if name := output.Literal(filename).String(); strings.TrimSpace(name) != "" {
+		return name
 	}
 	id, _ := row["id"].(string)
-	if id != "" {
-		return "upload " + id
+	if label := output.Literal(id).String(); strings.TrimSpace(label) != "" {
+		return "upload " + label
 	}
 	return "this upload"
 }

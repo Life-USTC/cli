@@ -24,6 +24,77 @@ func TestSpecUploadPicker(t *testing.T) {
 	t.Run("upload.cli-picker-complete-input", func(t *testing.T) { specification.Run(t, acceptanceAdapter) })
 }
 
+func TestUploadLabelFallsBackToVisibleID(t *testing.T) {
+	row := map[string]any{"id": "file+17", "filename": "\x1b[31m\x1b[0m"}
+	if got := uploadLabelFromRow(row); got != "upload file+17" {
+		t.Errorf("confirmation label = %q", got)
+	}
+}
+
+func TestUploadListShowsFullLiteralFieldsWithoutChangingRecords(t *testing.T) {
+	t.Setenv("LIFE_USTC_CONFIG_DIR", t.TempDir())
+	const timestamp = "2026-12-13T00:02:00Z"
+	const id = "clptest000000000000000001"
+	legacy := strings.Repeat("实验报告-", 16) + "\x1b[31mA\x1b[0m\n版.pdf"
+	for _, tc := range []struct {
+		name, filename, display string
+	}{
+		{"wide", timestamp, timestamp},
+		{"stacked", legacy, strings.Repeat("实验报告-", 16) + "A 版.pdf"},
+		{"empty", "", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			rows := []map[string]any{}
+			if tc.filename != "" {
+				rows = append(rows, map[string]any{"id": id, "filename": tc.filename, "key": "test/key", "size": 1024, "createdAt": timestamp})
+			}
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Method != "GET" || r.URL.Path != "/api/workspace/uploads" || r.URL.Query().Get("page") != "1" {
+					t.Errorf("unexpected request %s %s", r.Method, r.URL)
+				}
+				w.Header().Set("Content-Type", "application/json")
+				_ = json.NewEncoder(w).Encode(map[string]any{
+					"data":       rows,
+					"meta":       map[string]int{"usedBytes": 1024 * len(rows), "quotaBytes": 4096, "maxFileSizeBytes": 2048},
+					"pagination": map[string]int{"page": 1, "pageSize": 100, "total": len(rows), "totalPages": 1},
+				})
+			}))
+			defer server.Close()
+			if err := config.SaveCredentials(server.URL, &config.Credential{
+				AccessToken: "fixture-access", ExpiresAt: float64(time.Now().Add(time.Hour).Unix()),
+			}); err != nil {
+				t.Fatal(err)
+			}
+			for _, args := range [][]string{{}, {"ls"}, {"list"}} {
+				result := specification.Execute(t, NewCmdUpload(), specification.Input{ServerURL: server.URL, Arguments: args})
+				if result.Err != nil || !strings.Contains(result.Output, "Usage:") || !strings.Contains(result.Output, "4.0 KB") {
+					t.Fatalf("%v: %+v", args, result)
+				}
+				if len(rows) == 0 {
+					if !strings.Contains(result.Output, "No uploads found.") {
+						t.Errorf("unexpected empty list: %q", result.Output)
+					}
+					continue
+				}
+				for _, value := range []string{id, tc.display, "1024"} {
+					if !strings.Contains(result.Output, value) {
+						t.Errorf("%v: missing %q in %q", args, value, result.Output)
+					}
+				}
+				if label := uploadLabelFromRow(rows[0]); label != tc.display {
+					t.Errorf("confirmation label = %q", label)
+				}
+			}
+			result := specification.Execute(t, NewCmdUpload(), specification.Input{ServerURL: server.URL, Arguments: []string{"list"}, Format: "json"})
+			var raw struct{ Data []map[string]any }
+			if result.Err != nil || json.Unmarshal([]byte(result.Output), &raw) != nil || len(raw.Data) != len(rows) ||
+				(len(rows) > 0 && (raw.Data[0]["filename"] != tc.filename || raw.Data[0]["id"] != id)) {
+				t.Fatalf("unexpected JSON: %+v", result)
+			}
+		})
+	}
+}
+
 func TestUploadCreatePrintsReservationKey(t *testing.T) {
 	t.Setenv("LIFE_USTC_CONFIG_DIR", t.TempDir())
 	file := filepath.Join(t.TempDir(), "fixture.txt")

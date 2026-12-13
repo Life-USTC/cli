@@ -11,6 +11,14 @@ import (
 	"github.com/charmbracelet/x/ansi"
 )
 
+// Literal displays one line of untrusted text without interpreting it as an
+// API timestamp. Keep the original value for JSON and request targets.
+type Literal string
+
+func (text Literal) String() string {
+	return strings.Map(singleLine, ansi.Strip(string(text)))
+}
+
 // ChoiceTable numbers the displayed rows without changing the source records.
 // Put the identifying name first so a narrow terminal can use it as a heading.
 func ChoiceTable(rows []map[string]any, cols []Column) {
@@ -30,7 +38,7 @@ func choiceTableTo(w io.Writer, rows []map[string]any, cols []Column, width int)
 			// Keep color on local annotations such as _done. Titles and
 			// filenames from the server cannot introduce extra rows.
 			if !strings.HasPrefix(col.Key, "_") {
-				text = strings.Map(singleLine, ansi.Strip(text))
+				text = Literal(text).String()
 			}
 			cells[j+1] = text
 		}
@@ -46,7 +54,7 @@ func choiceTableTo(w io.Writer, rows []map[string]any, cols []Column, width int)
 }
 
 func singleLine(r rune) rune {
-	if unicode.IsControl(r) {
+	if unicode.IsControl(r) || unicode.Is(unicode.Bidi_Control, r) || r == '\u2028' || r == '\u2029' {
 		return ' '
 	}
 	return r
