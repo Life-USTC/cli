@@ -7,6 +7,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"unicode"
 	"unicode/utf16"
 
 	"github.com/Life-USTC/CLI/internal/config"
@@ -234,38 +235,63 @@ func PromptPick(rows []map[string]any, cols []output.Column, idKey string, promp
 		return nil, nil
 	}
 
-	output.Panel(prompt, fmt.Sprintf("Enter a number (1-%d) or paste an ID", len(rows)))
-	output.Table(rows, cols)
+	output.Bold(prompt)
+	output.ChoiceTable(rows, cols)
+	output.Dim(choiceRange(len(rows)) + " or ID · Leave blank to cancel")
 
 	input := PromptText("Choice")
 	if input == "" {
 		output.Warning("Cancelled.")
 		return nil, nil
 	}
-	return pickByInput(rows, input, idKey), nil
+	return pickByInput(rows, input, idKey)
 }
 
-// pickByInput resolves a user's typed input against a list of rows.
-// It tries number (1-based) first, then ID match, then falls back to a
-// synthetic row with just the idKey filled in.
-func pickByInput(rows []map[string]any, input string, idKey string) map[string]any {
-	// Try number first
-	if n, err := strconv.Atoi(input); err == nil && n >= 1 && n <= len(rows) {
-		return rows[n-1]
+func choiceRange(count int) string {
+	if count == 1 {
+		return "1"
+	}
+	return fmt.Sprintf("1-%d", count)
+}
+
+// Normalize full-width input for row numbers only. IDs stay byte-exact.
+func choiceDigit(r rune) rune {
+	switch {
+	case r >= '０' && r <= '９':
+		return r - '０' + '0'
+	case r == '＋':
+		return '+'
+	case r == '－' || r == '−':
+		return '-'
+	}
+	return r
+}
+
+func pickByInput(rows []map[string]any, input string, idKey string) (map[string]any, error) {
+	number := strings.Map(choiceDigit, input)
+	n, err := strconv.Atoi(number)
+	inRange := err == nil && n >= 1 && n <= len(rows)
+
+	for i, row := range rows {
+		if id := row[idKey]; id != nil && fmt.Sprint(id) == input {
+			if inRange && n != i+1 {
+				return nil, fmt.Errorf("ambiguous choice. Row %d matches the ID on row %d. Pass the ID as an argument", n, i+1)
+			}
+			return row, nil
+		}
+	}
+	if inRange {
+		return rows[n-1], nil
 	}
 
-	// Try ID match
-	for _, row := range rows {
-		if id, ok := row[idKey].(string); ok && id == input {
-			return row
-		}
-		if fmt.Sprint(row[idKey]) == input {
-			return row
-		}
+	// A number outside the list, even with the printed dot or an extra
+	// separator, must never become a write target. Positional IDs stay exact.
+	if strings.TrimFunc(strings.TrimLeft(number, "+-"), func(r rune) bool {
+		return unicode.IsDigit(r) || unicode.IsSpace(r) || strings.ContainsRune(".,．。，", r)
+	}) == "" {
+		return nil, fmt.Errorf("choose %s or pass an ID directly", choiceRange(len(rows)))
 	}
-
-	// No match — return a synthetic row with just the ID
-	return map[string]any{idKey: input}
+	return map[string]any{idKey: input}, nil
 }
 
 // confirm reads one response from an interactive terminal.

@@ -2,6 +2,7 @@ package cmdutil
 
 import (
 	"math"
+	"strings"
 	"testing"
 
 	"github.com/spf13/cobra"
@@ -429,47 +430,49 @@ func TestPromptPickNumberSelection(t *testing.T) {
 		{"id": "def456", "title": "Second"},
 	}
 
-	// Number 1 selects first row
-	result := pickByInput(rows, "1", "id")
-	if result == nil || result["id"] != "abc123" {
-		t.Fatalf("pick 1: got %v", result)
+	for _, tc := range []struct{ input, want string }{
+		{"1", "First"}, {"2", "Second"}, {"abc123", "First"}, {"２", "Second"}, {"０2", "Second"},
+	} {
+		got, err := pickByInput(rows, tc.input, "id")
+		if err != nil || got["title"] != tc.want {
+			t.Errorf("choice %q: got %v, %v", tc.input, got, err)
+		}
 	}
-
-	// Number 2 selects second row
-	result = pickByInput(rows, "2", "id")
-	if result == nil || result["id"] != "def456" {
-		t.Fatalf("pick 2: got %v", result)
+	for _, id := range []string{"unknown-id", "123-abc", "a２", "file-４-2"} {
+		if got, err := pickByInput(rows, id, "id"); err != nil || got["id"] != id {
+			t.Errorf("opaque ID %q changed to %v, %v", id, got, err)
+		}
 	}
+}
 
-	// ID direct match
-	result = pickByInput(rows, "abc123", "id")
-	if result == nil || result["id"] != "abc123" {
-		t.Fatalf("pick by id: got %v", result)
+func TestChoiceRejectsConflictingRowNumberAndID(t *testing.T) {
+	for _, number := range []string{"2", "２", "02"} {
+		rows := []map[string]any{{"id": number}, {"id": "other"}}
+		got, err := pickByInput(rows, number, "id")
+		if got != nil || err == nil || !strings.Contains(err.Error(), "Pass the ID as an argument") {
+			t.Errorf("conflicting choice %q selected %v, err=%v", number, got, err)
+		}
+		rows[0], rows[1] = rows[1], rows[0]
+		if got, err = pickByInput(rows, number, "id"); err != nil || got["id"] != number {
+			t.Errorf("same-row choice %q: got %v, %v", number, got, err)
+		}
 	}
-
-	// Unknown input → synthetic row with just the ID
-	result = pickByInput(rows, "unknown-id", "id")
-	if result == nil || result["id"] != "unknown-id" {
-		t.Fatalf("unknown input: got %v", result)
+	rows := []map[string]any{{"id": float64(42), "title": "Numbered"}}
+	if got, err := pickByInput(rows, "42", "id"); err != nil || got["title"] != "Numbered" {
+		t.Errorf("out-of-range exact ID: got %v, %v", got, err)
 	}
+}
 
-	// Numeric ID as float64
-	rowsFloat := []map[string]any{{"id": float64(42), "title": "Numbered"}}
-	result = pickByInput(rowsFloat, "42", "id")
-	if result == nil || result["title"] != "Numbered" {
-		t.Fatalf("float64 id: got %v", result)
-	}
-
-	// Out-of-range number → synthetic row
-	result = pickByInput(rows, "3", "id")
-	if result == nil || result["id"] != "3" {
-		t.Fatalf("out-of-range number: got %v", result)
-	}
-
-	// Zero number → synthetic row
-	result = pickByInput(rows, "0", "id")
-	if result == nil || result["id"] != "0" {
-		t.Fatalf("zero number: got %v", result)
+func TestInvalidChoiceNeverBecomesAWriteTarget(t *testing.T) {
+	rows := []map[string]any{{"id": "first"}, {"id": "second"}}
+	for _, input := range []string{
+		"0", "-1", "3", "＋３", "－１", "００", "４", "−2", "٣",
+		"2.", "1.5", "１。", "1,2", "2 1",
+		"999999999999999999999999999999999",
+	} {
+		if got, err := pickByInput(rows, input, "id"); err == nil || got != nil {
+			t.Errorf("invalid row %q would target %v", input, got)
+		}
 	}
 }
 

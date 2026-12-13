@@ -552,9 +552,9 @@ func filterHomeworkRows(rows []map[string]any, opts myHomeworkListOpts) []map[st
 // homeworkPickColumns returns the columns shown when picking a homework interactively.
 func homeworkPickColumns() []output.Column {
 	return []output.Column{
+		{Header: "Title", Key: "title"},
 		{Header: "Done", Key: "_done"},
 		{Header: "Course", Key: "section.course.namePrimary"},
-		{Header: "Title", Key: "title"},
 		{Header: "Due (Shanghai)", Key: "_due"},
 		{Header: "ID", Key: "id"},
 	}
@@ -675,7 +675,7 @@ func newCmdUpdate() *cobra.Command {
 				if !cmdutil.CanPrompt() {
 					return fmt.Errorf("homework id is required in non-interactive mode")
 				}
-				picked, err := promptHomeworkPick(cmd, myHomeworkListOpts{limit: 20}, "Pick a homework to update")
+				picked, err := promptHomeworkPick(cmd, myHomeworkListOpts{limit: 20}, "Pick an assignment to update")
 				if err != nil {
 					return err
 				}
@@ -731,7 +731,7 @@ func newCmdDelete() *cobra.Command {
 				if !cmdutil.CanPrompt() {
 					return fmt.Errorf("homework id is required in non-interactive mode")
 				}
-				picked, err := promptHomeworkPick(cmd, myHomeworkListOpts{limit: 20}, "Pick a homework to delete")
+				picked, err := promptHomeworkPick(cmd, myHomeworkListOpts{limit: 20}, "Pick an assignment to delete")
 				if err != nil {
 					return err
 				}
@@ -801,7 +801,7 @@ func newCmdCompletion(completed bool) *cobra.Command {
 				} else {
 					opts.pending = true
 				}
-				picked, err := promptHomeworkPick(cmd, opts, "Pick a homework to "+action)
+				picked, err := promptHomeworkPick(cmd, opts, "Pick an assignment to "+action)
 				if err != nil {
 					return err
 				}

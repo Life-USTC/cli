@@ -13,6 +13,66 @@ var testAnsiRe = regexp.MustCompile(`\x1b\[[0-9;]*m`)
 
 func stripANSI(s string) string { return testAnsiRe.ReplaceAllString(s, "") }
 
+func TestChoiceTableKeepsNamesAndNumbersAtBothWidths(t *testing.T) {
+	rows := []map[string]any{
+		{"title": "Review lecture 1", "priority": "medium", "id": "tk-01"},
+		{"title": "Review lecture 2", "priority": "high", "id": "tk-02"},
+		{"title": "图的最短路径", "priority": "medium", "id": "tk-03"},
+	}
+	cols := []Column{{"Title", "title"}, {"Priority", "priority"}, {"ID", "id"}}
+	for _, width := range []int{35, 36, 80} {
+		var out strings.Builder
+		choiceTableTo(&out, rows, cols, width)
+		text := stripANSI(out.String())
+		for _, line := range strings.Split(text, "\n") {
+			if displayWidth(line) > width {
+				t.Errorf("line %q exceeds %d columns", line, width)
+			}
+		}
+		for _, row := range rows {
+			if len(row) != 3 || !strings.Contains(text, row["title"].(string)) || !strings.Contains(text, row["id"].(string)) {
+				t.Errorf("source changed or content lost: %v in %q", row, text)
+			}
+		}
+		if width == 35 && !strings.Contains(text, "2. Review lecture 2\n   Priority high · ID tk-02") {
+			t.Errorf("expected numbered, wrapped choices in %q", text)
+		}
+		if width >= 36 && (!strings.HasPrefix(text, "#  TITLE") || !strings.Contains(text, "3  图的最短路径")) {
+			t.Errorf("expected a numbered table in %q", text)
+		}
+	}
+}
+
+func TestChoiceLabelsStayLiteralWithoutAddingRows(t *testing.T) {
+	rows := []map[string]any{
+		{"filename": "notes\n2. more", "id": "file-1"},
+		{"filename": "2027-01-08T05:22:00Z", "id": "file-2"},
+	}
+	var out strings.Builder
+	choiceTableTo(&out, rows, []Column{{"Filename", "filename"}, {"ID", "id"}}, 80)
+	text := stripANSI(out.String())
+	if strings.Count(text, "\n") != 3 || !strings.Contains(text, "notes 2. more") || !strings.Contains(text, "2027-01-08T05:22:00Z") {
+		t.Errorf("changed label or extra row in %q", text)
+	}
+}
+
+func TestChoiceTableWrapsLongNamesAndIDs(t *testing.T) {
+	name := strings.Repeat("数学复习", 7) + ".pdf"
+	id := strings.Repeat("a1234", 12)
+	var out strings.Builder
+	choiceTableTo(&out, []map[string]any{{"filename": name, "id": id}}, []Column{{"Filename", "filename"}, {"ID", "id"}}, 40)
+	text := stripANSI(out.String())
+	for _, line := range strings.Split(text, "\n") {
+		if displayWidth(line) > 40 {
+			t.Errorf("line %q exceeds 40 columns", line)
+		}
+	}
+	joined := strings.Join(strings.Fields(text), "")
+	if joined != "1."+name+"ID"+id {
+		t.Fatalf("filename or ID lost in %q", text)
+	}
+}
+
 func TestWrapValueKeepsTheContinuationUnderItsLabel(t *testing.T) {
 	for _, tc := range []struct {
 		value, want string
