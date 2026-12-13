@@ -21,6 +21,10 @@ life-ustc account login
 life-ustc workspace todo --pending
 ```
 
+用 `life-ustc account session` 查看当前服务器和登录状态。退出其他服务器时，使用 `life-ustc account logout --server https://example.com --json`。结果中的 `removed` 表示是否移除了该服务器的本地登录信息。
+
+`account token` 会输出访问令牌。加 `--json` 时仅返回 `accessToken` 字段。请勿把令牌写到日志或聊天记录。
+
 客户端会在执行命令前检查 `--format` 和 `--jq` 的语法及函数名。依赖返回值的筛选错误仍可能发生在请求完成后，重试写入前请先核对结果。
 
 ## 离线查询命令
