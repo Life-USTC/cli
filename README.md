@@ -280,6 +280,9 @@ life-ustc workspace bus-preferences get
 考试显示 `TBD` 表示尚未公布时刻，`…–14:30` 表示只公布了结束时间。
 脚本读取 `--json` 时，若 `hasTime` 为 `false`，`at` 只标识日期，不能当作零点开考。
 
+日历里的待办有完整链接时，用同一账号在浏览器打开，即可查看对应条目，即使存在同名待办。
+旧版服务未提供目标 ID 时，仍显示列表路径。`--json` 和 `--jq` 保留服务端返回的 `url` 与 `target`。
+
 `workspace exam` 默认遍历所有分页，包含已订阅教学班的历史、跨学期及日期未知考试；
 可用 `--semester-id`、`--date-from`、`--date-to` 筛选，或用
 `--include-date-unknown=false` 排除日期未知考试。显式传入 `--page` 或 `--limit` 只取一页。

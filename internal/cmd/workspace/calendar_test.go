@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -53,7 +54,7 @@ func TestCalendarOutputPreservesMachineDataAndWideRows(t *testing.T) {
 			t.Fatal(err)
 		}
 		list := cmdutil.NewListResult(raw, "data")
-		printEvents := func() error { return outputCalendarEvents(list) }
+		printEvents := func() error { return outputCalendarEvents("https://fixture.invalid/", list) }
 		text := specification.Capture(t, "table", printEvents)
 		for _, want := range []string{title, "2027-01-01 TBD", "CS3001.01 (TA)", "3A101", "/workspace/exams"} {
 			if text.Err != nil || !strings.Contains(text.Output, want) {
@@ -70,6 +71,51 @@ func TestCalendarOutputPreservesMachineDataAndWideRows(t *testing.T) {
 		})
 		if filtered.Err != nil || filtered.Output != "false\n" {
 			t.Fatalf("unexpected jq output %q, error %v", filtered.Output, filtered.Err)
+		}
+	}
+}
+
+func TestCalendarTodoLinksFollowTheSelectedTask(t *testing.T) {
+	t.Setenv("LIFE_USTC_CONFIG_DIR", t.TempDir())
+	const otherID = "draft +&?#/% 中文"
+	var reads atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		reads.Add(1)
+		if r.Method != http.MethodGet || r.URL.Path != "/school/api/workspace/calendar/events" || r.URL.Query().Has("todo") {
+			t.Errorf("unexpected request %s %s", r.Method, r.URL)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"data":[
+			{"id":"event-1","type":"todo_due","title":"Draft","url":"/workspace/todos","target":{"kind":"todo","id":"first"}},
+			{"id":"event-2","type":"todo_due","title":"Draft","url":"/workspace/todos","target":{"kind":"todo","id":"draft +&?#/% 中文"}},
+			{"id":"todo-legacy","type":"todo_due","title":"Legacy","url":"/workspace/todos"},
+			{"id":"event-4","type":"todo_due","title":"Blank","url":"/workspace/todos","target":{"kind":"todo","id":" "}},
+			{"id":"event-5","type":"todo_due","title":"Other target","url":"/workspace/todos","target":{"kind":"exam","id":"mismatch"}},
+			{"id":"event-6","type":"exam","title":"Other event","url":"/workspace/todos","target":{"kind":"todo","id":"mismatch"}},
+			{"id":"event-7","type":"todo_due","title":"Other site","url":"https://other.invalid/list","target":{"kind":"todo","id":"private"}}
+		],"pagination":{"page":1,"pageSize":100,"total":7,"totalPages":1}}`))
+	}))
+	defer server.Close()
+	base := server.URL + "/school"
+	if err := config.SaveCredentials(base, &config.Credential{AccessToken: "fixture", ExpiresAt: float64(time.Now().Add(time.Hour).Unix())}); err != nil {
+		t.Fatal(err)
+	}
+	for _, format := range []string{"table", "json"} {
+		got := specification.Execute(t, newCmdCalendar(), specification.Input{ServerURL: base + "/", Arguments: []string{"events"}, Format: format})
+		if got.Err != nil || reads.Swap(0) != 1 {
+			t.Fatalf("%s expected one calendar read, got %v", format, got.Err)
+		}
+		if format == "json" {
+			if strings.Contains(got.Output, "#todo=") || !strings.Contains(got.Output, otherID) || strings.Count(got.Output, `"url": "/workspace/todos"`) != 6 {
+				t.Errorf("calendar JSON changed: %s", got.Output)
+			}
+			continue
+		}
+		link := base + "/workspace/todos#todo="
+		if strings.Count(got.Output, "#todo=") != 2 || !strings.Contains(got.Output, link+"first") ||
+			!strings.Contains(got.Output, link+url.QueryEscape(otherID)) || !strings.Contains(got.Output, "https://other.invalid/list") ||
+			strings.Contains(got.Output, "private") || strings.Contains(got.Output, "mismatch") {
+			t.Errorf("incorrect Todo destinations: %s", got.Output)
 		}
 	}
 }

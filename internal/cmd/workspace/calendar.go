@@ -36,7 +36,8 @@ for a custom range of up to 366 days. Dates include the entire day. Times
 without an offset use Shanghai time.
 
 TBD means the clock is unpublished. An ellipsis (…) marks an unknown exam
-start or end. JSON retains the original timestamps and hasTime flag.
+start or end. Open a Todo deadline link while signed in to the same account
+to see that task. JSON retains the original timestamps, hasTime and target.
 
 By default every page is fetched. Use --page or --limit for a single page.`,
 		Example: `  life-ustc workspace calendar events --date-from 2027-01-01 --date-to 2027-01-01
@@ -69,7 +70,7 @@ func runCalendarEvents(cmd *cobra.Command, opts calendarEventOpts) error {
 	if err != nil {
 		return err
 	}
-	return outputCalendarEvents(cmdutil.NewListResult(data, "data"))
+	return outputCalendarEvents(client.Server, cmdutil.NewListResult(data, "data"))
 }
 
 func buildCalendarEventParams(cmd *cobra.Command, opts calendarEventOpts) (url.Values, error) {
@@ -135,7 +136,7 @@ func fetchCalendarPage(ctx context.Context, client *api.TypedClient, query url.V
 	return api.ParseResponse[openapi.PersonalCalendarPageSchema](client.GetApiWorkspaceCalendarEvents(ctx, &params))
 }
 
-func outputCalendarEvents(list cmdutil.ListResult) error {
+func outputCalendarEvents(server string, list cmdutil.ListResult) error {
 	if output.IsJSON() {
 		return output.JSON(list.Raw)
 	}
@@ -146,7 +147,7 @@ func outputCalendarEvents(list cmdutil.ListResult) error {
 			"type":  calendarEventLabel(event["type"]),
 			"title": event["title"],
 			"place": event["location"],
-			"url":   event["url"],
+			"url":   calendarEventURL(server, event),
 			"ref":   calendarReference(event),
 		}
 	}
@@ -177,6 +178,21 @@ func outputCalendarEvents(list cmdutil.ListResult) error {
 			}
 		}
 	})
+}
+
+func calendarEventURL(server string, event map[string]any) string {
+	link, _ := event["url"].(string)
+	if event["type"] != "todo_due" || link != "/workspace/todos" {
+		return link
+	}
+	target := cmdutil.AsMap(event["target"])
+	id, _ := target["id"].(string)
+	if target["kind"] != "todo" || strings.TrimSpace(id) == "" {
+		return link
+	}
+	// Match the Web calendar. Only add the private selection to our own
+	// workspace's fragment, leaving the HTTP request and API URL unchanged.
+	return strings.TrimRight(server, "/") + link + "#todo=" + url.QueryEscape(id)
 }
 
 func calendarEventLabel(value any) string {
