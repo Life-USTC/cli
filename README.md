@@ -93,7 +93,7 @@ life-ustc workspace schedule --date-from 2026-12-14 --date-to 2026-12-20 --start
 
 ### 其他常用命令
 
-第二课堂的 `--active true` 筛选校方报名列表，`false` 筛选历史列表。请在活动详情核对报名时间和要求。按日、周或月查看活动时也可用 `--module` 和 `--activity-level`。
+第二课堂的 `--active true` 筛选校方报名列表，`false` 筛选历史列表。活动时间和报名窗口按上海时间分开显示。`--time-basis registration` 按报名时间筛选，并把报名窗口排在前面。请在活动详情核对报名要求。按日、周或月查看活动时也可用 `--module` 和 `--activity-level`。
 
 下载教学班日历或上传文件时，默认直接输出文件内容。用 `-o 文件名` 保存到本地，下载成功后才会替换已有文件。加 `--json` 查看保存路径和字节数，也可用 `--jq .path` 取路径。
 
