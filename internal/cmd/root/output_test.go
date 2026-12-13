@@ -55,8 +55,8 @@ func TestOutputOptionsAreValidatedBeforeWrites(t *testing.T) {
 func TestHelpUsesCurrentPathsAndRelatedCommands(t *testing.T) {
 	cmd := NewCmdRoot()
 	var rootHelp, leafHelp strings.Builder
-	renderHelp(&rootHelp, cmd)
-	renderHelp(&leafHelp, findCommand(cmd, "catalog", "bus", "next"))
+	helpWriter{Writer: &rootHelp}.render(cmd)
+	helpWriter{Writer: &leafHelp}.render(findCommand(cmd, "catalog", "bus", "next"))
 	for _, example := range []string{"life-ustc catalog semester current", "life-ustc api catalog/semesters/current --jq '.id'", "life-ustc account login"} {
 		if !strings.Contains(rootHelp.String(), example) {
 			t.Errorf("missing example %q", example)
