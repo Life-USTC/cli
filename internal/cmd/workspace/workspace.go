@@ -85,7 +85,7 @@ func getOverview(cmd *cobra.Command) (any, error) {
 		return nil, err
 	}
 	return api.ParseResponse[openapi.CompactOverviewResponseSchema](
-		c.WorkspaceOverviewGet(api.Ctx(), &openapi.WorkspaceOverviewGetParams{}),
+		c.WorkspaceOverviewGet(cmd.Context(), &openapi.WorkspaceOverviewGetParams{}),
 	)
 }
 

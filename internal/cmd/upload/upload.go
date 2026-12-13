@@ -134,7 +134,7 @@ func newCmdRename() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			_, err = api.ParseResponse[openapi.UploadRenameResponseSchema](c.UpdateUpload(api.Ctx(), args[0], openapi.UpdateUploadJSONRequestBody{Filename: filename}))
+			_, err = api.ParseResponse[openapi.UploadRenameResponseSchema](c.UpdateUpload(cmd.Context(), args[0], openapi.UpdateUploadJSONRequestBody{Filename: filename}))
 			if err != nil {
 				return err
 			}
@@ -192,7 +192,7 @@ func newCmdDelete() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			data, err := api.ParseResponse[openapi.UploadDeleteResponseSchema](c.DeleteUpload(api.Ctx(), id))
+			data, err := api.ParseResponse[openapi.UploadDeleteResponseSchema](c.DeleteUpload(cmd.Context(), id))
 			if err != nil {
 				return err
 			}

@@ -1,6 +1,7 @@
 package room
 
 import (
+	"context"
 	"fmt"
 	"github.com/Life-USTC/client-core/server/openapi"
 	"strings"
@@ -41,7 +42,7 @@ func newCmdMap() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			data, err := fetchRoomMap(client, code)
+			data, err := fetchRoomMap(cmd.Context(), client, code)
 			if err != nil {
 				return err
 			}
@@ -57,8 +58,8 @@ func newCmdMap() *cobra.Command {
 	}
 }
 
-func fetchRoomMap(client *api.TypedClient, code string) (any, error) {
-	return api.ParseResponse[openapi.RoomMapResponseSchema](client.CatalogRoomsMap(api.Ctx(), code))
+func fetchRoomMap(ctx context.Context, client *api.TypedClient, code string) (any, error) {
+	return api.ParseResponse[openapi.RoomMapResponseSchema](client.CatalogRoomsMap(ctx, code))
 }
 
 func normalizeRoomCode(value string) (string, error) {

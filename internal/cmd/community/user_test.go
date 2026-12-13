@@ -23,7 +23,7 @@ func TestFetchUserUsesIdentifierAndKeepsProfileFields(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	data, err := fetchUser(client, "alice")
+	data, err := fetchUser(t.Context(), client, "alice")
 	if err != nil {
 		t.Fatal(err)
 	}

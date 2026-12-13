@@ -334,7 +334,7 @@ func TestSchedulesResponseDecodesArrayAndPaginatedContracts(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			data, err := api.ParseResponse[openapi.SectionSchedulesReadResponseSchema](client.GetSectionSchedules(api.Ctx(), 12345, &tc.params))
+			data, err := api.ParseResponse[openapi.SectionSchedulesReadResponseSchema](client.GetSectionSchedules(t.Context(), 12345, &tc.params))
 			if err != nil {
 				t.Fatal(err)
 			}

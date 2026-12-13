@@ -34,7 +34,7 @@ func newCmdPreferences() *cobra.Command {
 				return err
 			}
 			rawData, err := api.ParseResponse[openapi.BusPreferenceResponseSchema](
-				c.WorkspaceBusPreferencesGet(api.Ctx()),
+				c.WorkspaceBusPreferencesGet(cmd.Context()),
 			)
 			if err != nil {
 				return err
@@ -75,7 +75,7 @@ func newCmdSetPreferences() *cobra.Command {
 			}
 			var body openapi.WorkspaceBusPreferencesSetJSONRequestBody
 			if !update.complete() {
-				existing, err := api.ReadTypedResponse[openapi.BusPreferenceResponseSchema](c.WorkspaceBusPreferencesGet(api.Ctx()))
+				existing, err := api.ReadTypedResponse[openapi.BusPreferenceResponseSchema](c.WorkspaceBusPreferencesGet(cmd.Context()))
 				if err != nil {
 					return fmt.Errorf("could not read saved bus preferences. No changes sent: %w", err)
 				}
@@ -85,7 +85,7 @@ func newCmdSetPreferences() *cobra.Command {
 				}
 			}
 			update.apply(&body)
-			saved, err := api.ReadTypedResponse[openapi.BusPreferenceResponseSchema](c.WorkspaceBusPreferencesSet(api.Ctx(), body))
+			saved, err := api.ReadTypedResponse[openapi.BusPreferenceResponseSchema](c.WorkspaceBusPreferencesSet(cmd.Context(), body))
 			const check = "Run 'life-ustc workspace bus-preferences get' before retrying"
 			if err != nil {
 				return fmt.Errorf("could not confirm bus preferences: %w. %s", err, check)

@@ -26,7 +26,7 @@ func NewCmdProfile() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			data, err := api.ParseResponse[openapi.MeResponseSchema](c.AccountProfileGet(api.Ctx()))
+			data, err := api.ParseResponse[openapi.MeResponseSchema](c.AccountProfileGet(cmd.Context()))
 			if err != nil {
 				return err
 			}

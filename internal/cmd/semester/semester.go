@@ -53,7 +53,7 @@ func runSemesterList(cmd *cobra.Command, opts semesterListOpts) error {
 	params := &openapi.ListSemestersParams{}
 	params.Page = cmdutil.Int64PtrIfPositive(opts.page)
 	params.PageSize = cmdutil.Int64PtrIfPositive(opts.limit)
-	data, err := api.ParseResponse[openapi.PaginatedSemesterResponseSchema](c.ListSemesters(api.Ctx(), params))
+	data, err := api.ParseResponse[openapi.PaginatedSemesterResponseSchema](c.ListSemesters(cmd.Context(), params))
 	if err != nil {
 		return err
 	}
@@ -93,7 +93,7 @@ func newCmdCurrent() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			data, err := api.ParseResponse[openapi.SemesterSchema](c.GetCurrentSemester(api.Ctx()))
+			data, err := api.ParseResponse[openapi.SemesterSchema](c.GetCurrentSemester(cmd.Context()))
 			if err != nil {
 				return err
 			}

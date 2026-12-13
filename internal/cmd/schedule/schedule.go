@@ -101,7 +101,7 @@ func newCatalogSchedule(use string) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			data, err := api.ParseResponse[openapi.PaginatedScheduleResponseSchema](c.ListSchedules(api.Ctx(), params))
+			data, err := api.ParseResponse[openapi.PaginatedScheduleResponseSchema](c.ListSchedules(cmd.Context(), params))
 			if err != nil {
 				return err
 			}
@@ -168,7 +168,7 @@ func NewCmdWorkspaceSchedule() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			data, err := api.ParseResponse[openapi.SubscribedSchedulesResponseSchema](c.WorkspaceScheduleList(api.Ctx(), params))
+			data, err := api.ParseResponse[openapi.SubscribedSchedulesResponseSchema](c.WorkspaceScheduleList(cmd.Context(), params))
 			if err != nil {
 				return err
 			}

@@ -1,6 +1,7 @@
 package publication
 
 import (
+	"context"
 	"fmt"
 	"regexp"
 	"strings"
@@ -181,7 +182,7 @@ func newCmdGet() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			data, err := fetchGet(client, id)
+			data, err := fetchGet(cmd.Context(), client, id)
 			if err != nil {
 				return err
 			}
@@ -222,6 +223,6 @@ func newCmdGet() *cobra.Command {
 	}
 }
 
-func fetchGet(client *api.TypedClient, id string) (any, error) {
-	return api.ParseResponse[openapi.PublicPublicationDetailSchema](client.GetApiPublicationsId(api.Ctx(), id))
+func fetchGet(ctx context.Context, client *api.TypedClient, id string) (any, error) {
+	return api.ParseResponse[openapi.PublicPublicationDetailSchema](client.GetApiPublicationsId(ctx, id))
 }

@@ -206,7 +206,7 @@ func newCmdSectionCreate() *cobra.Command {
 				return err
 			}
 			data, err := api.ParseResponse[openapi.HomeworkCreateResponseSchema](
-				c.CommunitySectionHomeworkCreate(api.Ctx(), body),
+				c.CommunitySectionHomeworkCreate(cmd.Context(), body),
 			)
 			if err != nil {
 				return err
@@ -254,7 +254,7 @@ func loadSubscribedSections(cmd *cobra.Command) ([]map[string]any, error) {
 	if err != nil {
 		return nil, err
 	}
-	data, err := api.ParseResponse[openapi.CurrentCalendarSubscriptionResponseSchema](c.GetCurrentCalendarSubscription(api.Ctx()))
+	data, err := api.ParseResponse[openapi.CurrentCalendarSubscriptionResponseSchema](c.GetCurrentCalendarSubscription(cmd.Context()))
 	if err == nil {
 		m := cmdutil.AsMap(data)
 		sub, _ := m["subscription"].(map[string]any)
@@ -669,7 +669,7 @@ func newCmdUpdate() *cobra.Command {
 				return err
 			}
 			data, err := api.ParseResponse[openapi.HomeworkUpdateResponseSchema](
-				c.CommunitySectionHomeworkUpdate(api.Ctx(), id, body),
+				c.CommunitySectionHomeworkUpdate(cmd.Context(), id, body),
 			)
 			if err != nil {
 				return err
@@ -733,7 +733,7 @@ func newCmdDelete() *cobra.Command {
 				return err
 			}
 			data, err := api.ParseResponse[openapi.SuccessResponseSchema](
-				c.CommunitySectionHomeworkDelete(api.Ctx(), id),
+				c.CommunitySectionHomeworkDelete(cmd.Context(), id),
 			)
 			if err != nil {
 				return err
@@ -812,7 +812,7 @@ func setHomeworksCompleted(cmd *cobra.Command, ids []string, rows []map[string]a
 		items[i].HomeworkId = id
 	}
 	body := openapi.PutApiHomeworksCompletionsJSONRequestBody{Items: items}
-	data, err := api.ParseResponse[openapi.HomeworkCompletionBatchResponseSchema](c.PutApiHomeworksCompletions(api.Ctx(), body))
+	data, err := api.ParseResponse[openapi.HomeworkCompletionBatchResponseSchema](c.PutApiHomeworksCompletions(cmd.Context(), body))
 	if err != nil {
 		return err
 	}

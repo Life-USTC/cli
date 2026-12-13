@@ -6,7 +6,6 @@
 package api
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -151,9 +150,4 @@ func ReadResponse(resp *http.Response, err error) ([]byte, string, error) {
 
 func IsJSONContentType(contentType string) bool {
 	return coreserver.IsJSONContentType(contentType)
-}
-
-// Ctx returns a background context (convenience for CLI commands).
-func Ctx() context.Context {
-	return context.Background()
 }

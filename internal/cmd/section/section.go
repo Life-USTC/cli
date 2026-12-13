@@ -2,6 +2,7 @@ package section
 
 import (
 	"bytes"
+	"context"
 	"fmt"
 	"regexp"
 	"strconv"
@@ -123,7 +124,7 @@ func runSectionList(cmd *cobra.Command, opts sectionListOpts) error {
 				next.Search = result.Search
 				next.Limit = result.Limit
 				next.Page = result.Page
-				list, err := fetchSectionList(c, next)
+				list, err := fetchSectionList(cmd.Context(), c, next)
 				if err != nil {
 					return tui.TableResult{}, err
 				}
@@ -137,14 +138,14 @@ func runSectionList(cmd *cobra.Command, opts sectionListOpts) error {
 	if err != nil {
 		return err
 	}
-	list, err := fetchSectionList(c, opts)
+	list, err := fetchSectionList(cmd.Context(), c, opts)
 	if err != nil {
 		return err
 	}
 	return output.OutputList(list.Raw, list.Rows, sectionListColumns(), list.Total, list.Page)
 }
 
-func fetchSectionList(c *api.TypedClient, opts sectionListOpts) (cmdutil.ListResult, error) {
+func fetchSectionList(ctx context.Context, c *api.TypedClient, opts sectionListOpts) (cmdutil.ListResult, error) {
 	params := openapi.ListSectionsParams{Locale: opts.locale}
 	params.CourseId = opts.courseID.Optional()
 	params.CourseJwId = opts.courseJWID.Optional()
@@ -158,7 +159,7 @@ func fetchSectionList(c *api.TypedClient, opts sectionListOpts) (cmdutil.ListRes
 	params.JwIds = cmdutil.StringPtrIfSet(opts.jwIDs.String())
 	params.Page = cmdutil.Int64PtrIfPositive(opts.Page)
 	params.PageSize = cmdutil.Int64PtrIfPositive(opts.Limit)
-	data, err := api.ParseResponse[openapi.PaginatedSectionResponseSchema](c.ListSections(api.Ctx(), &params))
+	data, err := api.ParseResponse[openapi.PaginatedSectionResponseSchema](c.ListSections(ctx, &params))
 	if err != nil {
 		return cmdutil.ListResult{}, err
 	}
@@ -232,7 +233,7 @@ func runSectionView(cmd *cobra.Command, id string) error {
 	if err != nil {
 		return err
 	}
-	data, err := api.ParseResponse[openapi.SectionDetailSchema](c.GetSection(api.Ctx(), jwID, &openapi.GetSectionParams{Locale: locale}))
+	data, err := api.ParseResponse[openapi.SectionDetailSchema](c.GetSection(cmd.Context(), jwID, &openapi.GetSectionParams{Locale: locale}))
 	if err != nil {
 		return err
 	}
@@ -324,7 +325,7 @@ func newCmdSchedules() *cobra.Command {
 				DateFrom: cmdutil.StringPtrIfSet(from),
 				DateTo:   cmdutil.StringPtrIfSet(to),
 			}
-			data, err := api.ParseResponse[openapi.SectionSchedulesReadResponseSchema](c.GetSectionSchedules(api.Ctx(), jwID, params))
+			data, err := api.ParseResponse[openapi.SectionSchedulesReadResponseSchema](c.GetSectionSchedules(cmd.Context(), jwID, params))
 			if err != nil {
 				return err
 			}
@@ -413,7 +414,7 @@ func newCmdMatchCodes() *cobra.Command {
 				}
 				body.SemesterId = &semesterIDUnion
 			}
-			data, err := api.ParseResponse[openapi.MatchSectionCodesResponseSchema](c.MatchSectionCodes(api.Ctx(), body))
+			data, err := api.ParseResponse[openapi.MatchSectionCodesResponseSchema](c.MatchSectionCodes(cmd.Context(), body))
 			if err != nil {
 				return err
 			}

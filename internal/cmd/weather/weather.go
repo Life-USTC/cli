@@ -1,6 +1,7 @@
 package weather
 
 import (
+	"context"
 	"fmt"
 	"strings"
 
@@ -40,7 +41,7 @@ func NewCmdWeather() *cobra.Command {
 				return err
 			}
 			key := openapi.CatalogWeatherGetParamsLocationKey(locationKey)
-			data, err := fetchWeather(client, &openapi.CatalogWeatherGetParams{LocationKey: &key})
+			data, err := fetchWeather(cmd.Context(), client, &openapi.CatalogWeatherGetParams{LocationKey: &key})
 			if err != nil {
 				return err
 			}
@@ -51,8 +52,8 @@ func NewCmdWeather() *cobra.Command {
 	return cmd
 }
 
-func fetchWeather(client *api.TypedClient, params *openapi.CatalogWeatherGetParams) (any, error) {
-	return api.ParseResponse[openapi.WeatherSnapshotResponseSchema](client.CatalogWeatherGet(api.Ctx(), params))
+func fetchWeather(ctx context.Context, client *api.TypedClient, params *openapi.CatalogWeatherGetParams) (any, error) {
+	return api.ParseResponse[openapi.WeatherSnapshotResponseSchema](client.CatalogWeatherGet(ctx, params))
 }
 
 func validateLocationKey(value string) error {
