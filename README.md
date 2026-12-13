@@ -125,6 +125,17 @@ life-ustc account client activity --limit 20
 life-ustc community user get <username-or-id>
 ```
 
+### 搜索新闻与活动
+
+用引号把多个关键词放在一起，最多可同时匹配六个不同的词。单独输入常用简称「计院」也能匹配「计算机学院」。新闻公告可按标题、摘要或来源网址搜索。第二课堂可按活动名称、地点或组织方搜索。
+
+```bash
+life-ustc catalog publication --query "计院 讲座" --limit 5
+life-ustc catalog young-event --search "摄影 图书馆" --limit 5
+```
+
+在新闻公告列表中复制 `ID`，用 `catalog publication get <publication-id>` 打开详情。若只看指定来源，可重复使用 `--source` 或用逗号分隔多个来源编号。
+
 ### Young 通知
 
 登录后先查看未读通知，将要处理的那条通知的 `Notification ID` 保存到变量 `notification_id`。同一条通知中的 `Young ID` 是活动编号，`Organizer ID` 是主办方编号。
