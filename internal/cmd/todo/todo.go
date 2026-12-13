@@ -583,7 +583,7 @@ func newCmdUpdate() *cobra.Command {
 			} else if due != "" {
 				patch["dueAt"] = strings.TrimSpace(due)
 			}
-			if completed || notCompleted {
+			if cmd.Flags().Changed("completed") || notCompleted {
 				patch["completed"] = completed
 			}
 			if len(patch) == 0 {
@@ -617,11 +617,16 @@ func newCmdUpdate() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			data, err := api.ParseResponse[openapi.TodoUpdateResponseSchema](c.UpdateTodoWithBody(cmd.Context(), id, "application/json", bytes.NewReader(body)))
+			data, err := api.ReadTypedResponse[openapi.TodoUpdateResponseSchema](
+				c.UpdateTodoWithBody(cmd.Context(), id, "application/json", bytes.NewReader(body)),
+			)
 			if err != nil {
 				return err
 			}
-			return reportTodoWrite(data, "Todo updated.")
+			if !data.Success || data.Todo.Id != id {
+				return unconfirmedTodo()
+			}
+			return cmdutil.WriteResult(data, "Todo updated.")
 		},
 	}
 	cmd.Flags().StringVarP(&title, "title", "t", "", "Title")
@@ -630,8 +635,8 @@ func newCmdUpdate() *cobra.Command {
 	cmd.Flags().StringVar(&priority, "priority", "", "Priority (low, medium, high)")
 	cmd.Flags().StringVar(&due, "due", "", "Due date (YYYY-MM-DD), Shanghai local time, or RFC3339 timestamp")
 	cmd.Flags().BoolVar(&clearDue, "clear-due", false, "Remove the deadline")
-	cmd.Flags().BoolVar(&completed, "completed", false, "Mark completed")
-	cmd.Flags().BoolVar(&notCompleted, "not-completed", false, "Mark not completed")
+	cmd.Flags().BoolVar(&completed, "completed", false, "Mark complete. Use --completed=false to reopen")
+	cmd.Flags().BoolVar(&notCompleted, "not-completed", false, "Reopen the todo. Set to false to skip this flag")
 	return cmd
 }
 
@@ -677,11 +682,14 @@ func newCmdDelete() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			data, err := api.ParseResponse[openapi.SuccessResponseSchema](c.DeleteTodo(cmd.Context(), id))
+			data, err := api.ReadTypedResponse[openapi.SuccessResponseSchema](c.DeleteTodo(cmd.Context(), id))
 			if err != nil {
 				return err
 			}
-			return reportTodoWrite(data, fmt.Sprintf("Deleted: %s", label))
+			if !data.Success {
+				return unconfirmedTodo()
+			}
+			return cmdutil.WriteResult(data, fmt.Sprintf("Deleted: %s", label))
 		},
 	}
 	cmd.Flags().BoolVarP(&yes, "yes", "y", false, "Skip confirmation (required for scripts)")
