@@ -160,6 +160,19 @@ life-ustc community comment create --target-type section --section-jw-id 178547 
 
 使用内部编号时，改用 `--target-id`。评价某位教师在特定班级的授课时，选择 `--target-type section-teacher`，配合 `--section-jw-id` 与 `--teacher-id`。若提交后未收到确认，先查看原讨论再决定是否重试。
 
+### 共建简介
+
+按教学班或课程的教务编号查看简介和修订记录。编辑前先核对目标，发布的简介和修订记录对其他人可见。
+
+```bash
+life-ustc community description get --target-type section --section-jw-id 178547
+life-ustc community description get --target-type course --course-jw-id 139530 --jq '.description.content'
+```
+
+登录后可用 `community description set`，沿用相同的目标参数并加上 `--content`。每次只指定一个编号。已有内部编号时使用 `--target-id`。服务端先按 4,000 个 UTF-16 代码单元校验 Markdown，再去除首尾空白。传入空字符串或全空白内容会清空正文。
+
+使用 `--json` 查看保存结果，`id` 是简介编号，`updated` 为 `true` 表示更新已有简介，为 `false` 表示首次创建。也可以用 `--jq '.id'` 获取编号。若结果无法确认，先重新查看简介和修订记录，再决定是否重试。
+
 ### 校车
 
 校车站点编号与教务校区编号不同，请先用 `catalog bus campuses` 查看。

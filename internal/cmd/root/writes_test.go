@@ -105,6 +105,8 @@ func TestInvalidHomeworkAndDeleteTargetsStopBeforeRequests(t *testing.T) {
 		{"community", "section-homework", "delete", " ", "--yes"},
 		{"workspace", "upload", "delete", " ", "--yes"},
 		{"community", "comment", "delete", "a", " a ", "--yes"},
+		{"community", "description", "set", "--target-type", "section", "--target-id", "", "--content", "Text"},
+		{"community", "description", "set", "--target-type", "course", "--section-jw-id", "7", "--content", "Text"},
 	}
 	for _, signedIn := range []bool{false, true} {
 		if signedIn {
@@ -119,6 +121,33 @@ func TestInvalidHomeworkAndDeleteTargetsStopBeforeRequests(t *testing.T) {
 	}
 	if calls.Load() != 0 {
 		t.Fatalf("invalid input sent %d requests", calls.Load())
+	}
+}
+
+func TestDescriptionJQReadsTheReceiptWithoutRepeatingWrites(t *testing.T) {
+	t.Setenv("LIFE_USTC_CONFIG_DIR", t.TempDir())
+	var calls atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		if r.Method != http.MethodPost || r.URL.Path != "/api/community/descriptions" {
+			t.Errorf("unexpected %s %s", r.Method, r.URL)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"id":"description-1","updated":false}`)
+	}))
+	defer server.Close()
+	saveTestCredentials(t, server.URL)
+	for _, tc := range []struct{ filter, want, wantErr string }{
+		{".id", "description-1", ""},
+		{".updated", "false", ""},
+		{`error("fixture")`, "", "before retrying"},
+	} {
+		args := []string{"community", "description", "set", "--target-type", "section", "--section-jw-id", "178547", "--content", "Text", "--jq", tc.filter, "--server", server.URL}
+		before := calls.Load()
+		got := specification.Execute(t, NewCmdRoot(), specification.Input{Arguments: args})
+		if calls.Load() != before+1 || strings.TrimSpace(got.Output) != tc.want || (got.Err == nil) != (tc.wantErr == "") || (got.Err != nil && !strings.Contains(got.Err.Error(), tc.wantErr)) {
+			t.Errorf("--jq %q returned %+v, calls=%d", tc.filter, got, calls.Load()-before)
+		}
 	}
 }
 
