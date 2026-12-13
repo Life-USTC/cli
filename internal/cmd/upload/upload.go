@@ -3,7 +3,6 @@ package upload
 import (
 	"context"
 	"fmt"
-	"io"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -199,42 +198,32 @@ func newCmdDelete() *cobra.Command {
 }
 
 func newCmdDownload() *cobra.Command {
-	var outFile string
+	var download cmdutil.DownloadOptions
 	cmd := &cobra.Command{
 		Use:     "download <upload-id>",
 		Aliases: []string{"dl"},
 		Short:   "Download a file",
 		Args:    cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			id := strings.TrimSpace(args[0])
+			if id == "" {
+				return fmt.Errorf("upload ID cannot be blank")
+			}
+			if err := download.Validate(cmd); err != nil {
+				return err
+			}
 			c, err := api.NewTypedClient(cmdutil.ServerFromCmd(cmd), true)
 			if err != nil {
 				return err
 			}
-			resp, err := c.DownloadUpload(api.Ctx(), args[0])
+			resp, err := c.DownloadUpload(cmd.Context(), id)
 			if err != nil {
 				return err
 			}
-			defer func() { _ = resp.Body.Close() }()
-			if resp.StatusCode >= 400 {
-				errBody, _ := io.ReadAll(resp.Body)
-				return fmt.Errorf("download failed: HTTP %d: %s", resp.StatusCode, string(errBody))
-			}
-			data, err := io.ReadAll(resp.Body)
-			if err != nil {
-				return err
-			}
-			if outFile != "" {
-				if err := os.WriteFile(outFile, data, 0o644); err != nil {
-					return err
-				}
-				output.Success(fmt.Sprintf("Saved to %s", outFile))
-			} else {
-				_, _ = os.Stdout.Write(data)
-			}
-			return nil
+			return download.Save(resp, nil)
 		},
 	}
-	cmd.Flags().StringVarP(&outFile, "output", "o", "", "Save to file")
+	download.AddFlags(cmd)
 	return cmd
 }
 

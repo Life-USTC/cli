@@ -1,9 +1,8 @@
 package section
 
 import (
+	"bytes"
 	"fmt"
-	"io"
-	"os"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -280,7 +279,7 @@ func newCmdSchedules() *cobra.Command {
 }
 
 func newCmdCalendar() *cobra.Command {
-	var outFile string
+	var download cmdutil.DownloadOptions
 	cmd := &cobra.Command{
 		Use:   "calendar <jw-id>",
 		Short: "Download ICS calendar for a section",
@@ -290,32 +289,34 @@ func newCmdCalendar() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			if err := download.Validate(cmd); err != nil {
+				return err
+			}
 			c, err := api.NewTypedClient(cmdutil.ServerFromCmd(cmd), false)
 			if err != nil {
 				return err
 			}
-			resp, err := c.GetSectionCalendar(api.Ctx(), jwID)
+			resp, err := c.GetSectionCalendar(cmd.Context(), jwID)
 			if err != nil {
 				return err
 			}
-			defer func() { _ = resp.Body.Close() }()
-			body, err := io.ReadAll(resp.Body)
-			if err != nil {
-				return err
-			}
-			if outFile != "" {
-				if err := os.WriteFile(outFile, body, 0o644); err != nil {
-					return err
-				}
-				output.Success(fmt.Sprintf("Saved to %s", outFile))
-			} else {
-				fmt.Print(string(body))
-			}
-			return nil
+			return download.Save(resp, validateCalendar)
 		},
 	}
-	cmd.Flags().StringVarP(&outFile, "output", "o", "", "Save to file")
+	download.AddFlags(cmd)
 	return cmd
+}
+
+// Check the outer calendar envelope without changing its original line endings.
+func validateCalendar(body []byte) error {
+	body = bytes.TrimSpace(bytes.TrimPrefix(body, []byte("\xef\xbb\xbf")))
+	first, _, found := bytes.Cut(body, []byte("\n"))
+	last := bytes.LastIndexByte(body, '\n')
+	if !found || !bytes.EqualFold(bytes.TrimSpace(first), []byte("BEGIN:VCALENDAR")) ||
+		!bytes.EqualFold(bytes.TrimSpace(body[last+1:]), []byte("END:VCALENDAR")) {
+		return fmt.Errorf("download failed: expected a complete iCalendar file")
+	}
+	return nil
 }
 
 func newCmdMatchCodes() *cobra.Command {
