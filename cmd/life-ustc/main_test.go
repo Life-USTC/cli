@@ -34,7 +34,11 @@ func TestVersionDoesNotQueryTerminal(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer terminal.Close()
+	t.Cleanup(func() {
+		if err := terminal.Close(); err != nil {
+			t.Errorf("closing pseudo-terminal: %v", err)
+		}
+	})
 
 	out, readErr := io.ReadAll(terminal)
 	if err := cmd.Wait(); err != nil {
