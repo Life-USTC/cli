@@ -7,7 +7,6 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/Life-USTC/client-core/calendar"
 	"github.com/Life-USTC/client-core/server/openapi"
 	"github.com/spf13/cobra"
 
@@ -15,7 +14,6 @@ import (
 	"github.com/Life-USTC/CLI/internal/cmd/cmdutil"
 	"github.com/Life-USTC/CLI/internal/cmd/youngutil"
 	"github.com/Life-USTC/CLI/internal/output"
-	"github.com/Life-USTC/CLI/internal/timeutil"
 )
 
 type examOpts struct {
@@ -75,28 +73,15 @@ func buildExamParams(cmd *cobra.Command, opts examOpts) (url.Values, error) {
 	if opts.semesterID > 0 {
 		params.Set("semesterId", strconv.Itoa(opts.semesterID))
 	}
-	bound := func(flag, key, value string) (string, error) {
-		if !cmd.Flags().Changed(flag) {
-			return "", nil
-		}
-		value = strings.TrimSpace(value)
-		parsed, err := timeutil.ParseWriteDate(value)
-		if err != nil {
-			return "", fmt.Errorf("--%s requires YYYY-MM-DD or an ISO date/time", flag)
-		}
-		params.Set(key, value)
-		return calendar.ShanghaiDate(parsed), nil
-	}
-	from, err := bound("date-from", "dateFrom", opts.dateFrom)
+	from, to, err := cmdutil.CampusDateBounds(cmd, opts.dateFrom, opts.dateTo)
 	if err != nil {
 		return nil, err
 	}
-	to, err := bound("date-to", "dateTo", opts.dateTo)
-	if err != nil {
-		return nil, err
+	if from != "" {
+		params.Set("dateFrom", from)
 	}
-	if to != "" && from > to {
-		return nil, fmt.Errorf("--date-from must not follow --date-to in Asia/Shanghai")
+	if to != "" {
+		params.Set("dateTo", to)
 	}
 	params.Set("includeDateUnknown", strconv.FormatBool(opts.includeDateUnknown))
 	return params, nil
@@ -110,8 +95,8 @@ func outputExams(list cmdutil.ListResult) error {
 	hasRooms := false
 	for i, exam := range list.Rows {
 		rows[i] = map[string]any{
-			"day":      examDay(exam["examDate"]),
-			"time":     examTimeRange(exam["startTime"], exam["endTime"]),
+			"day":      cmdutil.CampusDay(exam["examDate"]),
+			"time":     cmdutil.CampusTimeRange(exam["startTime"], exam["endTime"]),
 			"course":   output.Resolve(exam, "section.course.namePrimary"),
 			"section":  output.Resolve(exam, "section.code"),
 			"semester": output.Resolve(exam, "section.semester.nameCn"),
@@ -152,34 +137,6 @@ func outputExams(list cmdutil.ListResult) error {
 			}
 		}
 	})
-}
-
-func examDay(value any) string {
-	raw, _ := value.(string)
-	if instant, ok := timeutil.ParseAPI(raw); ok {
-		return calendar.ShanghaiDate(instant)
-	}
-	if _, err := calendar.ParseDate(raw); err == nil {
-		return raw
-	}
-	return "TBD"
-}
-
-func examTimeRange(startTime, endTime any) string {
-	start, hasStart := cmdutil.FormatHHMM(startTime)
-	end, hasEnd := cmdutil.FormatHHMM(endTime)
-	switch {
-	case !hasStart && !hasEnd:
-		return "TBD"
-	case !hasStart:
-		return "…–" + end
-	case !hasEnd:
-		return start + "–…"
-	case end < start:
-		return start + "–" + end + " (+1)"
-	default:
-		return start + "–" + end
-	}
 }
 
 func fetchExamPage(ctx context.Context, client *api.TypedClient, query url.Values) (any, error) {

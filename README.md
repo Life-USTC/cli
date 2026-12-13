@@ -75,6 +75,22 @@ life-ustc catalog section get 173702
 
 按学期教务编号筛选用 `--semester-jw-id`。原有的 `--ids`、`--course-id` 和 `--semester-id` 使用内部编号（`Internal ID`，JSON 中的 `id`）。`teacher get` 仍使用教师列表的 `ID`。
 
+### 查上课日期和教室
+
+已知教学班的教务编号时，用 `--section-jw-id` 查看该班课表。只知道班号时，建议加日期范围，以免查到往年同班号的课程。`--section-id` 和 `--room-id` 使用内部编号。
+
+```bash
+life-ustc catalog schedule --section-jw-id 178547 --limit 5
+life-ustc catalog schedule --section-code 210710.01 --date-from 2026-09-01 --date-to 2026-09-30
+life-ustc catalog section schedules 178547
+```
+
+日期和时间均按北京时间显示。教学班详情若只显示 `Room ID`，可用上面的 `section schedules` 命令查教室名。登录后可按开课时间筛选已订阅的课程，例如查指定周内所有上午开始的课。
+
+```bash
+life-ustc workspace schedule --date-from 2026-12-14 --date-to 2026-12-20 --start-to 11:59
+```
+
 ### 其他常用命令
 
 第二课堂的 `--active true` 筛选校方报名列表，`false` 筛选历史列表。请在活动详情核对报名时间和要求。按日、周或月查看活动时也可用 `--module` 和 `--activity-level`。

@@ -80,12 +80,19 @@ func (opts *CatalogListOptions) AddFlags(cmd *cobra.Command) {
 	flags.BoolVar(&opts.noInteractive, "no-interactive", false, "Skip the interactive search form")
 }
 
-func (opts CatalogListOptions) UseInteractive(cmd *cobra.Command) (bool, error) {
-	if cmd.Flags().Changed("page") && (opts.Page < 1 || opts.Page > CatalogMaxPage) {
-		return false, fmt.Errorf("--page must be between 1 and %d", CatalogMaxPage)
+func ValidateCatalogPage(cmd *cobra.Command, page, limit int) error {
+	if cmd.Flags().Changed("page") && (page < 1 || page > CatalogMaxPage) {
+		return fmt.Errorf("--page must be between 1 and %d", CatalogMaxPage)
 	}
-	if cmd.Flags().Changed("limit") && (opts.Limit < 1 || opts.Limit > CatalogMaxPageSize) {
-		return false, fmt.Errorf("--limit must be between 1 and %d", CatalogMaxPageSize)
+	if cmd.Flags().Changed("limit") && (limit < 1 || limit > CatalogMaxPageSize) {
+		return fmt.Errorf("--limit must be between 1 and %d", CatalogMaxPageSize)
+	}
+	return nil
+}
+
+func (opts CatalogListOptions) UseInteractive(cmd *cobra.Command) (bool, error) {
+	if err := ValidateCatalogPage(cmd, opts.Page, opts.Limit); err != nil {
+		return false, err
 	}
 	return ShouldUseInteractive(cmd, opts.interactive, opts.noInteractive)
 }

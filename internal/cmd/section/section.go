@@ -11,6 +11,7 @@ import (
 
 	"github.com/Life-USTC/CLI/internal/api"
 	"github.com/Life-USTC/CLI/internal/cmd/cmdutil"
+	"github.com/Life-USTC/CLI/internal/cmd/schedule"
 	"github.com/Life-USTC/CLI/internal/output"
 	"github.com/Life-USTC/CLI/internal/tui"
 	openapi "github.com/Life-USTC/client-core/server/openapi"
@@ -252,28 +253,25 @@ func runSectionView(cmd *cobra.Command, id string) error {
 	if schedules, ok := m["schedules"].([]any); ok && len(schedules) > 0 {
 		fmt.Println()
 		output.Bold("  Schedules")
-		rows := cmdutil.RowsFromAny(schedules)
-		for _, row := range rows {
-			normalizeScheduleRow(row)
-		}
-		output.Table(rows, []output.Column{
-			{Header: "ID", Key: "id"},
-			{Header: "Day", Key: "weekday"},
-			{Header: "Start", Key: "startTime"},
-			{Header: "End", Key: "endTime"},
-			{Header: "Place", Key: "customPlace"},
-		})
+		return schedule.OutputSectionSchedules(cmdutil.ListResult{Rows: cmdutil.RowsFromAny(schedules)}, jwID)
 	}
 	return nil
 }
 
 func newCmdSchedules() *cobra.Command {
-	return &cobra.Command{
-		Use:   "schedules <jw-id>",
-		Short: "List schedules for a section",
-		Args:  cobra.ExactArgs(1),
+	var dateFrom, dateTo string
+	cmd := &cobra.Command{
+		Use:     "schedules <jw-id>",
+		Short:   "List schedules for a section",
+		Long:    "List up to 200 class meetings with room names for a section JW ID. Dates and times use Asia/Shanghai.",
+		Example: "  life-ustc catalog section schedules 178547 --date-from 2026-09-01 --date-to 2026-09-30",
+		Args:    cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			jwID, err := cmdutil.ParseCatalogID("JW ID", args[0])
+			if err != nil {
+				return err
+			}
+			from, to, err := cmdutil.CampusDateBounds(cmd, dateFrom, dateTo)
 			if err != nil {
 				return err
 			}
@@ -281,23 +279,26 @@ func newCmdSchedules() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			data, err := api.ParseResponse[openapi.SectionSchedulesReadResponseSchema](c.GetSectionSchedules(api.Ctx(), jwID, &openapi.GetSectionSchedulesParams{}))
+			params := &openapi.GetSectionSchedulesParams{
+				DateFrom: cmdutil.StringPtrIfSet(from),
+				DateTo:   cmdutil.StringPtrIfSet(to),
+			}
+			data, err := api.ParseResponse[openapi.SectionSchedulesReadResponseSchema](c.GetSectionSchedules(api.Ctx(), jwID, params))
 			if err != nil {
 				return err
 			}
-			_, rows, total, pg := cmdutil.ExtractList(data)
-			for _, row := range rows {
-				normalizeScheduleRow(row)
+			list := cmdutil.NewListResult(data, "")
+			if output.IsJSON() {
+				for _, row := range list.Rows {
+					normalizeScheduleRow(row)
+				}
+				return output.JSON(list.Raw)
 			}
-			return output.OutputList(data, rows, []output.Column{
-				{Header: "ID", Key: "id"},
-				{Header: "Day", Key: "weekday"},
-				{Header: "Start", Key: "startTime"},
-				{Header: "End", Key: "endTime"},
-				{Header: "Place", Key: "customPlace"},
-			}, total, pg)
+			return schedule.OutputSectionSchedules(list, 0)
 		},
 	}
+	cmdutil.AddCampusDateFlags(cmd, &dateFrom, &dateTo)
+	return cmd
 }
 
 func newCmdCalendar() *cobra.Command {

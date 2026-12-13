@@ -30,8 +30,8 @@ func TestExamPublishedTimeRange(t *testing.T) {
 		{"09:00", 900, "09:00–09:00"},
 		{2500, "08:01", "…–08:01"},
 	} {
-		if got := examTimeRange(tc.start, tc.end); got != tc.want {
-			t.Errorf("examTimeRange(%v, %v) = %q, want %q", tc.start, tc.end, got, tc.want)
+		if got := cmdutil.CampusTimeRange(tc.start, tc.end); got != tc.want {
+			t.Errorf("cmdutil.CampusTimeRange(%v, %v) = %q, want %q", tc.start, tc.end, got, tc.want)
 		}
 	}
 }
@@ -71,7 +71,7 @@ func TestExamProjectionDoesNotReplaceWireData(t *testing.T) {
 			t.Fatalf("unexpected jq output %q, error %v", filtered.Output, filtered.Err)
 		}
 	}
-	if examDay(nil) != "TBD" || examDay("2026-06-05") != "2026-06-05" {
+	if cmdutil.CampusDay(nil) != "TBD" || cmdutil.CampusDay("2026-06-05") != "2026-06-05" {
 		t.Fatal("missing or date-only exam day changed")
 	}
 }
