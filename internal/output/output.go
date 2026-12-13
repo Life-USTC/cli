@@ -218,14 +218,6 @@ func tableTo(w io.Writer, rows []map[string]any, cols []Column, emptyMsg string,
 		return
 	}
 
-	gap := 2 // minimum gap between columns
-
-	// Format all cells and headers
-	headers := make([]string, len(cols))
-	for i, c := range cols {
-		headers[i] = color.New(color.Bold, color.Faint).Sprint(strings.ToUpper(c.Header))
-	}
-
 	formatted := make([][]string, len(rows))
 	for r, row := range rows {
 		formatted[r] = make([]string, len(cols))
@@ -234,7 +226,13 @@ func tableTo(w io.Writer, rows []map[string]any, cols []Column, emptyMsg string,
 		}
 	}
 
-	// Compute max display width per column (header + all data rows)
+	writeTable(w, cols, formatted, width, narrow)
+}
+
+// writeTable shares the fit check and layout across ordinary tables and
+// choice lists, whose labels must remain literal even if they resemble dates.
+func writeTable(w io.Writer, cols []Column, formatted [][]string, width int, narrow func()) {
+	const gap = 2
 	colWidths := make([]int, len(cols))
 	for i, c := range cols {
 		colWidths[i] = runewidth.StringWidth(strings.ToUpper(c.Header))
@@ -282,8 +280,9 @@ func tableTo(w io.Writer, rows []map[string]any, cols []Column, emptyMsg string,
 
 	// Print header
 	hdrParts := make([]string, len(cols))
-	for i := range cols {
-		hdrParts[i] = padRight(headers[i], colWidths[i])
+	for i, col := range cols {
+		label := color.New(color.Bold, color.Faint).Sprint(strings.ToUpper(col.Header))
+		hdrParts[i] = padRight(label, colWidths[i])
 	}
 	_, _ = fmt.Fprintln(w, strings.Join(hdrParts, strings.Repeat(" ", gap)))
 

@@ -7,6 +7,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"unicode"
 	"unicode/utf16"
 
 	"github.com/Life-USTC/CLI/internal/config"
@@ -234,37 +235,58 @@ func PromptPick(rows []map[string]any, cols []output.Column, idKey string, promp
 		return nil, nil
 	}
 
-	output.Panel(prompt, fmt.Sprintf("Enter a number (1-%d) or paste an ID", len(rows)))
-	output.Table(rows, cols)
+	output.Bold(prompt)
+	output.ChoiceTable(rows, cols)
+	choices := "1"
+	if len(rows) > 1 {
+		choices = fmt.Sprintf("1-%d", len(rows))
+	}
+	output.Dim(choices + " or ID · Leave blank to cancel")
 
 	input := PromptText("Choice")
 	if input == "" {
 		output.Warning("Cancelled.")
 		return nil, nil
 	}
-	return pickByInput(rows, input, idKey), nil
+	row := pickByInput(rows, input, idKey)
+	if row == nil {
+		return nil, fmt.Errorf("choose %s or pass an ID directly", choices)
+	}
+	return row, nil
 }
 
-// pickByInput resolves a user's typed input against a list of rows.
-// It tries number (1-based) first, then ID match, then falls back to a
-// synthetic row with just the idKey filled in.
+// Normalize full-width input for row numbers only. IDs stay byte-exact.
+func choiceDigit(r rune) rune {
+	switch {
+	case r >= '０' && r <= '９':
+		return r - '０' + '0'
+	case r == '＋':
+		return '+'
+	case r == '－' || r == '−':
+		return '-'
+	}
+	return r
+}
+
 func pickByInput(rows []map[string]any, input string, idKey string) map[string]any {
-	// Try number first
-	if n, err := strconv.Atoi(input); err == nil && n >= 1 && n <= len(rows) {
+	number := strings.Map(choiceDigit, input)
+	if n, err := strconv.Atoi(number); err == nil && n >= 1 && n <= len(rows) {
 		return rows[n-1]
 	}
 
-	// Try ID match
 	for _, row := range rows {
-		if id, ok := row[idKey].(string); ok && id == input {
-			return row
-		}
-		if fmt.Sprint(row[idKey]) == input {
+		if id := row[idKey]; id != nil && fmt.Sprint(id) == input {
 			return row
 		}
 	}
 
-	// No match — return a synthetic row with just the ID
+	// A number outside the list, even with the printed dot or an extra
+	// separator, must never become a write target. Positional IDs stay exact.
+	if strings.TrimFunc(strings.TrimLeft(number, "+-"), func(r rune) bool {
+		return unicode.IsDigit(r) || unicode.IsSpace(r) || strings.ContainsRune(".,．。，", r)
+	}) == "" {
+		return nil
+	}
 	return map[string]any{idKey: input}
 }
 

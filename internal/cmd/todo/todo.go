@@ -283,8 +283,8 @@ func addTodoListFlags(cmd *cobra.Command, opts *todoListOpts) {
 // todoPickColumns returns the columns shown when picking a todo interactively.
 func todoPickColumns() []output.Column {
 	return []output.Column{
-		{Header: "Done", Key: "_done"},
 		{Header: "Title", Key: "title"},
+		{Header: "Done", Key: "_done"},
 		{Header: "Priority", Key: "_priority"},
 		{Header: "Due (Shanghai)", Key: "_due"},
 		{Header: "ID", Key: "id"},
@@ -469,7 +469,7 @@ func newCmdCompletion(completed bool) *cobra.Command {
 				} else {
 					opts.pending = true
 				}
-				picked, err := promptTodoPick(cmd, opts, "Pick a todo to "+action)
+				picked, err := promptTodoPick(cmd, opts, "Pick a task to "+action)
 				if err != nil {
 					return err
 				}
@@ -588,7 +588,7 @@ func newCmdUpdate() *cobra.Command {
 				if !cmdutil.CanPrompt() {
 					return fmt.Errorf("todo id is required in non-interactive mode")
 				}
-				picked, err := promptTodoPick(cmd, todoListOpts{sort: "due", limit: 20}, "Pick a todo to update")
+				picked, err := promptTodoPick(cmd, todoListOpts{sort: "due", limit: 20}, "Pick a task to update")
 				if err != nil {
 					return err
 				}
@@ -638,7 +638,7 @@ func newCmdDelete() *cobra.Command {
 				if !cmdutil.CanPrompt() {
 					return fmt.Errorf("todo id is required in non-interactive mode")
 				}
-				picked, err := promptTodoPick(cmd, todoListOpts{sort: "due", limit: 20}, "Pick a todo to delete")
+				picked, err := promptTodoPick(cmd, todoListOpts{sort: "due", limit: 20}, "Pick a task to delete")
 				if err != nil {
 					return err
 				}

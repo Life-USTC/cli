@@ -460,16 +460,29 @@ func TestPromptPickNumberSelection(t *testing.T) {
 		t.Fatalf("float64 id: got %v", result)
 	}
 
-	// Out-of-range number → synthetic row
-	result = pickByInput(rows, "3", "id")
-	if result == nil || result["id"] != "3" {
-		t.Fatalf("out-of-range number: got %v", result)
+	for _, input := range []string{"２", "０2"} {
+		if got := pickByInput(rows, input, "id"); got["title"] != "Second" {
+			t.Errorf("row %q: got %v", input, got)
+		}
 	}
 
-	// Zero number → synthetic row
-	result = pickByInput(rows, "0", "id")
-	if result == nil || result["id"] != "0" {
-		t.Fatalf("zero number: got %v", result)
+	for _, id := range []string{"123-abc", "a２", "file-４-2"} {
+		if got := pickByInput(rows, id, "id"); got["id"] != id {
+			t.Errorf("opaque ID %q changed to %v", id, got)
+		}
+	}
+}
+
+func TestInvalidChoiceNeverBecomesAWriteTarget(t *testing.T) {
+	rows := []map[string]any{{"id": "first"}, {"id": "second"}}
+	for _, input := range []string{
+		"0", "-1", "3", "＋３", "－１", "００", "４", "−2", "٣",
+		"2.", "1.5", "１。", "1,2", "2 1",
+		"999999999999999999999999999999999",
+	} {
+		if got := pickByInput(rows, input, "id"); got != nil {
+			t.Errorf("invalid row %q would target %v", input, got)
+		}
 	}
 }
 
