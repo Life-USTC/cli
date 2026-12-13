@@ -170,7 +170,8 @@ func runCourseView(cmd *cobra.Command, id string) error {
 	}
 	m := cmdutil.AsMap(data)
 	output.KVWithTitle([]output.KVPair{
-		{Key: "ID", Value: output.Resolve(m, "id")},
+		{Key: "JW ID", Value: output.Resolve(m, "jwId")},
+		{Key: "Internal ID", Value: output.Resolve(m, "id")},
 		{Key: "Code", Value: output.Resolve(m, "code")},
 		{Key: "Name", Value: output.Resolve(m, "namePrimary")},
 		{Key: "Name (EN)", Value: output.Resolve(m, "nameSecondary")},
@@ -185,12 +186,10 @@ func runCourseView(cmd *cobra.Command, id string) error {
 		fmt.Println()
 		output.Bold("  Sections")
 		rows := cmdutil.RowsFromAny(sections)
-		output.Table(rows, []output.Column{
-			{Header: "ID", Key: "id"},
-			{Header: "Code", Key: "code"},
-			{Header: "Semester", Key: "semester.name"},
-			{Header: "Campus", Key: "campus.name"},
-		})
+		output.Table(rows, cmdutil.RelatedSectionColumns(
+			output.Column{Header: "Semester", Key: "semester.name"},
+			output.Column{Header: "Campus", Key: "campus.name"},
+		))
 	}
 	return nil
 }

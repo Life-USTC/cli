@@ -177,12 +177,10 @@ func runTeacherView(cmd *cobra.Command, id string) error {
 		fmt.Println()
 		output.Bold("  Sections")
 		rows := cmdutil.RowsFromAny(sections)
-		output.Table(rows, []output.Column{
-			{Header: "ID", Key: "id"},
-			{Header: "Code", Key: "code"},
-			{Header: "Course", Key: "course.namePrimary"},
-			{Header: "Semester", Key: "semester.name"},
-		})
+		output.Table(rows, cmdutil.RelatedSectionColumns(
+			output.Column{Header: "Course", Key: "course.namePrimary"},
+			output.Column{Header: "Semester", Key: "semester.name"},
+		))
 	}
 	return nil
 }

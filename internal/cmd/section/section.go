@@ -3,6 +3,8 @@ package section
 import (
 	"bytes"
 	"fmt"
+	"regexp"
+	"strconv"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -32,17 +34,16 @@ func NewCmdSection() *cobra.Command {
 		Use:   "section [command]",
 		Short: "Browse class sections",
 		Long:  "List, view, and manage class sections including schedules and calendars.",
-		Example: `  # List all sections
+		Example: `  # Open the interactive browser in a terminal
   life-ustc catalog section
 
-  # Search sections by keyword
-  life-ustc catalog section -s "calculus"
+  # Find up to three sections and use their JW IDs for details
+  life-ustc catalog section list -s "计算机视觉" --limit 3
+  life-ustc catalog section get <jw-id>
 
-  # Open section search TUI in an interactive terminal
-  life-ustc catalog section
-
-  # View a specific section
-  life-ustc catalog section get <jw-id>`,
+  # Filter by JW IDs from a catalog or MCP result
+  life-ustc catalog section list --jw-ids 173702,160888
+  life-ustc catalog section list --course-jw-id 143129`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return runSectionList(cmd, opts)
@@ -60,25 +61,38 @@ func NewCmdSection() *cobra.Command {
 type sectionListOpts struct {
 	cmdutil.CatalogListOptions
 	courseID     cmdutil.CatalogID
+	courseJWID   cmdutil.CatalogID
 	semesterID   cmdutil.CatalogID
+	semesterJWID cmdutil.CatalogID
 	campusID     cmdutil.CatalogID
 	departmentID cmdutil.CatalogID
 	teacherID    cmdutil.CatalogID
-	ids          string
+	ids          sectionIDs
+	jwIDs        sectionIDs
+}
+
+type sectionIDs string
+
+func (ids sectionIDs) Type() string   { return "string" }
+func (ids sectionIDs) String() string { return string(ids) }
+
+func (ids *sectionIDs) Set(value string) error {
+	if strings.Count(value, ",") >= 100 {
+		return fmt.Errorf("expected at most 100 section IDs")
+	}
+	parts := strings.Split(value, ",")
+	for i, part := range parts {
+		id, err := cmdutil.ParseCatalogID("each section ID", part)
+		if err != nil {
+			return err
+		}
+		parts[i] = strconv.FormatInt(id, 10)
+	}
+	*ids = sectionIDs(strings.Join(parts, ","))
+	return nil
 }
 
 func runSectionList(cmd *cobra.Command, opts sectionListOpts) error {
-	if cmd.Flags().Changed("ids") {
-		ids := strings.Split(opts.ids, ",")
-		if len(ids) > 100 {
-			return fmt.Errorf("--ids accepts at most 100 section IDs")
-		}
-		for _, id := range ids {
-			if _, err := cmdutil.ParseCatalogID("each section ID in --ids", id); err != nil {
-				return err
-			}
-		}
-	}
 	useInteractive, err := opts.UseInteractive(cmd)
 	if err != nil {
 		return err
@@ -128,12 +142,15 @@ func runSectionList(cmd *cobra.Command, opts sectionListOpts) error {
 func fetchSectionList(c *api.TypedClient, opts sectionListOpts) (cmdutil.ListResult, error) {
 	params := openapi.ListSectionsParams{}
 	params.CourseId = opts.courseID.Optional()
+	params.CourseJwId = opts.courseJWID.Optional()
 	params.SemesterId = opts.semesterID.Optional()
+	params.SemesterJwId = opts.semesterJWID.Optional()
 	params.CampusId = opts.campusID.Optional()
 	params.DepartmentId = opts.departmentID.Optional()
 	params.TeacherId = opts.teacherID.Optional()
 	params.Search, params.CourseName = opts.SearchFilters()
-	params.Ids = cmdutil.StringPtrIfSet(opts.ids)
+	params.Ids = cmdutil.StringPtrIfSet(opts.ids.String())
+	params.JwIds = cmdutil.StringPtrIfSet(opts.jwIDs.String())
 	params.Page = cmdutil.Int64PtrIfPositive(opts.Page)
 	params.PageSize = cmdutil.Int64PtrIfPositive(opts.Limit)
 	data, err := api.ParseResponse[openapi.PaginatedSectionResponseSchema](c.ListSections(api.Ctx(), &params))
@@ -154,12 +171,15 @@ func sectionListColumns() []output.Column {
 }
 
 func addSectionListFlags(cmd *cobra.Command, opts *sectionListOpts) {
-	cmd.Flags().Var(&opts.courseID, "course-id", "Course ID")
-	cmd.Flags().Var(&opts.semesterID, "semester-id", "Semester ID")
+	cmd.Flags().Var(&opts.courseID, "course-id", "Internal course ID")
+	cmd.Flags().Var(&opts.courseJWID, "course-jw-id", "Course JW ID from the course list")
+	cmd.Flags().Var(&opts.semesterID, "semester-id", "Internal semester ID")
+	cmd.Flags().Var(&opts.semesterJWID, "semester-jw-id", "Semester JW ID")
 	cmd.Flags().Var(&opts.campusID, "campus-id", "Campus ID")
 	cmd.Flags().Var(&opts.departmentID, "department-id", "Department ID")
 	cmd.Flags().Var(&opts.teacherID, "teacher-id", "Teacher ID")
-	cmd.Flags().StringVar(&opts.ids, "ids", "", "Comma-separated section IDs (up to 100)")
+	cmd.Flags().Var(&opts.ids, "ids", "Comma-separated internal section IDs (up to 100)")
+	cmd.Flags().Var(&opts.jwIDs, "jw-ids", "Comma-separated section JW IDs (up to 100)")
 	opts.AddFlags(cmd)
 }
 
@@ -208,9 +228,11 @@ func runSectionView(cmd *cobra.Command, id string) error {
 	}
 	m := cmdutil.AsMap(data)
 	output.KVWithTitle([]output.KVPair{
-		{Key: "ID", Value: output.Resolve(m, "id")},
+		{Key: "JW ID", Value: output.Resolve(m, "jwId")},
+		{Key: "Internal ID", Value: output.Resolve(m, "id")},
 		{Key: "Code", Value: output.Resolve(m, "code")},
 		{Key: "Course", Value: output.Resolve(m, "course.namePrimary")},
+		{Key: "Course JW ID", Value: output.Resolve(m, "course.jwId")},
 		{Key: "Semester", Value: output.Resolve(m, "semester.name")},
 		{Key: "Campus", Value: output.Resolve(m, "campus.name")},
 	}, "Section")
@@ -319,13 +341,21 @@ func validateCalendar(body []byte) error {
 	return nil
 }
 
+var sectionCodePattern = regexp.MustCompile(`^[A-Za-z0-9_.-]{1,64}$`)
+
 func newCmdMatchCodes() *cobra.Command {
-	var semesterID string
+	var semesterID cmdutil.CatalogID
 	cmd := &cobra.Command{
 		Use:   "match <code>...",
 		Short: "Match section codes",
-		Args:  cobra.MinimumNArgs(1),
+		Args:  cobra.RangeArgs(1, 500),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			for i, code := range args {
+				args[i] = strings.TrimSpace(code)
+				if !sectionCodePattern.MatchString(args[i]) {
+					return fmt.Errorf("section code %d must contain 1-64 letters, digits, dots, hyphens or underscores", i+1)
+				}
+			}
 			c, err := api.NewTypedClient(cmdutil.ServerFromCmd(cmd), false)
 			if err != nil {
 				return err
@@ -333,9 +363,11 @@ func newCmdMatchCodes() *cobra.Command {
 			body := openapi.MatchSectionCodesJSONRequestBody{
 				Codes: args,
 			}
-			if semesterID != "" {
+			if semesterID != 0 {
 				semesterIDUnion := openapi.MatchSectionCodesRequestSchema_SemesterId{}
-				_ = semesterIDUnion.FromMatchSectionCodesRequestSchemaSemesterId0(semesterID)
+				if err := semesterIDUnion.FromMatchSectionCodesRequestSchemaSemesterId0(semesterID.String()); err != nil {
+					return err
+				}
 				body.SemesterId = &semesterIDUnion
 			}
 			data, err := api.ParseResponse[openapi.MatchSectionCodesResponseSchema](c.MatchSectionCodes(api.Ctx(), body))
@@ -346,12 +378,11 @@ func newCmdMatchCodes() *cobra.Command {
 				return output.JSON(data)
 			}
 			_, rows, total, pg := cmdutil.ExtractList(data, "sections")
-			if err := output.OutputList(data, rows, []output.Column{
-				{Header: "ID", Key: "id"},
-				{Header: "Code", Key: "code"},
-				{Header: "Course", Key: "course.nameCn"},
-				{Header: "Semester", Key: "semester.nameCn"},
-			}, total, pg); err != nil {
+			columns := cmdutil.RelatedSectionColumns(
+				output.Column{Header: "Course", Key: "course.namePrimary"},
+				output.Column{Header: "Semester", Key: "semester.name"},
+			)
+			if err := output.OutputList(data, rows, columns, total, pg); err != nil {
 				return err
 			}
 			m := cmdutil.AsMap(data)
@@ -362,6 +393,6 @@ func newCmdMatchCodes() *cobra.Command {
 			return nil
 		},
 	}
-	cmd.Flags().StringVar(&semesterID, "semester-id", "", "Semester ID filter")
+	cmd.Flags().Var(&semesterID, "semester-id", "Internal semester ID")
 	return cmd
 }

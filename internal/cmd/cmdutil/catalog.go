@@ -6,6 +6,8 @@ import (
 	"strings"
 
 	"github.com/spf13/cobra"
+
+	"github.com/Life-USTC/CLI/internal/output"
 )
 
 // The academic catalog bounds both page numbers and page sizes.
@@ -50,6 +52,16 @@ func (id CatalogID) Optional() *int64 {
 	}
 	value := int64(id)
 	return &value
+}
+
+// RelatedSectionColumns keeps the ID accepted by section get next to the
+// internal ID needed by community and homework commands.
+func RelatedSectionColumns(extra ...output.Column) []output.Column {
+	return append([]output.Column{
+		{Header: "JW ID", Key: "jwId"},
+		{Header: "Internal ID", Key: "id"},
+		{Header: "Code", Key: "code"},
+	}, extra...)
 }
 
 // CatalogListOptions is shared by the course, section and teacher lists.
