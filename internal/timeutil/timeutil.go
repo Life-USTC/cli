@@ -2,8 +2,11 @@ package timeutil
 
 import (
 	"fmt"
+	"regexp"
 	"strings"
 	"time"
+
+	"github.com/Life-USTC/client-core/calendar"
 )
 
 // ParseAPI parses timestamp strings returned by the Life@USTC API.
@@ -23,26 +26,43 @@ func ParseAPI(s string) (time.Time, bool) {
 	return time.Time{}, false
 }
 
-// ParseUserDateTime accepts a full RFC3339 timestamp or a YYYY-MM-DD date.
-// Date-only values are interpreted in UTC (not local time). This ensures
-// --before 2025-06-01 consistently means "before end of June 1 UTC", which
-// matches the API's server-side filtering. If endOfDay is true, date-only
-// values resolve to the last nanosecond of that day.
-func ParseUserDateTime(raw string, endOfDay bool) (time.Time, error) {
+// The service accepts a calendar date, a Shanghai wall time, or an instant
+// with an explicit offset. Preserve the original precision in the request.
+var deadlineInput = regexp.MustCompile(`^[0-9]{4}-[0-9]{2}-[0-9]{2}([T ]([01][0-9]|2[0-3]):[0-5][0-9](:[0-5][0-9](\.[0-9]{1,3})?)?([Zz]|[+-]([01][0-9]|2[0-3]):[0-5][0-9])?)?$`)
+
+// ValidDeadline checks the date, wall time or offset instant accepted by Todo writes.
+func ValidDeadline(raw string) bool {
 	raw = strings.TrimSpace(raw)
-	if raw == "" {
-		return time.Time{}, fmt.Errorf("empty date")
-	}
-	if t, err := time.Parse(time.RFC3339, raw); err == nil {
-		return t, nil
-	}
-	if t, err := time.ParseInLocation(time.DateOnly, raw, time.UTC); err == nil {
-		if endOfDay {
-			return t.Add(24*time.Hour - time.Nanosecond), nil
+	_, err := time.Parse(time.DateOnly, DateOnlyString(raw))
+	return err == nil && deadlineInput.MatchString(raw)
+}
+
+// ParseDeadlineBound keeps explicit instants unchanged. A date covers a whole
+// Shanghai day, so its exclusive upper bound is the following midnight.
+func ParseDeadlineBound(raw string, upper bool) (time.Time, error) {
+	raw = strings.TrimSpace(raw)
+	if date, err := calendar.ParseDate(raw); err == nil {
+		if upper {
+			date = date.AddDate(0, 0, 1)
 		}
+		return date, nil
+	}
+	if t, err := time.Parse(time.RFC3339, raw); err == nil && deadlineInput.MatchString(raw) {
 		return t, nil
 	}
-	return time.Time{}, fmt.Errorf("expected RFC3339 timestamp or YYYY-MM-DD date")
+	return time.Time{}, fmt.Errorf("expected YYYY-MM-DD or an RFC3339 timestamp with up to 3 fractional digits")
+}
+
+var shanghai = func() *time.Location {
+	location, err := time.LoadLocation("Asia/Shanghai")
+	if err != nil {
+		return time.FixedZone("Asia/Shanghai", 8*60*60)
+	}
+	return location
+}()
+
+func FormatDeadline(t time.Time) string {
+	return t.In(shanghai).Format("2006-01-02 15:04")
 }
 
 func DateOnlyString(value string) string {

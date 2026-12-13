@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/Life-USTC/CLI/internal/timeutil"
+	"github.com/Life-USTC/client-core/calendar"
 	"github.com/fatih/color"
 	"github.com/itchyny/gojq"
 	"github.com/mattn/go-runewidth"
@@ -543,7 +544,7 @@ func FormatRelativeTime(s string) string {
 	case d < 30*24*time.Hour:
 		return fmt.Sprintf("%dd ago", int(d.Hours()/24))
 	default:
-		return t.Format("2006-01-02")
+		return calendar.ShanghaiDate(t)
 	}
 }
 

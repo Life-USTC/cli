@@ -2,9 +2,7 @@ package todo
 
 import (
 	"fmt"
-	"regexp"
 	"strings"
-	"time"
 
 	"github.com/spf13/cobra"
 
@@ -12,10 +10,6 @@ import (
 	"github.com/Life-USTC/CLI/internal/output"
 	"github.com/Life-USTC/CLI/internal/timeutil"
 )
-
-// The service accepts a calendar date, a Shanghai wall time, or an instant
-// with an explicit offset. Preserve the original precision in the request.
-var todoDeadline = regexp.MustCompile(`^[0-9]{4}-[0-9]{2}-[0-9]{2}([T ]([01][0-9]|2[0-3]):[0-5][0-9](:[0-5][0-9](\.[0-9]{1,3})?)?([Zz]|[+-]([01][0-9]|2[0-3]):[0-5][0-9])?)?$`)
 
 func validateTodoFields(cmd *cobra.Command, title, content, priority, due string) error {
 	if cmd.Flags().Changed("title") && strings.TrimSpace(title) == "" {
@@ -32,8 +26,7 @@ func validateTodoFields(cmd *cobra.Command, title, content, priority, due string
 		return fmt.Errorf("invalid --priority %q (use low, medium, or high)", priority)
 	}
 	if due != "" || cmd.Flags().Changed("due") {
-		raw := strings.TrimSpace(due)
-		if _, err := time.Parse(time.DateOnly, timeutil.DateOnlyString(raw)); err != nil || !todoDeadline.MatchString(raw) {
+		if !timeutil.ValidDeadline(due) {
 			return fmt.Errorf("invalid --due date (use YYYY-MM-DD, Shanghai local time, or RFC3339)")
 		}
 	}

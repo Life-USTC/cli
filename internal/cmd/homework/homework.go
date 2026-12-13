@@ -76,9 +76,17 @@ func newCmdSectionList() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			if !output.IsJSON() {
+				for _, row := range list.Rows {
+					raw, _ := row["submissionDueAt"].(string)
+					if due, ok := timeutil.ParseAPI(raw); ok {
+						row["_due"] = timeutil.FormatDeadline(due)
+					}
+				}
+			}
 			return output.OutputList(list.Raw, list.Rows, []output.Column{
 				{Header: "Title", Key: "title"},
-				{Header: "Due", Key: "submissionDueAt"},
+				{Header: "Due (Shanghai)", Key: "_due"},
 				{Header: "Major", Key: "isMajor"},
 				{Header: "Action ID", Key: "id"},
 			}, list.Total, list.Page)
@@ -299,8 +307,7 @@ type myHomeworkListOpts struct {
 	sectionID cmdutil.CatalogID
 	done      bool
 	pending   bool
-	before    string
-	after     string
+	deadlines cmdutil.DeadlineRange
 	page      int
 	limit     int
 }
@@ -359,8 +366,7 @@ func addMyHomeworkListFlags(cmd *cobra.Command, opts *myHomeworkListOpts) {
 	cmd.Flags().Var(&opts.sectionID, "section-id", "Section ID")
 	cmd.Flags().BoolVar(&opts.done, "done", false, "Show only completed homeworks")
 	cmd.Flags().BoolVar(&opts.pending, "pending", false, "Show only pending homeworks")
-	cmd.Flags().StringVar(&opts.before, "before", "", "Show homeworks due before this date (RFC3339 or YYYY-MM-DD)")
-	cmd.Flags().StringVar(&opts.after, "after", "", "Show homeworks due after this date (RFC3339 or YYYY-MM-DD)")
+	cmdutil.AddDeadlineFlags(cmd)
 	cmdutil.AddListFlags(cmd, &opts.page, &opts.limit)
 }
 
@@ -371,6 +377,11 @@ func runMyHomeworkList(cmd *cobra.Command, opts myHomeworkListOpts) error {
 	if opts.done && opts.pending {
 		return fmt.Errorf("--done and --pending cannot be used together")
 	}
+	deadlines, err := cmdutil.ReadDeadlineRange(cmd)
+	if err != nil {
+		return err
+	}
+	opts.deadlines = deadlines
 	c, err := api.NewTypedClient(cmdutil.ServerFromCmd(cmd), true)
 	if err != nil {
 		return err
@@ -382,10 +393,7 @@ func runMyHomeworkList(cmd *cobra.Command, opts myHomeworkListOpts) error {
 	}
 
 	list := cmdutil.NewListResult(data, "data")
-	rows, err := filterHomeworkRows(list.Rows, opts)
-	if err != nil {
-		return err
-	}
+	rows := filterHomeworkRows(list.Rows, opts)
 	list, err = list.WithRows(rows, len(rows), 0).FinalizeClientSide(opts.page, opts.limit)
 	if err != nil {
 		return err
@@ -401,7 +409,7 @@ func runMyHomeworkList(cmd *cobra.Command, opts myHomeworkListOpts) error {
 
 	if len(rows) == 0 {
 		output.Dim("  No homeworks found.")
-		if opts.done || opts.pending || opts.before != "" || opts.after != "" {
+		if opts.done || opts.pending || opts.deadlines.Before != nil || opts.deadlines.After != nil {
 			output.Hint("try adjusting your filters, or run without filters to see all items")
 		}
 		return nil
@@ -412,7 +420,7 @@ func runMyHomeworkList(cmd *cobra.Command, opts myHomeworkListOpts) error {
 		{Header: "Done", Key: "_done"},
 		{Header: "Course", Key: "section.course.namePrimary"},
 		{Header: "Title", Key: "title"},
-		{Header: "Due", Key: "_due"},
+		{Header: "Due (Shanghai)", Key: "_due"},
 		{Header: "Left", Key: "_timeLeft"},
 		{Header: "ID", Key: "id"},
 	})
@@ -425,12 +433,11 @@ func annotateHomeworkRows(rows []map[string]any) {
 
 		dueStr, _ := row["submissionDueAt"].(string)
 		due, hasDue := timeutil.ParseAPI(dueStr)
-		due = due.In(time.Local)
 
 		dueFmt := color.New(color.Faint).Sprint("-")
 		timeLeft := color.New(color.Faint).Sprint("-")
 		if hasDue {
-			dueFmt = due.Format("2006-01-02 15:04")
+			dueFmt = timeutil.FormatDeadline(due)
 		}
 		if !homeworkCompletionRequired(row) {
 			row["_done"] = "无需完成"
@@ -498,25 +505,10 @@ func homeworkPending(row map[string]any) bool {
 	return !ok || due.After(time.Now())
 }
 
-func filterHomeworkRows(rows []map[string]any, opts myHomeworkListOpts) ([]map[string]any, error) {
-	var beforeTime, afterTime *time.Time
-	if opts.before != "" {
-		t, err := timeutil.ParseUserDateTime(opts.before, true)
-		if err != nil {
-			return nil, fmt.Errorf("invalid --before date: %w", err)
-		}
-		beforeTime = &t
-	}
-	if opts.after != "" {
-		t, err := timeutil.ParseUserDateTime(opts.after, false)
-		if err != nil {
-			return nil, fmt.Errorf("invalid --after date: %w", err)
-		}
-		afterTime = &t
-	}
-
+func filterHomeworkRows(rows []map[string]any, opts myHomeworkListOpts) []map[string]any {
+	beforeTime, afterTime := opts.deadlines.Before, opts.deadlines.After
 	if !opts.done && !opts.pending && beforeTime == nil && afterTime == nil {
-		return rows, nil
+		return rows
 	}
 
 	filtered := make([]map[string]any, 0, len(rows))
@@ -537,7 +529,7 @@ func filterHomeworkRows(rows []map[string]any, opts myHomeworkListOpts) ([]map[s
 			if !ok {
 				continue
 			}
-			if beforeTime != nil && due.After(*beforeTime) {
+			if beforeTime != nil && !due.Before(*beforeTime) {
 				continue
 			}
 			if afterTime != nil && due.Before(*afterTime) {
@@ -546,7 +538,7 @@ func filterHomeworkRows(rows []map[string]any, opts myHomeworkListOpts) ([]map[s
 		}
 		filtered = append(filtered, row)
 	}
-	return filtered, nil
+	return filtered
 }
 
 // homeworkPickColumns returns the columns shown when picking a homework interactively.
@@ -555,7 +547,7 @@ func homeworkPickColumns() []output.Column {
 		{Header: "Done", Key: "_done"},
 		{Header: "Course", Key: "section.course.namePrimary"},
 		{Header: "Title", Key: "title"},
-		{Header: "Due", Key: "_due"},
+		{Header: "Due (Shanghai)", Key: "_due"},
 		{Header: "ID", Key: "id"},
 	}
 }
@@ -571,10 +563,7 @@ func fetchHomeworkPickList(cmd *cobra.Command, opts myHomeworkListOpts) ([]map[s
 		return nil, err
 	}
 	list := cmdutil.NewListResult(data, "data")
-	rows, err := filterHomeworkRows(list.Rows, opts)
-	if err != nil {
-		return nil, err
-	}
+	rows := filterHomeworkRows(list.Rows, opts)
 	list, err = list.WithRows(rows, len(rows), 0).FinalizeClientSide(0, opts.limit)
 	if err != nil {
 		return nil, err
