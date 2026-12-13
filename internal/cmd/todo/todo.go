@@ -1,7 +1,9 @@
 package todo
 
 import (
+	"bytes"
 	"cmp"
+	"encoding/json"
 	"fmt"
 	"slices"
 	"strings"
@@ -538,57 +540,58 @@ func reportTodoBatchResults(data any, ids []string, rows []map[string]any, compl
 func newCmdUpdate() *cobra.Command {
 	var (
 		title, content, priority, due string
-		completed                     bool
-		notCompleted                  bool
+		completed, notCompleted       bool
+		clearContent, clearDue        bool
 	)
 	cmd := &cobra.Command{
 		Use:   "update [todo-id]",
 		Short: "Update a todo",
-		Long:  "Update a todo. When run interactively without an ID, shows your todos and lets you pick one.",
-		Args:  cobra.MaximumNArgs(1),
+		Long:  "Change only the fields you specify. In a terminal, omit the ID to choose a todo.",
+		Example: `  # Change the title and remove the notes
+  life-ustc workspace todo update "$id" \
+    --title "Return books" --clear-content`,
+		Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if err := validateTodoFields(cmd, title, content, priority, due); err != nil {
+			if err := validateTodoClear(cmd, "content", content, clearContent); err != nil {
 				return err
 			}
-			body := openapi.UpdateTodoJSONRequestBody{}
-			hasUpdate := false
-			if title != "" {
-				title = strings.TrimSpace(title)
-				body.Title = &title
-				hasUpdate = true
+			if err := validateTodoClear(cmd, "due", due, clearDue); err != nil {
+				return err
 			}
-			if content != "" {
-				body.Content = &content
-				hasUpdate = true
-			}
-			if priority != "" {
-				p := openapi.TodoUpdateRequestSchemaPriority(priority)
-				body.Priority = &p
-				hasUpdate = true
-			}
-			if due != "" {
-				dueAt := openapi.TodoUpdateRequestSchema_DueAt{}
-				if err := dueAt.FromTodoUpdateRequestSchemaDueAt1(openapi.TodoUpdateRequestSchemaDueAt1(strings.TrimSpace(due))); err != nil {
-					return err
-				}
-				body.DueAt = &dueAt
-				hasUpdate = true
+			if err := validateTodoFields(cmd, title, content, priority, due); err != nil {
+				return err
 			}
 			if completed && notCompleted {
 				return fmt.Errorf("--completed and --not-completed cannot be used together")
 			}
-			if completed {
-				t := true
-				body.Completed = &t
-				hasUpdate = true
+			// The generated request's omitempty pointers cannot distinguish
+			// an omitted field from an explicit JSON null.
+			patch := make(map[string]any)
+			if title != "" {
+				patch["title"] = strings.TrimSpace(title)
 			}
-			if notCompleted {
-				f := false
-				body.Completed = &f
-				hasUpdate = true
+			if clearContent {
+				patch["content"] = nil
+			} else if content != "" {
+				patch["content"] = content
 			}
-			if !hasUpdate {
+			if priority != "" {
+				patch["priority"] = openapi.TodoUpdateRequestSchemaPriority(priority)
+			}
+			if clearDue {
+				patch["dueAt"] = nil
+			} else if due != "" {
+				patch["dueAt"] = strings.TrimSpace(due)
+			}
+			if completed || notCompleted {
+				patch["completed"] = completed
+			}
+			if len(patch) == 0 {
 				return fmt.Errorf("nothing to update — specify at least one flag (e.g. --title, --completed)")
+			}
+			body, err := json.Marshal(patch)
+			if err != nil {
+				return err
 			}
 			id := ""
 			if len(args) == 1 {
@@ -614,7 +617,7 @@ func newCmdUpdate() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			data, err := api.ParseResponse[openapi.TodoUpdateResponseSchema](c.UpdateTodo(cmd.Context(), id, body))
+			data, err := api.ParseResponse[openapi.TodoUpdateResponseSchema](c.UpdateTodoWithBody(cmd.Context(), id, "application/json", bytes.NewReader(body)))
 			if err != nil {
 				return err
 			}
@@ -622,9 +625,11 @@ func newCmdUpdate() *cobra.Command {
 		},
 	}
 	cmd.Flags().StringVarP(&title, "title", "t", "", "Title")
-	cmd.Flags().StringVar(&content, "content", "", "Content")
-	cmd.Flags().StringVar(&priority, "priority", "", "Priority")
+	cmd.Flags().StringVar(&content, "content", "", "Replace the notes")
+	cmd.Flags().BoolVar(&clearContent, "clear-content", false, "Remove the notes")
+	cmd.Flags().StringVar(&priority, "priority", "", "Priority (low, medium, high)")
 	cmd.Flags().StringVar(&due, "due", "", "Due date (YYYY-MM-DD), Shanghai local time, or RFC3339 timestamp")
+	cmd.Flags().BoolVar(&clearDue, "clear-due", false, "Remove the deadline")
 	cmd.Flags().BoolVar(&completed, "completed", false, "Mark completed")
 	cmd.Flags().BoolVar(&notCompleted, "not-completed", false, "Mark not completed")
 	return cmd
