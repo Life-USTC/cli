@@ -2,11 +2,14 @@ package upload
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
+	"unicode"
 
 	"github.com/spf13/cobra"
 
@@ -69,6 +72,7 @@ func newCmdList() *cobra.Command {
 		Use:     "list",
 		Aliases: []string{"ls"},
 		Short:   "List your uploads",
+		Args:    cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return runUploadList(cmd)
 		},
@@ -122,6 +126,13 @@ func newCmdFile() *cobra.Command {
 	return cmd
 }
 
+// The server trims IDs and filenames using JavaScript String.trim().
+func trimUploadField(value string) string {
+	return strings.TrimFunc(value, func(r rune) bool {
+		return r == '\ufeff' || r != '\u0085' && unicode.IsSpace(r)
+	})
+}
+
 func newCmdRename() *cobra.Command {
 	var filename string
 	cmd := &cobra.Command{
@@ -130,16 +141,39 @@ func newCmdRename() *cobra.Command {
 		Short:   "Rename an upload",
 		Args:    cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			id := trimUploadField(args[0])
+			if id == "" {
+				return fmt.Errorf("upload ID cannot be blank")
+			}
+			for _, r := range filename {
+				if r < 32 || r == 127 {
+					return fmt.Errorf("--filename cannot contain ASCII control characters")
+				}
+			}
+			name := trimUploadField(filename)
+			if name == "" {
+				return fmt.Errorf("--filename cannot be blank")
+			}
+			if cmdutil.UTF16Length(name) > 255 {
+				return fmt.Errorf("--filename must be at most 255 UTF-16 code units after trimming")
+			}
 			c, err := api.NewTypedClient(cmdutil.ServerFromCmd(cmd), true)
 			if err != nil {
 				return err
 			}
-			_, err = api.ParseResponse[openapi.UploadRenameResponseSchema](c.UpdateUpload(cmd.Context(), args[0], openapi.UpdateUploadJSONRequestBody{Filename: filename}))
+			saved, err := api.ReadTypedResponse[openapi.UploadRenameResponseSchema](c.UpdateUpload(cmd.Context(), id, openapi.UpdateUploadJSONRequestBody{Filename: name}))
+			const check = "Run 'life-ustc workspace upload list' on the same server before retrying"
 			if err != nil {
-				return err
+				status, rejected := errors.AsType[*api.ResponseStatusError](err)
+				if rejected && status.StatusCode < http.StatusInternalServerError && status.StatusCode != http.StatusRequestTimeout {
+					return err
+				}
+				return fmt.Errorf("could not confirm the rename (%w). %s", err, check)
 			}
-			output.Success("Upload renamed.")
-			return nil
+			if saved.Upload.Id != id || saved.Upload.Filename != name {
+				return fmt.Errorf("the server did not confirm this upload and filename. %s", check)
+			}
+			return cmdutil.WriteResult(saved, "Upload renamed.")
 		},
 	}
 	cmd.Flags().StringVar(&filename, "filename", "", "New filename (required)")

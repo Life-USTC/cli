@@ -108,6 +108,13 @@ func TestInvalidHomeworkAndDeleteTargetsStopBeforeRequests(t *testing.T) {
 		{"community", "section-homework", "update", "a"},
 		{"community", "section-homework", "update", " ", "--not-major"},
 		{"community", "section-homework", "delete", " ", "--yes"},
+		{"workspace", "upload", "list", "unexpected"},
+		{"workspace", "upload", "ls", "unexpected"},
+		{"workspace", "upload", "rename", " ", "--filename", "notes.pdf"},
+		{"workspace", "upload", "rename", "a", "--filename", " \ufeff "},
+		{"workspace", "upload", "rename", "a", "--filename", "\nnotes.pdf"},
+		{"workspace", "upload", "mv", "a", "--filename", "notes\x7f.pdf"},
+		{"workspace", "upload", "mv", "a", "--filename", strings.Repeat("😀", 128)},
 		{"workspace", "upload", "delete", " ", "--yes"},
 		{"community", "comment", "delete", "a", " a ", "--yes"},
 		{"community", "description", "set", "--target-type", "section", "--target-id", "", "--content", "Text"},
@@ -210,6 +217,64 @@ func TestDescriptionJQReadsTheReceiptWithoutRepeatingWrites(t *testing.T) {
 		if calls.Load() != before+1 || strings.TrimSpace(got.Output) != tc.want || (got.Err == nil) != (tc.wantErr == "") || (got.Err != nil && !strings.Contains(got.Err.Error(), tc.wantErr)) {
 			t.Errorf("--jq %q returned %+v, calls=%d", tc.filter, got, calls.Load()-before)
 		}
+	}
+}
+
+func TestUploadRenameChecksTheReceiptBeforePrinting(t *testing.T) {
+	const receipt = `{"upload":{"id":"a","filename":"实验 notes.pdf","key":"k","size":128,"createdAt":"2026-05-04T08:30:00+08:00"}}`
+	for _, tc := range []struct {
+		name          string
+		status        int
+		response      string
+		mode          []string
+		want, wantErr string
+	}{
+		{"receipt", 200, receipt, []string{"--json"}, receipt, ""},
+		{"name", 200, receipt, []string{"--jq", ".upload.filename"}, "实验 notes.pdf", ""},
+		{"display error", 200, receipt, []string{"--jq", `error("fixture")`}, "", "before retrying"},
+		{"wrong ID", 200, strings.Replace(receipt, `"a"`, `"b"`, 1), []string{"--jq", ".upload.id"}, "", "workspace upload list"},
+		{"old name", 200, strings.Replace(receipt, "实验 notes.pdf", "old", 1), nil, "", "workspace upload list"},
+		{"missing upload", 200, "{}", nil, "", "workspace upload list"},
+		{"truncated", 200, "{", nil, "", "workspace upload list"},
+		{"timeout", 408, "{}", nil, "", "workspace upload list"},
+		{"unavailable", 503, "{}", nil, "", "workspace upload list"},
+		{"rejected", 404, "{}", nil, "", "404"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("LIFE_USTC_CONFIG_DIR", t.TempDir())
+			var calls atomic.Int32
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				calls.Add(1)
+				var patch map[string]string
+				if err := json.NewDecoder(r.Body).Decode(&patch); err != nil {
+					t.Error(err)
+				}
+				if r.Method != "PATCH" || r.URL.Path != "/api/workspace/uploads/a" || len(patch) != 1 || patch["filename"] != "实验 notes.pdf" {
+					t.Errorf("unexpected rename: %s %s %v", r.Method, r.URL, patch)
+				}
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(tc.status)
+				_, _ = io.WriteString(w, tc.response)
+			}))
+			defer server.Close()
+			saveTestCredentials(t, server.URL)
+			args := []string{"workspace", "upload", "mv", " a ", "--filename", "\ufeff 实验 notes.pdf  ", "--server", server.URL}
+			got := specification.Execute(t, NewCmdRoot(), specification.Input{Arguments: append(args, tc.mode...)})
+			if tc.status == 404 && got.Err != nil && strings.Contains(got.Err.Error(), "before retrying") {
+				t.Errorf("a rejected rename is not an ambiguous write: %v", got.Err)
+			}
+			if calls.Load() != 1 || (tc.wantErr == "") != (got.Err == nil) || (got.Err != nil && !strings.Contains(got.Err.Error(), tc.wantErr)) {
+				t.Errorf("got %+v, calls=%d", got, calls.Load())
+			}
+			if tc.want == receipt {
+				var actual, expected any
+				if json.Unmarshal([]byte(got.Output), &actual) != nil || json.Unmarshal([]byte(receipt), &expected) != nil || !reflect.DeepEqual(actual, expected) {
+					t.Errorf("unexpected JSON receipt: %q", got.Output)
+				}
+			} else if strings.TrimSpace(got.Output) != tc.want {
+				t.Errorf("output = %q, want %q", got.Output, tc.want)
+			}
+		})
 	}
 }
 
