@@ -3,7 +3,9 @@ package cmdutil
 
 import (
 	"bufio"
+	"errors"
 	"fmt"
+	"io"
 	"os"
 	"strconv"
 	"strings"
@@ -194,37 +196,45 @@ func IsInteractive() bool {
 	return term.IsTerminal(int(os.Stdin.Fd())) && term.IsTerminal(int(os.Stdout.Fd()))
 }
 
-// PromptText reads a single trimmed line from stdin after printing a label.
-func PromptText(label string) string {
+// ErrPromptCancelled stops a command without treating closed input as a
+// submitted value, even when the field would accept an empty line.
+var ErrPromptCancelled = errors.New("prompt cancelled")
+
+// PromptText accepts an empty line only when the user presses Enter.
+func PromptText(label string) (string, error) {
 	fmt.Printf("%s ", outputPrompt(label))
-	scanner := bufio.NewScanner(os.Stdin)
-	if scanner.Scan() {
-		return strings.TrimSpace(scanner.Text())
+	line, err := bufio.NewReader(os.Stdin).ReadString('\n')
+	if err != nil {
+		fmt.Println()
+		if errors.Is(err, io.EOF) {
+			return "", ErrPromptCancelled
+		}
+		return "", fmt.Errorf("could not read %s: %w", label, err)
 	}
-	return ""
+	return strings.TrimSpace(line), nil
 }
 
 // PromptSelect lets a user choose by 1-based index or by exact choice text.
-func PromptSelect(label string, choices []string) string {
+func PromptSelect(label string, choices []string) (string, error) {
 	if len(choices) == 0 {
-		return ""
+		return "", ErrPromptCancelled
 	}
 	output.Panel(label)
 	for i, c := range choices {
 		fmt.Printf("  %d) %s\n", i+1, c)
 	}
-	fmt.Print(outputPrompt("Choice") + " ")
-	scanner := bufio.NewScanner(os.Stdin)
-	if scanner.Scan() {
-		text := strings.TrimSpace(scanner.Text())
-		for i, c := range choices {
-			if text == strconv.Itoa(i+1) || strings.EqualFold(text, c) {
-				return c
-			}
-		}
-		return text
+	output.Dim(choiceRange(len(choices)) + " or name")
+	text, err := PromptText("Choice")
+	if err != nil || text == "" {
+		return "", err
 	}
-	return choices[0]
+	number := strings.Map(choiceDigit, text)
+	for i, c := range choices {
+		if number == strconv.Itoa(i+1) || strings.EqualFold(text, c) {
+			return c, nil
+		}
+	}
+	return "", fmt.Errorf("choose %s or enter a listed name", choiceRange(len(choices)))
 }
 
 // PromptPick displays a table and lets the user pick an item by number
@@ -239,7 +249,10 @@ func PromptPick(rows []map[string]any, cols []output.Column, idKey string, promp
 	output.ChoiceTable(rows, cols)
 	output.Dim(choiceRange(len(rows)) + " or ID · Leave blank to cancel")
 
-	input := PromptText("Choice")
+	input, err := PromptText("Choice")
+	if err != nil {
+		return nil, err
+	}
 	if input == "" {
 		output.Warning("Cancelled.")
 		return nil, nil
@@ -292,17 +305,6 @@ func pickByInput(rows []map[string]any, input string, idKey string) (map[string]
 		return nil, fmt.Errorf("choose %s or pass an ID directly", choiceRange(len(rows)))
 	}
 	return map[string]any{idKey: input}, nil
-}
-
-// confirm reads one response from an interactive terminal.
-func confirm(prompt string) bool {
-	fmt.Printf("%s ", outputPrompt(prompt+" (y/N)"))
-	scanner := bufio.NewScanner(os.Stdin)
-	if scanner.Scan() && strings.EqualFold(strings.TrimSpace(scanner.Text()), "y") {
-		return true
-	}
-	output.Warning("Cancelled.")
-	return false
 }
 
 func outputPrompt(label string) string {

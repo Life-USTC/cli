@@ -382,19 +382,32 @@ func newCmdCreate() *cobra.Command {
 				if !cmdutil.CanPrompt() {
 					return fmt.Errorf("--title is required in non-interactive mode")
 				}
-				output.Panel("New todo", "Add the title first; optional details can be left blank.")
-				title = cmdutil.PromptText("Title")
+				output.Panel("New todo", "Enter skips optional details.", "Ctrl-D cancels this todo.")
+				var err error
+				title, err = cmdutil.PromptText("Title")
+				if err != nil {
+					return err
+				}
 				if title == "" {
 					return fmt.Errorf("title is required")
 				}
 				if content == "" {
-					content = cmdutil.PromptText("Content (optional)")
+					content, err = cmdutil.PromptText("Content (optional)")
+					if err != nil {
+						return err
+					}
 				}
 				if priority == "" {
-					priority = cmdutil.PromptSelect("Priority", []string{"low", "medium", "high"})
+					priority, err = cmdutil.PromptSelect("Priority (optional)", []string{"low", "medium", "high"})
+					if err != nil {
+						return err
+					}
 				}
 				if due == "" {
-					due = cmdutil.PromptText("Due date (optional, YYYY-MM-DD or RFC3339)")
+					due, err = cmdutil.PromptText("Due date (optional, YYYY-MM-DD or RFC3339)")
+					if err != nil {
+						return err
+					}
 				}
 				if err := validateTodoFields(cmd, title, content, priority, due); err != nil {
 					return err

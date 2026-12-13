@@ -1,12 +1,40 @@
 package cmdutil
 
 import (
+	"errors"
+	"io"
 	"math"
+	"os"
 	"strings"
 	"testing"
 
 	"github.com/spf13/cobra"
 )
+
+func TestPromptTextDiscardsPartialAndUnreadableInput(t *testing.T) {
+	reader, writer, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	original := os.Stdin
+	os.Stdin = reader
+	t.Cleanup(func() {
+		os.Stdin = original
+		_ = reader.Close()
+		_ = writer.Close()
+	})
+	if _, err := io.WriteString(writer, "y"); err != nil {
+		t.Fatal(err)
+	}
+	_ = writer.Close()
+	if value, err := PromptText("Confirm"); !errors.Is(err, ErrPromptCancelled) || value != "" {
+		t.Errorf("partial line returned %q, %v", value, err)
+	}
+	_ = reader.Close()
+	if value, err := PromptText("Confirm"); !errors.Is(err, os.ErrClosed) || value != "" {
+		t.Errorf("failed read returned %q, %v", value, err)
+	}
+}
 
 func TestShouldUseInteractiveDisabled(t *testing.T) {
 	cmd := &cobra.Command{Use: "test"}

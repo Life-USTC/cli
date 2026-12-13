@@ -12,6 +12,7 @@ import (
 	"github.com/Life-USTC/CLI/internal/cmd/account"
 	"github.com/Life-USTC/CLI/internal/cmd/apicmd"
 	"github.com/Life-USTC/CLI/internal/cmd/catalog"
+	"github.com/Life-USTC/CLI/internal/cmd/cmdutil"
 	"github.com/Life-USTC/CLI/internal/cmd/community"
 	"github.com/Life-USTC/CLI/internal/cmd/configcmd"
 	"github.com/Life-USTC/CLI/internal/cmd/workspace"
@@ -41,6 +42,10 @@ func Execute(args []string) (*cobra.Command, error) {
 	}
 	root.SetArgs(args)
 	cmd, err := root.ExecuteC()
+	if errors.Is(err, cmdutil.ErrPromptCancelled) {
+		output.Warning("Cancelled.")
+		return cmd, nil
+	}
 	if err == nil {
 		err = helpErr
 	}
