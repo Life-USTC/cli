@@ -40,8 +40,10 @@ func planCompletionInstall(shell string, userOnly bool) (completionInstall, erro
 		}
 		data := absoluteEnv("XDG_DATA_HOME", filepath.Join(home, ".local", "share"))
 		plan.scriptPath = filepath.Join(data, "bash-completion", "completions", "life-ustc")
-		plan.rcPath = preferredBashRC(home)
-		plan.rcBlock = fmt.Sprintf(`if [ -f %[1]s ]; then
+		// Login profiles may also run in a POSIX shell. Interactive Bash
+		// reads .bashrc directly, even when no startup file exists yet.
+		plan.rcPath = filepath.Join(home, ".bashrc")
+		plan.rcBlock = fmt.Sprintf(`if [ -n "${BASH_VERSION:-}" ] && [ -f %[1]s ]; then
   if ! declare -F _init_completion >/dev/null; then
     for __life_ustc_path in /usr/share/bash-completion/bash_completion /etc/bash_completion; do
       if [ -f "$__life_ustc_path" ]; then
@@ -234,26 +236,6 @@ func isManualLoader(line, path string) bool {
 	}
 	return strings.HasPrefix(line, "life-ustc completion ") ||
 		(strings.HasPrefix(line, "eval ") && strings.Contains(line, "life-ustc completion "))
-}
-
-func preferredBashRC(home string) string {
-	if runtime.GOOS == "darwin" {
-		for _, name := range []string{".bash_profile", ".bashrc", ".profile"} {
-			path := filepath.Join(home, name)
-			if _, err := os.Stat(path); err == nil {
-				return path
-			}
-		}
-		return filepath.Join(home, ".bash_profile")
-	}
-
-	for _, name := range []string{".bashrc", ".bash_profile", ".profile"} {
-		path := filepath.Join(home, name)
-		if _, err := os.Stat(path); err == nil {
-			return path
-		}
-	}
-	return filepath.Join(home, ".bashrc")
 }
 
 func configHome(home string) string {

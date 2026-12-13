@@ -68,6 +68,33 @@ func TestLocalCompletionInstall(t *testing.T) {
 	}
 }
 
+func TestBashCompletionPreservesLoginProfiles(t *testing.T) {
+	for _, name := range []string{".profile", ".bash_profile", ".bash_login"} {
+		t.Run(name, func(t *testing.T) {
+			home := completionHome(t)
+			if err := os.MkdirAll(home, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			const settings = "export LOGIN_CHECK=kept\n"
+			login := filepath.Join(home, name)
+			if err := os.WriteFile(login, []byte(settings), 0o640); err != nil {
+				t.Fatal(err)
+			}
+			got := helpResult(t, "completion", "install", "--user", "bash")
+			if got.Err != nil {
+				t.Fatal(got.Err)
+			}
+			if content, err := os.ReadFile(login); err != nil || string(content) != settings {
+				t.Fatalf("changed login settings: %q, %v", content, err)
+			}
+			rc, err := os.ReadFile(filepath.Join(home, ".bashrc"))
+			if err != nil || !bytes.Contains(rc, []byte(completionBlockStart)) {
+				t.Fatalf("missing .bashrc hook: %q, %v", rc, err)
+			}
+		})
+	}
+}
+
 func TestCompletionProfileUpdatePreservesOtherSettings(t *testing.T) {
 	dir := t.TempDir()
 	plan := completionInstall{scriptPath: filepath.Join(dir, "script"), rcPath: filepath.Join(dir, "startup"), rcBlock: "first\nsecond"}

@@ -59,8 +59,8 @@ func newCmdCompletionInstall() *cobra.Command {
 		Short: "Install shell completions",
 		Long: `Install completion for the selected shell.
 Bash and Zsh use a standard system completion directory when writable.
-Use --user to install only for the current user. Local Bash, Zsh and
-PowerShell installs add a managed block to the shell profile.
+Use --user to install only for the current user. Local installs update
+.bashrc for Bash, .zshrc for Zsh, or the PowerShell profile.
 Fish discovers the script from its completions directory.`,
 		Example: `  life-ustc completion install --user
   life-ustc completion install --user -s zsh`,
@@ -91,7 +91,11 @@ Fish discovers the script from its completions directory.`,
 			}
 			output.Success(fmt.Sprintf("Installed %s completion.", shellName))
 			printCompletionPaths(target)
-			output.Hint("restart " + shellName + " to load completions")
+			if shellName == "bash" && target.rcPath != "" {
+				output.Hint("run 'source ~/.bashrc' in Bash to load completions")
+			} else {
+				output.Hint("restart " + shellName + " to load completions")
+			}
 			return nil
 		},
 		ValidArgsFunction: completeShells,
