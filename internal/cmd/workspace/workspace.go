@@ -1,10 +1,8 @@
 package workspace
 
 import (
-	"context"
 	"fmt"
 	"net/url"
-	"strings"
 
 	"github.com/spf13/cobra"
 
@@ -49,55 +47,6 @@ func NewCmdWorkspace() *cobra.Command {
 	return cmd
 }
 
-type calendarEventOpts struct {
-	dateFrom string
-	dateTo   string
-	page     int
-	pageSize int
-}
-
-func runCalendarEvents(cmd *cobra.Command, opts calendarEventOpts) error {
-	params, err := buildCalendarEventParams(opts)
-	if err != nil {
-		return err
-	}
-	client, err := api.NewTypedClient(cmdutil.ServerFromCmd(cmd), true)
-	if err != nil {
-		return err
-	}
-	data, err := youngutil.FetchAllIfUnpaged(cmd.Context(), func(ctx context.Context, query url.Values) (any, error) { return fetchCalendarPage(ctx, client, query) }, youngutil.PersonalCalendarEventsPath, params, "data", 100, "id")
-	if err != nil {
-		return err
-	}
-	list := cmdutil.NewListResult(data, "data")
-	return output.OutputList(list.Raw, list.Rows, []output.Column{
-		{Header: "At", Key: "at"},
-		{Header: "End", Key: "endsAt"},
-		{Header: "Type", Key: "type"},
-		{Header: "Title", Key: "title"},
-		{Header: "Location", Key: "location"},
-		{Header: "Young ID", Key: "youngId"},
-		{Header: "URL", Key: "url"},
-	}, list.Total, list.Page)
-}
-
-func buildCalendarEventParams(opts calendarEventOpts) (url.Values, error) {
-	params, err := youngutil.PageParams(opts.page, opts.pageSize)
-	if err != nil {
-		return nil, err
-	}
-	from := strings.TrimSpace(opts.dateFrom)
-	to := strings.TrimSpace(opts.dateTo)
-	if (from == "") != (to == "") {
-		return nil, fmt.Errorf("--date-from and --date-to must be provided together")
-	}
-	if from != "" {
-		params.Set("dateFrom", from)
-		params.Set("dateTo", to)
-	}
-	return params, nil
-}
-
 func newCmdOverview() *cobra.Command {
 	return &cobra.Command{
 		Use:   "overview",
@@ -130,35 +79,6 @@ func newCmdOverview() *cobra.Command {
 	}
 }
 
-func newCmdCalendar() *cobra.Command {
-	cmd := calendar.NewCmdCalendar()
-	var dateFrom, dateTo string
-	var page, pageSize int
-	events := &cobra.Command{
-		Use:   "events",
-		Short: "List your complete personal calendar events",
-		Long: `List personal calendar events from the date range returned by the
-workspace calendar API. With no bounds, the server uses the current Shanghai
-date and the following seven days. Use --date-from and --date-to together for
-another inclusive range.`,
-		Args: cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, args []string) error {
-			return runCalendarEvents(cmd, calendarEventOpts{
-				dateFrom: dateFrom,
-				dateTo:   dateTo,
-				page:     page,
-				pageSize: pageSize,
-			})
-		},
-	}
-	events.Flags().StringVar(&dateFrom, "date-from", "", "Inclusive Shanghai date/time range start")
-	events.Flags().StringVar(&dateTo, "date-to", "", "Inclusive Shanghai date/time range end")
-	events.Flags().IntVarP(&page, "page", "p", 0, "Page number")
-	events.Flags().IntVarP(&pageSize, "limit", "L", 0, "Number of calendar events per page")
-	cmd.AddCommand(events)
-	return cmd
-}
-
 func getOverview(cmd *cobra.Command) (any, error) {
 	c, err := api.NewTypedClient(cmdutil.ServerFromCmd(cmd), true)
 	if err != nil {
@@ -169,18 +89,20 @@ func getOverview(cmd *cobra.Command) (any, error) {
 	)
 }
 
-func fetchCalendarPage(ctx context.Context, client *api.TypedClient, query url.Values) (any, error) {
-	paramPage, err := cmdutil.Int64PtrIfSet(query.Get("page"))
-	if err != nil {
-		return nil, err
+// The exam and personal calendar endpoints both use bounded server paging.
+// Zero means "fetch all pages" only when the user omitted both flags.
+func workspacePageParams(cmd *cobra.Command, page, limit int) (url.Values, error) {
+	if cmd.Flags().Changed("page") && page <= 0 {
+		return nil, fmt.Errorf("--page must be positive")
 	}
-	paramPageSize, err := cmdutil.Int64PtrIfSet(query.Get("pageSize"))
-	if err != nil {
-		return nil, err
+	if cmd.Flags().Changed("limit") && limit <= 0 {
+		return nil, fmt.Errorf("--limit must be positive")
 	}
-	params := openapi.GetApiWorkspaceCalendarEventsParams{Page: paramPage,
-		PageSize: paramPageSize,
-		DateFrom: cmdutil.StringPtrIfSet(query.Get("dateFrom")),
-		DateTo:   cmdutil.StringPtrIfSet(query.Get("dateTo"))}
-	return api.ParseResponse[openapi.PersonalCalendarPageSchema](client.GetApiWorkspaceCalendarEvents(ctx, &params))
+	if limit > 100 {
+		return nil, fmt.Errorf("--limit must not exceed 100")
+	}
+	if page > 100000 {
+		return nil, fmt.Errorf("--page must not exceed 100000")
+	}
+	return youngutil.PageParams(page, limit)
 }

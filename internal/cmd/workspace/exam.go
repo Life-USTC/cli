@@ -68,21 +68,9 @@ func buildExamParams(cmd *cobra.Command, opts examOpts) (url.Values, error) {
 	if cmd.Flags().Changed("semester-id") && opts.semesterID <= 0 {
 		return nil, fmt.Errorf("--semester-id must be positive")
 	}
-	if cmd.Flags().Changed("page") && opts.page <= 0 {
-		return nil, fmt.Errorf("--page must be positive")
-	}
-	if cmd.Flags().Changed("limit") && opts.pageSize <= 0 {
-		return nil, fmt.Errorf("--limit must be positive")
-	}
-	params, err := youngutil.PageParams(opts.page, opts.pageSize)
+	params, err := workspacePageParams(cmd, opts.page, opts.pageSize)
 	if err != nil {
 		return nil, err
-	}
-	if opts.pageSize > 100 {
-		return nil, fmt.Errorf("--limit must not exceed 100")
-	}
-	if opts.page > 100000 {
-		return nil, fmt.Errorf("--page must not exceed 100000")
 	}
 	if opts.semesterID > 0 {
 		params.Set("semesterId", strconv.Itoa(opts.semesterID))

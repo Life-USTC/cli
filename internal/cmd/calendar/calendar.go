@@ -42,7 +42,7 @@ section JW ID; add and remove accept section database IDs or course codes.`,
 func NewCmdCalendar() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "calendar [command]",
-		Short: "View calendar exports",
+		Short: "View calendar events and iCal feeds",
 		Args:  cobra.NoArgs,
 	}
 	feed := newCmdGet()
