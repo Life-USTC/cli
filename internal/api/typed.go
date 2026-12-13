@@ -65,7 +65,7 @@ func ParseResponse[T any](resp *http.Response, err error) (any, error) {
 
 // ReadTypedResponse retains the generated model for callers that derive another request.
 func ReadTypedResponse[T any](resp *http.Response, err error) (*T, error) {
-	model, responseErr := readModel[T](resp, err)
+	model, responseErr := readModel[T](resp, requestError(err))
 	if err == nil && responseErr != nil && resp != nil && resp.StatusCode >= http.StatusBadRequest {
 		return nil, &ResponseStatusError{StatusCode: resp.StatusCode, err: responseErr}
 	}

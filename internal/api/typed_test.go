@@ -1,13 +1,18 @@
 package api
 
 import (
+	"context"
+	"errors"
 	"io"
 	"net/http"
 	"net/url"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/Life-USTC/CLI/internal/auth"
 	"github.com/Life-USTC/CLI/internal/config"
 )
 
@@ -29,7 +34,7 @@ func TestAuthTransportRetriesWithFreshBody(t *testing.T) {
 			RefreshToken: "refresh-token",
 			ExpiresAt:    float64(time.Now().Add(time.Hour).Unix()),
 		},
-		func(server string, cred *config.Credential) (*config.Credential, error) {
+		func(_ context.Context, _ string, cred *config.Credential) (*config.Credential, error) {
 			return &config.Credential{
 				ClientID:     cred.ClientID,
 				AccessToken:  "new-token",
@@ -86,6 +91,46 @@ func TestAuthTransportRetriesWithFreshBody(t *testing.T) {
 	}
 	if calls != 2 {
 		t.Fatalf("calls = %d, want 2", calls)
+	}
+}
+
+func TestFailedLoginPersistenceStopsRequestAndReplay(t *testing.T) {
+	const server = "https://example.test"
+	for _, tc := range []struct {
+		name      string
+		remaining time.Duration
+		wantCalls int
+	}{
+		{"early refresh", 30 * time.Second, 0},
+		{"expired", -time.Minute, 0},
+		{"401 refresh", time.Hour, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			// A regular file blocks credential writes even when tests run as root.
+			blocked := filepath.Join(t.TempDir(), "private-path")
+			if err := os.WriteFile(blocked, nil, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			t.Setenv("LIFE_USTC_CONFIG_DIR", blocked)
+			calls, refreshes := 0, 0
+			cred := &config.Credential{AccessToken: "old", ExpiresAt: float64(time.Now().Add(tc.remaining).Unix())}
+			transport, err := newAuthTransport(server, cred, func(context.Context, string, *config.Credential) (*config.Credential, error) {
+				refreshes++
+				return &config.Credential{AccessToken: "new", RefreshToken: "private-refresh", ExpiresAt: float64(time.Now().Add(time.Hour).Unix())}, nil
+			}, roundTripFunc(func(req *http.Request) (*http.Response, error) {
+				calls++
+				_ = req.Body.Close()
+				return &http.Response{StatusCode: http.StatusUnauthorized, Body: http.NoBody}, nil
+			}))
+			if err != nil {
+				t.Fatal(err)
+			}
+			client := Client{Server: server, HTTPClient: newHTTPClient(transport)}
+			resp, err := client.DoRaw(t.Context(), http.MethodPost, "/api/workspace/todos", nil, strings.NewReader(`{"title":"fixture"}`), "application/json", nil)
+			if resp != nil || !errors.Is(err, auth.ErrSaveLogin) || err.Error() != auth.ErrSaveLogin.Error() || calls != tc.wantCalls || refreshes != 1 {
+				t.Fatalf("response=%v, error=%v, requests=%d, refreshes=%d", resp, err, calls, refreshes)
+			}
+		})
 	}
 }
 

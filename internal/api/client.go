@@ -24,7 +24,15 @@ type Client struct {
 	HTTPClient *http.Client
 }
 
-type refreshTokenFunc func(server string, cred *config.Credential) (*config.Credential, error)
+type refreshTokenFunc func(context.Context, string, *config.Credential) (*config.Credential, error)
+
+// net/http adds the request URL even when login failed before sending it.
+func requestError(err error) error {
+	if session, ok := errors.AsType[auth.SessionError](err); ok {
+		return session
+	}
+	return err
+}
 
 // NewClient creates a client, optionally requiring auth.
 func NewClient(server string, requireAuth bool) (*Client, error) {
@@ -67,13 +75,17 @@ func newAuthTransport(server string, cred *config.Credential, refresh refreshTok
 			ExpiresAt: time.Unix(int64(cred.ExpiresAt), 0),
 		}
 	}
-	client, err := coreserver.NewBearerTransport(server, base, token(cred), func(_ context.Context) (*coreserver.BearerToken, error) {
-		newCred, err := refresh(server, cred)
+	client, err := coreserver.NewBearerTransport(server, base, token(cred), func(ctx context.Context) (*coreserver.BearerToken, error) {
+		newCred, err := refresh(ctx, server, cred)
 		if err != nil || newCred == nil {
 			return nil, err
 		}
+		if err := config.SaveCredentials(server, newCred); err != nil {
+			// The provider may have rotated the refresh token. Do not fall back
+			// to the previous session or replay a request with unsaved credentials.
+			return nil, errors.Join(coreserver.ErrRefreshFailed, auth.ErrSaveLogin)
+		}
 		cred = newCred
-		_ = config.SaveCredentials(server, newCred)
 		return token(newCred), nil
 	})
 	if err != nil {
@@ -91,10 +103,12 @@ func (t loggingTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	start := time.Now()
 	resp, err := t.base.RoundTrip(req)
 	switch {
-	case errors.Is(err, coreserver.ErrSessionExpired):
-		err = fmt.Errorf("session expired. Please run `life-ustc account login` again")
+	case errors.Is(err, auth.ErrSaveLogin):
+		err = auth.ErrSaveLogin
+	case errors.Is(err, coreserver.ErrSessionExpired), errors.Is(err, auth.ErrLoginRequired):
+		err = "your login is no longer valid. " + auth.ErrLoginRequired
 	case errors.Is(err, coreserver.ErrRefreshFailed):
-		err = fmt.Errorf("session expired while refreshing token. Please run `life-ustc account login` again")
+		err = "could not refresh your login. " + auth.ErrRetryRefresh
 	case errors.Is(err, coreserver.ErrBodyNotReplayable):
 		err = fmt.Errorf("session expired while sending a non-replayable request body; please retry")
 	}
@@ -144,5 +158,6 @@ func (c *Client) DoRaw(ctx context.Context, method, path string, params url.Valu
 	if contentType != "" {
 		requestHeaders.Set("Content-Type", contentType)
 	}
-	return coreserver.Do(ctx, c.HTTPClient, method, u, body, requestHeaders)
+	resp, err := coreserver.Do(ctx, c.HTTPClient, method, u, body, requestHeaders)
+	return resp, requestError(err)
 }

@@ -270,5 +270,10 @@ func RemoveCredentials(server string) (bool, error) {
 }
 
 func IsTokenExpired(cred *Credential) bool {
+	return float64(time.Now().Unix()) >= cred.ExpiresAt
+}
+
+// TokenRefreshDue allows a minute for clients to renew before expiry.
+func TokenRefreshDue(cred *Credential) bool {
 	return float64(time.Now().Unix()) >= (cred.ExpiresAt - 60)
 }

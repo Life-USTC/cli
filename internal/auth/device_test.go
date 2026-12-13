@@ -118,7 +118,7 @@ func TestDeviceLoginStopsBeforePollingIncompleteGrants(t *testing.T) {
 				_ = json.NewEncoder(w).Encode(body)
 			}))
 			defer server.Close()
-			credential, err := LoginDeviceCode(server.URL)
+			credential, err := LoginDeviceCode(t.Context(), server.URL)
 			if credential != nil || err == nil || !strings.Contains(err.Error(), tc.want) ||
 				strings.Contains(err.Error(), "private-detail") {
 				t.Fatalf("expected no credential and a %q error, got %v", tc.want, err)

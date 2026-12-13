@@ -433,7 +433,7 @@ func newCmdCreate() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			data, err := api.ParseResponse[openapi.IdResponseSchema](c.CreateTodo(api.Ctx(), body))
+			data, err := api.ParseResponse[openapi.IdResponseSchema](c.CreateTodo(cmd.Context(), body))
 			if err != nil {
 				return err
 			}
@@ -516,7 +516,7 @@ func setTodosCompleted(cmd *cobra.Command, ids []string, rows []map[string]any, 
 		items[i].TodoId = id
 	}
 	body := openapi.PatchApiTodosBatchJSONRequestBody{Items: items}
-	data, err := api.ParseResponse[openapi.TodoCompletionBatchResponseSchema](c.PatchApiTodosBatch(api.Ctx(), body))
+	data, err := api.ParseResponse[openapi.TodoCompletionBatchResponseSchema](c.PatchApiTodosBatch(cmd.Context(), body))
 	if err != nil {
 		return err
 	}
@@ -614,7 +614,7 @@ func newCmdUpdate() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			data, err := api.ParseResponse[openapi.TodoUpdateResponseSchema](c.UpdateTodo(api.Ctx(), id, body))
+			data, err := api.ParseResponse[openapi.TodoUpdateResponseSchema](c.UpdateTodo(cmd.Context(), id, body))
 			if err != nil {
 				return err
 			}
@@ -672,7 +672,7 @@ func newCmdDelete() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			data, err := api.ParseResponse[openapi.SuccessResponseSchema](c.DeleteTodo(api.Ctx(), id))
+			data, err := api.ParseResponse[openapi.SuccessResponseSchema](c.DeleteTodo(cmd.Context(), id))
 			if err != nil {
 				return err
 			}

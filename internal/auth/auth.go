@@ -39,9 +39,9 @@ func randomState() (string, error) {
 	return b64url(b), nil
 }
 
-func discoverOAuthMetadata(server string) (map[string]any, error) {
+func discoverOAuthMetadata(ctx context.Context, server string) (map[string]any, error) {
 	client := &http.Client{Timeout: 15 * time.Second}
-	return coreserver.DiscoverOAuthMetadataWithFallback[map[string]any](context.Background(), client, server)
+	return coreserver.DiscoverOAuthMetadataWithFallback[map[string]any](ctx, client, server)
 }
 
 const cliOAuthClientName = "life-ustc-cli"
@@ -81,23 +81,37 @@ func oauthScopesFromMetadata(meta map[string]any) ([]string, error) {
 	return coreserver.OAuthScopesFromMetadata(meta, cliOAuthScopes)
 }
 
-func registerPublicClient(endpoint string, registration coreserver.OAuthClientRegistration) (map[string]any, error) {
+func registerPublicClient(ctx context.Context, endpoint string, registration coreserver.OAuthClientRegistration) (map[string]any, error) {
 	client := &http.Client{Timeout: 15 * time.Second}
-	return coreserver.RegisterOAuthClient[map[string]any](context.Background(), client, endpoint, registration)
+	return coreserver.RegisterOAuthClient[map[string]any](ctx, client, endpoint, registration)
 }
+
+// SessionError includes a recovery step for the user. Keep provider details out.
+type SessionError string
+
+func (e SessionError) Error() string { return string(e) }
+
+const (
+	ErrLoginRequired SessionError = "Run life-ustc account login to sign in again"
+	ErrSaveLogin     SessionError = "could not save the refreshed login. Check access to the CLI config directory, then run life-ustc account login"
+	ErrRetryRefresh  SessionError = "Please try again later"
+)
 
 func refreshTokenRequest(ctx context.Context, client *http.Client, endpoint, clientID, refreshToken, scope, resource string) (*oauth2.Token, error) {
 	form := coreserver.OAuthRefreshForm(clientID, refreshToken, scope, []string{resource})
 	token, err := coreserver.OAuthTokenRequest(ctx, client, endpoint, form, time.Now)
 	err = coreserver.RedactOAuthRejection(err)
-	var rejected *oauth2.RetrieveError
-	if errors.As(err, &rejected) {
+	rejected, ok := errors.AsType[*oauth2.RetrieveError](err)
+	if !ok || rejected == nil || rejected.Response == nil {
+		return token, err
+	}
+	if rejected.Response.StatusCode == http.StatusBadRequest || rejected.Response.StatusCode == http.StatusUnauthorized {
 		switch rejected.ErrorCode {
 		case "invalid_grant", "invalid_scope", "invalid_target", "invalid_client", "unauthorized_client":
-			return nil, fmt.Errorf("%w\nRun life-ustc account login to sign in again", err)
+			return nil, fmt.Errorf("%w\n%w", err, ErrLoginRequired)
 		}
 	}
-	return token, err
+	return nil, fmt.Errorf("%w\n%w", err, ErrRetryRefresh)
 }
 
 func openBrowser(url string) error {
@@ -121,11 +135,11 @@ func callbackRedirectURI(addr net.Addr) string {
 
 // Login runs the full OAuth2 Authorization Code + PKCE flow.
 // Returns a credential to store.
-func Login(server string) (*config.Credential, error) {
+func Login(ctx context.Context, server string) (*config.Credential, error) {
 	server = strings.TrimRight(server, "/")
 	fmt.Printf("Logging in to %s ...\n", server)
 
-	meta, err := discoverOAuthMetadata(server)
+	meta, err := discoverOAuthMetadata(ctx, server)
 	if err != nil {
 		return nil, err
 	}
@@ -153,7 +167,7 @@ func Login(server string) (*config.Credential, error) {
 
 	// Register client
 	clientInfo, err := registerPublicClient(
-		regEndpoint, coreserver.OAuthNativeCodeRegistration(cliOAuthClientName, redirectURI, scopes),
+		ctx, regEndpoint, coreserver.OAuthNativeCodeRegistration(cliOAuthClientName, redirectURI, scopes),
 	)
 	if err != nil {
 		return nil, err
@@ -205,6 +219,8 @@ func Login(server string) (*config.Credential, error) {
 	var result callbackResult
 	select {
 	case result = <-ch:
+	case <-ctx.Done():
+		return nil, ctx.Err()
 	case <-time.After(5 * time.Minute):
 		return nil, fmt.Errorf("authentication timed out")
 	}
@@ -213,7 +229,7 @@ func Login(server string) (*config.Credential, error) {
 		return nil, result.err
 	}
 
-	tok, err := grant.ExchangeCode(context.Background(), result.code, verifier)
+	tok, err := grant.ExchangeCode(ctx, result.code, verifier)
 	if err != nil {
 		var rejected *oauth2.RetrieveError
 		if errors.As(err, &rejected) {
@@ -227,12 +243,12 @@ func Login(server string) (*config.Credential, error) {
 }
 
 // RefreshToken attempts to refresh the access token.
-func RefreshToken(server string, cred *config.Credential) (*config.Credential, error) {
+func RefreshToken(ctx context.Context, server string, cred *config.Credential) (*config.Credential, error) {
 	server = strings.TrimRight(server, "/")
-	if cred.RefreshToken == "" {
-		return nil, fmt.Errorf("no refresh token")
+	if strings.TrimSpace(cred.RefreshToken) == "" {
+		return nil, fmt.Errorf("no refresh token. %w", ErrLoginRequired)
 	}
-	meta, err := discoverOAuthMetadata(server)
+	meta, err := discoverOAuthMetadata(ctx, server)
 	if err != nil {
 		return nil, err
 	}
@@ -243,8 +259,11 @@ func RefreshToken(server string, cred *config.Credential) (*config.Credential, e
 	}
 
 	client := &http.Client{Timeout: 15 * time.Second}
-	tok, err := refreshTokenRequest(context.Background(), client, tokenEndpoint, cred.ClientID, cred.RefreshToken, cred.Scope, resource)
+	tok, err := refreshTokenRequest(ctx, client, tokenEndpoint, cred.ClientID, cred.RefreshToken, cred.Scope, resource)
 	if err != nil {
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
 		return nil, fmt.Errorf("refresh failed: %w", err)
 	}
 

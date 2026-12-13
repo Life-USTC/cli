@@ -124,7 +124,7 @@ append to the query string already in the path.`,
 			if err != nil {
 				return err
 			}
-			resp, err := client.DoRaw(api.Ctx(), requestMethod, normalizeAPIPath(args[0]), params, body, contentType, extraHeaders)
+			resp, err := client.DoRaw(cmd.Context(), requestMethod, normalizeAPIPath(args[0]), params, body, contentType, extraHeaders)
 			if err != nil {
 				return err
 			}
