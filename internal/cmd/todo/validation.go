@@ -10,6 +10,19 @@ import (
 	"github.com/Life-USTC/CLI/internal/timeutil"
 )
 
+func validateTodoClear(cmd *cobra.Command, name, value string, clear bool) error {
+	if !cmd.Flags().Changed(name) {
+		return nil
+	}
+	if clear {
+		return fmt.Errorf("--%s and --clear-%s cannot be used together", name, name)
+	}
+	if strings.TrimSpace(value) == "" {
+		return fmt.Errorf("--%s cannot be blank (use --clear-%s to remove it)", name, name)
+	}
+	return nil
+}
+
 func validateTodoFields(cmd *cobra.Command, title, content, priority, due string) error {
 	if cmd.Flags().Changed("title") && strings.TrimSpace(title) == "" {
 		return fmt.Errorf("--title cannot be blank")

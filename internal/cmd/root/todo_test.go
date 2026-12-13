@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -48,6 +49,15 @@ func TestInvalidTodoInputStopsBeforeCredentialsAndRequests(t *testing.T) {
 		{"update", "a", "--completed", "--not-completed"},
 		{"update", "a", "--title", "  ", "--completed"},
 		{"update", "a", "--priority", "mistyped"}, {"update", "a"},
+		{"update", "a", "--clear-content", "--content", "notes"},
+		{"update", "a", "--clear-due", "--due", "2027-01-01"},
+		{"update", "a", "--clear-content", "--due", " "},
+		{"update", "a", "--clear-due", "--content", " "},
+		{"update", "a", "--title", "Review", "--content", ""},
+		{"update", "a", "--title", "Review", "--content", "  "},
+		{"update", "a", "--title", "Review", "--due", ""},
+		{"update", "a", "--clear-content=false", "--clear-due=false"},
+		{"update", "a", "--clear-content", "--priority", ""},
 		{"complete", "a", " a "}, {"reopen", "  "}, {"complete", "a", ""},
 		{"delete", "a", "--json"}, {"delete", "a", "--jq", ".success"},
 	}
@@ -64,6 +74,62 @@ func TestInvalidTodoInputStopsBeforeCredentialsAndRequests(t *testing.T) {
 	}
 	if requests.Load() != 0 {
 		t.Fatalf("invalid input sent %d requests", requests.Load())
+	}
+}
+
+func TestTodoUpdateBlankValuesExplainHowToClear(t *testing.T) {
+	t.Setenv("LIFE_USTC_CONFIG_DIR", t.TempDir())
+	for _, name := range []string{"content", "due"} {
+		for _, value := range []string{"", "  "} {
+			got := todoCommand(t, "http://127.0.0.1", "update", "a", "--title", "Review", "--"+name, value)
+			if got.Err == nil || !strings.Contains(got.Err.Error(), "--clear-"+name) || got.Output != "" {
+				t.Errorf("blank --%s should suggest explicit clearing, got %+v", name, got)
+			}
+		}
+	}
+}
+
+func TestTodoUpdateSendsOnlyRequestedChanges(t *testing.T) {
+	const deadline = "2027-06-17T18:40:57+08:00"
+	cases := []struct {
+		name string
+		args []string
+		want map[string]any
+	}{
+		{"title only", []string{"--title", " Review "}, map[string]any{"title": "Review"}},
+		{"remove deadline", []string{"--clear-due"}, map[string]any{"dueAt": nil}},
+		{"remove description", []string{"--clear-content"}, map[string]any{"content": nil}},
+		{"replace description", []string{"--content", "Pack notes", "--clear-due"}, map[string]any{"content": "Pack notes", "dueAt": nil}},
+		{"replace deadline", []string{"--due", deadline, "--clear-content"}, map[string]any{"dueAt": deadline, "content": nil}},
+		{"disabled flags", []string{"--completed", "--clear-content=false", "--clear-due=false"}, map[string]any{"completed": true}},
+		{"clear both", []string{"--clear-content", "--clear-due", "--priority", "low", "--not-completed"},
+			map[string]any{"content": nil, "dueAt": nil, "priority": "low", "completed": false}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("LIFE_USTC_CONFIG_DIR", t.TempDir())
+			var requests atomic.Int32
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+				requests.Add(1)
+				if req.Method != http.MethodPatch || req.URL.Path != "/api/workspace/todos/a" {
+					t.Errorf("unexpected %s %s", req.Method, req.URL.Path)
+				}
+				var got map[string]any
+				if err := json.NewDecoder(req.Body).Decode(&got); err != nil || !reflect.DeepEqual(got, tc.want) {
+					t.Errorf("patch = %#v, want %#v (decode error %v)", got, tc.want, err)
+				}
+				w.Header().Set("Content-Type", "application/json")
+				if _, err := fmt.Fprint(w, `{"success":true,"todo":{"id":"a"}}`); err != nil {
+					t.Error(err)
+				}
+			}))
+			defer server.Close()
+			saveTestCredentials(t, server.URL)
+			got := todoCommand(t, server.URL, append([]string{"update", "a", "--jq", ".todo.id"}, tc.args...)...)
+			if got.Err != nil || strings.TrimSpace(got.Output) != "a" || requests.Load() != 1 {
+				t.Fatalf("got %+v, expected one successful PATCH, requests=%d", got, requests.Load())
+			}
+		})
 	}
 }
 
