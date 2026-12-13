@@ -10,17 +10,17 @@ import (
 )
 
 type scheduleView struct {
-	singleSection, showID bool
-	roomLookup            string
+	singleSection, showMeetingID bool
+	roomLookup                   string
 }
 
 // OutputSectionSchedules accepts a fallback command for older section details
 // that contain room IDs without names. It never issues a second request.
 func OutputSectionSchedules(list cmdutil.ListResult, roomLookup string) error {
-	return renderSchedules(list, scheduleView{singleSection: true, showID: true, roomLookup: roomLookup})
+	return renderSchedules(list, scheduleView{singleSection: true, showMeetingID: true, roomLookup: roomLookup})
 }
 
-func outputScheduleList(list cmdutil.ListResult, showID bool) error {
+func outputScheduleList(list cmdutil.ListResult, showMeetingID bool) error {
 	if output.IsJSON() {
 		// Public and subscribed lists have always exposed timeRange and
 		// normalized weekdays in JSON. Section schedules have their own shape.
@@ -29,24 +29,33 @@ func outputScheduleList(list cmdutil.ListResult, showID bool) error {
 		}
 		return output.JSON(list.Raw)
 	}
-	return renderSchedules(list, scheduleView{showID: showID})
+	return renderSchedules(list, scheduleView{showMeetingID: showMeetingID})
 }
 
 func renderSchedules(list cmdutil.ListResult, view scheduleView) error {
 	rows := make([]map[string]any, len(list.Rows))
-	needsRooms := false
+	var needsRooms, hasSectionJWID bool
 	for i, meeting := range list.Rows {
 		place, idOnly := schedulePlace(meeting)
 		needsRooms = needsRooms || idOnly
 		weekday, _ := cmdutil.FormatWeekday(meeting["weekday"])
 		rows[i] = map[string]any{
-			"date":    cmdutil.CampusDay(meeting["date"]),
-			"day":     weekday,
-			"time":    cmdutil.CampusTimeRange(meeting["startTime"], meeting["endTime"]),
-			"place":   place,
-			"id":      meeting["id"],
-			"course":  output.Resolve(meeting, "section.course.namePrimary"),
-			"section": output.Resolve(meeting, "section.code"),
+			"date":  cmdutil.CampusDay(meeting["date"]),
+			"day":   weekday,
+			"time":  cmdutil.CampusTimeRange(meeting["startTime"], meeting["endTime"]),
+			"place": place,
+			"id":    meeting["id"],
+		}
+		if !view.singleSection {
+			rows[i]["course"] = output.Resolve(meeting, "section.course.namePrimary")
+			rows[i]["section"] = output.Resolve(meeting, "section.code")
+			// Older responses can decode an absent JW ID as zero. Only show
+			// identifiers accepted by catalog section get.
+			id := output.FormatCellPlain(output.Resolve(meeting, "section.jwId"))
+			if jwID, err := cmdutil.ParseCatalogID("Section JW ID", id); err == nil {
+				rows[i]["sectionJWID"] = jwID
+				hasSectionJWID = true
+			}
 		}
 	}
 	// Embedded meetings can arrive in insertion order after a reschedule.
@@ -67,12 +76,15 @@ func renderSchedules(list cmdutil.ListResult, view scheduleView) error {
 	if !view.singleSection {
 		columns = append(columns,
 			output.Column{Header: "Course", Key: "course"},
-			output.Column{Header: "Section", Key: "section"},
+			output.Column{Header: "Section code", Key: "section"},
 		)
+		if hasSectionJWID {
+			columns = append(columns, output.Column{Header: "Section JW ID", Key: "sectionJWID"})
+		}
 	}
 	columns = append(columns, output.Column{Header: "Place", Key: "place"})
-	if view.showID {
-		columns = append(columns, output.Column{Header: "ID", Key: "id"})
+	if view.showMeetingID {
+		columns = append(columns, output.Column{Header: "Meeting ID", Key: "id"})
 	}
 	err := output.OutputListWithFallback(list.Raw, rows, columns, list.Total, list.Page, func() {
 		output.Dim("Times in Asia/Shanghai")
@@ -82,11 +94,15 @@ func renderSchedules(list cmdutil.ListResult, view scheduleView) error {
 			}
 			output.Bold(fmt.Sprintf("%s %s  %s", row["date"], row["day"], row["time"]))
 			if !view.singleSection {
-				fmt.Printf("%s · %s\n", output.FormatCell(row["course"]), output.FormatCell(row["section"]))
+				section := output.FormatCell(row["course"]) + " · " + output.FormatCell(row["section"])
+				if id := row["sectionJWID"]; id != nil {
+					section += " · Section JW ID " + output.FormatCell(id)
+				}
+				fmt.Println(section)
 			}
 			place := output.FormatCell(row["place"])
-			if view.showID {
-				place += " · ID " + output.FormatCell(row["id"])
+			if view.showMeetingID {
+				place += " · Meeting ID " + output.FormatCell(row["id"])
 			}
 			fmt.Println(place)
 		}
