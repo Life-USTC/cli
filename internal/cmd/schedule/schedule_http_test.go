@@ -139,6 +139,48 @@ func TestScheduleDisplayKeepsDateAndPlaceWithoutChangingJSON(t *testing.T) {
 	}
 }
 
+func TestScheduleDisplayDistinguishesSectionAndMeetingIDs(t *testing.T) {
+	for _, course := range []string{"Computer Vision", strings.Repeat("课", 80)} {
+		meeting := map[string]any{
+			"id": 43486787, "sectionId": 89378,
+			"section": map[string]any{
+				"id": 89378, "jwId": float64(178547), "code": "210710.01",
+				"course": map[string]any{"namePrimary": course},
+			},
+		}
+		for _, public := range []bool{true, false} {
+			got := specification.Capture(t, "table", func() error {
+				return outputScheduleList(cmdutil.ListResult{Rows: []map[string]any{meeting}}, public)
+			})
+			if got.Err != nil {
+				t.Fatal(got.Err)
+			}
+			display := strings.ToUpper(got.Output)
+			if !strings.Contains(display, "SECTION JW ID") || !strings.Contains(display, "178547") ||
+				!strings.Contains(display, "210710.01") || strings.Contains(display, "89378") ||
+				strings.Contains(display, "MEETING ID") != public || strings.Contains(display, "43486787") != public {
+				t.Fatalf("public=%t, unexpected schedule identifiers in %q", public, got.Output)
+			}
+		}
+	}
+}
+
+func TestScheduleDisplaySkipsUnusableSectionJWIDs(t *testing.T) {
+	for _, id := range []any{nil, 0, -1, 4.5, 2147483648.0} {
+		meeting := map[string]any{
+			"id": 43486787, "sectionId": 89378,
+			"section": map[string]any{"id": 89378, "jwId": id, "code": "210710.01"},
+		}
+		got := specification.Capture(t, "table", func() error {
+			return outputScheduleList(cmdutil.ListResult{Rows: []map[string]any{meeting}}, true)
+		})
+		if got.Err != nil || strings.Contains(strings.ToUpper(got.Output), "JW ID") ||
+			strings.Contains(got.Output, "89378") || !strings.Contains(got.Output, "210710.01") {
+			t.Fatalf("section.jwId = %v, got %q, error %v", id, got.Output, got.Err)
+		}
+	}
+}
+
 func TestSchedulePlace(t *testing.T) {
 	for _, tc := range []struct {
 		custom string

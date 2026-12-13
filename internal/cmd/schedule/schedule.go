@@ -37,7 +37,9 @@ func (f scheduleFilters) dates(cmd *cobra.Command) (from, to *string, err error)
 	return cmdutil.StringPtrIfSet(start), cmdutil.StringPtrIfSet(end), err
 }
 
-const scheduleTimeHelp = "Dates and times use Asia/Shanghai. An ellipsis (…) marks a missing start or end. (+1) marks a next-day end."
+const scheduleHelp = `Dates and times use Asia/Shanghai. An ellipsis (…) marks a missing start or end.
+(+1) marks a next-day end. To open the section, use its Section JW ID.
+  life-ustc catalog section get 178547`
 
 func NewCmdSchedule() *cobra.Command {
 	cmd := newCatalogSchedule("schedule [command]")
@@ -56,7 +58,7 @@ func newCatalogSchedule(use string) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   use,
 		Short: "List schedules",
-		Long:  "List one page of class meetings. Use a section JW ID for one term.\nSection codes can repeat across terms, so pair them with a date range.\n" + scheduleTimeHelp,
+		Long:  "List one page of class meetings. A Meeting ID refers to one session.\nSection codes can repeat across terms, so pair them with a date range.\n" + scheduleHelp,
 		Example: `  life-ustc catalog schedule --section-jw-id 178547 --limit 5
   life-ustc catalog schedule list --section-code 210710.01 --date-from 2026-09-01 --date-to 2026-09-30
   life-ustc catalog schedule --date-from 2026-09-04 --date-to 2026-09-04 --room-id 4570`,
@@ -126,7 +128,7 @@ func NewCmdWorkspaceSchedule() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "schedule",
 		Short: "List schedules from your subscribed sections",
-		Long:  "List class meetings from your subscribed sections. Filter by day or class start time.\n" + scheduleTimeHelp,
+		Long:  "List class meetings from your subscribed sections. Filter by day or class start time.\n" + scheduleHelp,
 		Example: `  life-ustc workspace schedule --date-from 2026-12-14 --date-to 2026-12-20
   life-ustc workspace schedule --weekday 1 --start-from 08:00 --start-to 11:59`,
 		Args: cobra.NoArgs,

@@ -121,7 +121,7 @@ func TestSchedulesCommandUsesCanonicalRouteAndPreservesOutput(t *testing.T) {
 				}
 				return
 			}
-			for _, want := range []string{"ID", "DAY", "START", "END", "PLACE", "101", "2026-09-24", "Thu", "09:00", "10:40", "Teaching Building 1"} {
+			for _, want := range []string{"MEETING ID", "DAY", "START", "END", "PLACE", "101", "2026-09-24", "Thu", "09:00", "10:40", "Teaching Building 1"} {
 				if !strings.Contains(printed, want) {
 					t.Errorf("table output missing %q:\n%s", want, printed)
 				}

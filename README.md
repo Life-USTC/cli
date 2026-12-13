@@ -127,11 +127,12 @@ life-ustc catalog teacher -s 张 --limit 5 --locale zh-cn
 
 ### 查上课日期和教室
 
-已知教学班的教务编号时，用 `--section-jw-id` 查看该班课表。只知道班号时，建议加日期范围，以免查到往年同班号的课程。`--section-id` 和 `--room-id` 使用内部编号。
+在公共课表和订阅课表里，`Section JW ID` 是教学班的教务编号。用它可以打开教学班详情或查看整学期的课表。`Meeting ID` 只标识其中一次课。只知道班号时，建议加日期范围，以免查到往年同班号的课程。`--section-id` 和 `--room-id` 使用内部编号。
 
 ```bash
-life-ustc catalog schedule --section-jw-id 178547 --limit 5
 life-ustc catalog schedule --section-code 210710.01 --date-from 2026-09-01 --date-to 2026-09-30
+life-ustc catalog section get 178547
+life-ustc catalog schedule --section-jw-id 178547 --limit 5
 life-ustc catalog section schedules 178547
 ```
 
