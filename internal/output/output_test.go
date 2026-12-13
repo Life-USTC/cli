@@ -43,6 +43,20 @@ func TestChoiceTableKeepsNamesAndNumbersAtBothWidths(t *testing.T) {
 	}
 }
 
+func TestLiteralKeepsTextOnOneLineWithoutDateFormatting(t *testing.T) {
+	for input, want := range map[string]string{
+		"2027-01-08T05:22:00Z":    "2027-01-08T05:22:00Z",
+		"实验-🧑‍💻.txt":              "实验-🧑‍💻.txt",
+		"\x1b[31mnote\x1b[0m.pdf": "note.pdf",
+		"a\nb\rc\td":              "a b c d",
+		"a\u2028b\u2029c\u202ed":  "a b c d",
+	} {
+		if got := FormatCell(Literal(input)); got != want {
+			t.Errorf("displayed %q as %q, want %q", input, got, want)
+		}
+	}
+}
+
 func TestChoiceLabelsStayLiteralWithoutAddingRows(t *testing.T) {
 	rows := []map[string]any{
 		{"filename": "notes\n2. more", "id": "file-1"},
