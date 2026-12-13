@@ -2,6 +2,7 @@ package description
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/spf13/cobra"
 
@@ -11,16 +12,109 @@ import (
 	openapi "github.com/Life-USTC/client-core/server/openapi"
 )
 
-func validDescriptionTargetType(targetType string) bool {
-	switch targetType {
-	case "section", "course", "teacher", "homework":
-		return true
-	default:
-		return false
-	}
+type targetFlags struct {
+	kind, id, homeworkID               string
+	sectionJWID, courseJWID, teacherID cmdutil.CatalogID
 }
 
-func renderDescription(data any, includeHistoryID bool) error {
+func (t *targetFlags) bind(cmd *cobra.Command) {
+	flags := cmd.Flags()
+	flags.StringVar(&t.kind, "target-type", "", "Resource (section, course, teacher, homework)")
+	flags.StringVar(&t.id, "target-id", "", "Internal resource ID")
+	flags.Var(&t.sectionJWID, "section-jw-id", "Section JW ID from the catalog")
+	flags.Var(&t.courseJWID, "course-jw-id", "Course JW ID from the catalog")
+	flags.Var(&t.teacherID, "teacher-id", "Teacher ID")
+	flags.StringVar(&t.homeworkID, "homework-id", "", "Homework ID")
+	_ = cmd.MarkFlagRequired("target-type")
+	ids := []string{"target-id", "section-jw-id", "course-jw-id", "teacher-id", "homework-id"}
+	cmd.MarkFlagsOneRequired(ids...)
+	cmd.MarkFlagsMutuallyExclusive(ids...)
+}
+
+func (t *targetFlags) validate() error {
+	t.kind = strings.TrimSpace(t.kind)
+	t.id = strings.TrimSpace(t.id)
+	t.homeworkID = strings.TrimSpace(t.homeworkID)
+	if !openapi.GetDescriptionParamsTargetType(t.kind).Valid() {
+		return fmt.Errorf("--target-type must be section, course, teacher or homework")
+	}
+	// Cobra has verified that exactly one identifier was supplied. Internal
+	// homework IDs are opaque. The other resource IDs are positive integers.
+	if t.id != "" {
+		if t.kind != "homework" {
+			_, err := cmdutil.ParseCatalogID("--target-id", t.id)
+			return err
+		}
+		return nil
+	}
+	switch t.kind {
+	case "section":
+		if t.sectionJWID == 0 {
+			return fmt.Errorf("section requires --section-jw-id or --target-id")
+		}
+	case "course":
+		if t.courseJWID == 0 {
+			return fmt.Errorf("course requires --course-jw-id or --target-id")
+		}
+	case "teacher":
+		if t.teacherID == 0 {
+			return fmt.Errorf("teacher requires --teacher-id or --target-id")
+		}
+	case "homework":
+		if t.homeworkID == "" {
+			return fmt.Errorf("homework requires a nonempty --homework-id or --target-id")
+		}
+	}
+	return nil
+}
+
+func NewCmdDescription() *cobra.Command {
+	cmd := &cobra.Command{
+		Use:   "description <command>",
+		Short: "View and edit shared resource descriptions",
+		Args:  cobra.NoArgs,
+	}
+	cmd.AddCommand(newCmdGet(), newCmdSet())
+	return cmd
+}
+
+func newCmdGet() *cobra.Command {
+	var target targetFlags
+	cmd := &cobra.Command{
+		Use:     "get",
+		Aliases: []string{"show"},
+		Short:   "Read a description and its revision history",
+		Long:    "Read a shared description and its history. Choose --target-type and one matching ID.",
+		Example: "  life-ustc community description get --target-type course --course-jw-id 139530",
+		Args:    cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if err := target.validate(); err != nil {
+				return err
+			}
+			client, err := api.NewTypedClient(cmdutil.ServerFromCmd(cmd), false)
+			if err != nil {
+				return err
+			}
+			params := openapi.GetDescriptionParams{
+				TargetType:  openapi.GetDescriptionParamsTargetType(target.kind),
+				TargetId:    cmdutil.StringPtrIfSet(target.id),
+				SectionJwId: target.sectionJWID.Optional(),
+				CourseJwId:  target.courseJWID.Optional(),
+				TeacherId:   target.teacherID.Optional(),
+				HomeworkId:  cmdutil.StringPtrIfSet(target.homeworkID),
+			}
+			data, err := api.ParseResponse[openapi.DescriptionsResponseSchema](client.GetDescription(cmd.Context(), &params))
+			if err != nil {
+				return err
+			}
+			return renderDescription(data)
+		},
+	}
+	target.bind(cmd)
+	return cmd
+}
+
+func renderDescription(data any) error {
 	if output.IsJSON() {
 		return output.JSON(data)
 	}
@@ -36,146 +130,83 @@ func renderDescription(data any, includeHistoryID bool) error {
 	if history, ok := m["history"].([]any); ok && len(history) > 0 {
 		fmt.Println()
 		output.Bold("  History")
-		rows := cmdutil.RowsFromAny(history)
-		cols := []output.Column{
+		output.Table(cmdutil.RowsFromAny(history), []output.Column{
+			{Header: "ID", Key: "id"},
 			{Header: "Updated", Key: "createdAt"},
 			{Header: "By", Key: "editor.name"},
-		}
-		if includeHistoryID {
-			cols = append([]output.Column{{Header: "ID", Key: "id"}}, cols...)
-		}
-		output.Table(rows, cols)
+		})
 	}
 	return nil
 }
 
-func runDescriptionGet(cmd *cobra.Command, targetType, targetID string, includeHistoryID bool) error {
-	if !validDescriptionTargetType(targetType) {
-		return fmt.Errorf("invalid --target-type %q", targetType)
-	}
-	c, err := api.NewTypedClient(cmdutil.ServerFromCmd(cmd), false)
-	if err != nil {
-		return err
-	}
-	params := &openapi.GetDescriptionParams{
-		TargetType: openapi.GetDescriptionParamsTargetType(targetType),
-		TargetId:   &targetID,
-	}
-	data, err := api.ParseResponse[openapi.DescriptionsResponseSchema](c.GetDescription(api.Ctx(), params))
-	if err != nil {
-		return err
-	}
-	return renderDescription(data, includeHistoryID)
-}
-
-func runDescriptionSet(cmd *cobra.Command, targetType, targetID, content string) error {
-	if !validDescriptionTargetType(targetType) {
-		return fmt.Errorf("invalid --target-type %q", targetType)
-	}
-	c, err := api.NewTypedClient(cmdutil.ServerFromCmd(cmd), true)
-	if err != nil {
-		return err
-	}
-	targetIdUnion := openapi.DescriptionUpsertRequestSchema_TargetId{}
-	_ = targetIdUnion.FromDescriptionUpsertRequestSchemaTargetId0(targetID)
-	reqBody := openapi.UpsertDescriptionJSONRequestBody{
-		TargetType: openapi.DescriptionUpsertRequestSchemaTargetType(targetType),
-		TargetId:   &targetIdUnion,
+func (t targetFlags) request(content string) (openapi.UpsertDescriptionJSONRequestBody, error) {
+	body := openapi.UpsertDescriptionJSONRequestBody{
+		TargetType: openapi.DescriptionUpsertRequestSchemaTargetType(t.kind),
 		Content:    content,
 	}
-	data, err := api.ParseResponse[openapi.DescriptionUpsertResponseSchema](c.UpsertDescription(api.Ctx(), reqBody))
-	if err != nil {
-		return err
+	// The numeric variant of the generated union is float32. Its string
+	// variant preserves every digit, including IDs above 2^24.
+	var err error
+	switch {
+	case t.sectionJWID != 0:
+		body.SectionJwId = new(openapi.DescriptionUpsertRequestSchema_SectionJwId)
+		err = body.SectionJwId.FromDescriptionUpsertRequestSchemaSectionJwId0(t.sectionJWID.String())
+	case t.courseJWID != 0:
+		body.CourseJwId = new(openapi.DescriptionUpsertRequestSchema_CourseJwId)
+		err = body.CourseJwId.FromDescriptionUpsertRequestSchemaCourseJwId0(t.courseJWID.String())
+	case t.teacherID != 0:
+		body.TeacherId = new(openapi.DescriptionUpsertRequestSchema_TeacherId)
+		err = body.TeacherId.FromDescriptionUpsertRequestSchemaTeacherId0(t.teacherID.String())
+	case t.homeworkID != "":
+		body.HomeworkId = &t.homeworkID
+	default:
+		body.TargetId = new(openapi.DescriptionUpsertRequestSchema_TargetId)
+		err = body.TargetId.FromDescriptionUpsertRequestSchemaTargetId0(t.id)
 	}
-	m := cmdutil.AsMap(data)
-	if updated, _ := m["updated"].(bool); updated {
-		output.Success("Description updated.")
-	} else {
-		output.Success("Description created.")
-	}
-	return nil
-}
-
-func NewCmdDescription() *cobra.Command {
-	cmd := &cobra.Command{
-		Use:   "description <command>",
-		Short: "View and edit resource descriptions",
-	}
-	cmd.AddCommand(newCmdGet())
-	cmd.AddCommand(newCmdSet())
-	return cmd
-}
-
-// NewCmdDescriptionFor creates a "description" command tree scoped to a target type.
-// get and set take the target ID as a positional argument.
-func NewCmdDescriptionFor(targetType string) *cobra.Command {
-	cmd := &cobra.Command{
-		Use:   "description <command>",
-		Short: fmt.Sprintf("View and edit %s descriptions", targetType),
-	}
-	cmd.AddCommand(newCmdGetFor(targetType))
-	cmd.AddCommand(newCmdSetFor(targetType))
-	return cmd
-}
-
-func newCmdGetFor(targetType string) *cobra.Command {
-	return &cobra.Command{
-		Use:     fmt.Sprintf("get <%s-id>", targetType),
-		Aliases: []string{"show"},
-		Short:   fmt.Sprintf("Get description for a %s", targetType),
-		Args:    cobra.ExactArgs(1),
-		RunE: func(cmd *cobra.Command, args []string) error {
-			return runDescriptionGet(cmd, targetType, args[0], false)
-		},
-	}
-}
-
-func newCmdSetFor(targetType string) *cobra.Command {
-	var content string
-	cmd := &cobra.Command{
-		Use:   fmt.Sprintf("set <%s-id>", targetType),
-		Short: fmt.Sprintf("Create or update description for a %s", targetType),
-		Args:  cobra.ExactArgs(1),
-		RunE: func(cmd *cobra.Command, args []string) error {
-			return runDescriptionSet(cmd, targetType, args[0], content)
-		},
-	}
-	cmd.Flags().StringVarP(&content, "content", "c", "", "Description content (Markdown)")
-	_ = cmd.MarkFlagRequired("content")
-	return cmd
-}
-
-func newCmdGet() *cobra.Command {
-	var targetType, targetID string
-	cmd := &cobra.Command{
-		Use:     "get",
-		Aliases: []string{"show"},
-		Short:   "Get description for a resource",
-		RunE: func(cmd *cobra.Command, args []string) error {
-			return runDescriptionGet(cmd, targetType, targetID, true)
-		},
-	}
-	cmd.Flags().StringVar(&targetType, "target-type", "", "Target type (section, course, teacher, homework)")
-	cmd.Flags().StringVar(&targetID, "target-id", "", "Target ID")
-	_ = cmd.MarkFlagRequired("target-type")
-	_ = cmd.MarkFlagRequired("target-id")
-	return cmd
+	return body, err
 }
 
 func newCmdSet() *cobra.Command {
-	var targetType, targetID, content string
+	var target targetFlags
+	var content string
 	cmd := &cobra.Command{
-		Use:   "set",
-		Short: "Create or update a description",
+		Use:     "set",
+		Short:   "Create or replace a shared description",
+		Long:    "Publish Markdown on one resource. Choose --target-type and one matching ID.\nThe server trims outer whitespace. Empty text clears the description.",
+		Example: "  life-ustc community description set --target-type section --section-jw-id \"$section_jw_id\" \\\n    --content \"${markdown:?Enter the new description}\" --json",
+		Args:    cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return runDescriptionSet(cmd, targetType, targetID, content)
+			if err := target.validate(); err != nil {
+				return err
+			}
+			if cmdutil.UTF16Length(content) > 4000 {
+				return fmt.Errorf("--content must be at most 4000 UTF-16 code units, including whitespace")
+			}
+			body, err := target.request(content)
+			if err != nil {
+				return err
+			}
+			client, err := api.NewTypedClient(cmdutil.ServerFromCmd(cmd), true)
+			if err != nil {
+				return err
+			}
+			saved, err := api.ReadTypedResponse[openapi.DescriptionUpsertResponseSchema](client.UpsertDescription(cmd.Context(), body))
+			const check = "Check the description history before retrying"
+			if err != nil {
+				return fmt.Errorf("could not confirm the edit (%w). %s", err, check)
+			}
+			if strings.TrimSpace(saved.Id) == "" {
+				return fmt.Errorf("missing description ID. %s", check)
+			}
+			message := "Description created."
+			if saved.Updated {
+				message = "Description updated."
+			}
+			return cmdutil.WriteResult(saved, message)
 		},
 	}
-	cmd.Flags().StringVar(&targetType, "target-type", "", "Target type")
-	cmd.Flags().StringVar(&targetID, "target-id", "", "Target ID")
-	cmd.Flags().StringVarP(&content, "content", "c", "", "Description content (Markdown)")
-	_ = cmd.MarkFlagRequired("target-type")
-	_ = cmd.MarkFlagRequired("target-id")
+	target.bind(cmd)
+	cmd.Flags().StringVarP(&content, "content", "c", "", "Markdown (up to 4000 UTF-16 code units)")
 	_ = cmd.MarkFlagRequired("content")
 	return cmd
 }
