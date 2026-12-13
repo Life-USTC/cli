@@ -5,7 +5,6 @@ import (
 	"regexp"
 	"strings"
 	"time"
-	"unicode/utf16"
 
 	"github.com/spf13/cobra"
 
@@ -23,10 +22,10 @@ func validateTodoFields(cmd *cobra.Command, title, content, priority, due string
 		return fmt.Errorf("--title cannot be blank")
 	}
 	// Server limits are measured in UTF-16 code units after trimming.
-	if utf16Length(title) > 200 {
+	if cmdutil.TrimmedUTF16Length(title) > 200 {
 		return fmt.Errorf("--title exceeds the 200-character limit")
 	}
-	if utf16Length(content) > 4000 {
+	if cmdutil.TrimmedUTF16Length(content) > 4000 {
 		return fmt.Errorf("--content exceeds the 4000-character limit")
 	}
 	if (priority != "" || cmd.Flags().Changed("priority")) && !validTodoPriority(priority) {
@@ -39,14 +38,6 @@ func validateTodoFields(cmd *cobra.Command, title, content, priority, due string
 		}
 	}
 	return nil
-}
-
-func utf16Length(value string) int {
-	n := 0
-	for _, r := range strings.TrimSpace(value) {
-		n += utf16.RuneLen(r)
-	}
-	return n
 }
 
 func validateTodoIDs(ids []string) error {

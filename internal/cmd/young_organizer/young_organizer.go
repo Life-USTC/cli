@@ -107,7 +107,7 @@ func runList(cmd *cobra.Command, opts listOpts) error {
 		{Header: "ID", Key: "id"},
 		{Header: "Name", Key: "name"},
 		{Header: "Total", Key: "totalCount"},
-		{Header: "Active", Key: "activeCount"},
+		{Header: "Signup list", Key: "activeCount"},
 		{Header: "Upcoming", Key: "upcomingCount"},
 		{Header: "History", Key: "historyCount"},
 	}, list.Total, list.Page)
@@ -144,7 +144,7 @@ func runGet(cmd *cobra.Command, organizerID string) error {
 		{Key: "name", Label: "Name"},
 		{Key: "normalizedName", Label: "Normalized name", SkipEmpty: true},
 		{Key: "totalCount", Label: "Total events"},
-		{Key: "activeCount", Label: "Active events"},
+		{Key: "activeCount", Label: "On signup list"},
 		{Key: "upcomingCount", Label: "Upcoming events"},
 		{Key: "historyCount", Label: "Historical events"},
 	}, "Young organizer")

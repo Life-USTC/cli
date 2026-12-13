@@ -7,6 +7,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"unicode/utf16"
 
 	"github.com/Life-USTC/CLI/internal/config"
 	"github.com/Life-USTC/CLI/internal/output"
@@ -22,6 +23,15 @@ func ServerFromCmd(cmd *cobra.Command) string {
 		return config.GetDefaultServer()
 	}
 	return s
+}
+
+// TrimmedUTF16Length matches the server’s string bounds after trimming.
+func TrimmedUTF16Length(value string) int {
+	n := 0
+	for _, r := range strings.TrimSpace(value) {
+		n += utf16.RuneLen(r)
+	}
+	return n
 }
 
 // StringPtrIfSet returns a pointer for non-empty flag values.

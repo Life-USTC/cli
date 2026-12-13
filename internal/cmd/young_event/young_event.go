@@ -21,16 +21,18 @@ import (
 )
 
 type listOpts struct {
-	active      string
-	dateUnknown string
-	category    string
-	search      string
-	organizerID string
-	dateFrom    string
-	dateTo      string
-	timeBasis   string
-	page        int
-	pageSize    int
+	active        string
+	dateUnknown   string
+	category      string
+	module        string
+	activityLevel string
+	search        string
+	organizerID   string
+	dateFrom      string
+	dateTo        string
+	timeBasis     string
+	page          int
+	pageSize      int
 }
 
 // NewCmdYoungEvent exposes the public second-classroom event catalog.
@@ -39,10 +41,13 @@ func NewCmdYoungEvent() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:     "young-event [command]",
 		Aliases: []string{"young-events"},
-		Short:   "Browse second-classroom signup events",
-		Long:    "List and view public Young (second-classroom) signup events.",
-		Example: `  # List events with signup currently open
-  life-ustc catalog young-event --active true
+		Short:   "Browse second-classroom events",
+		Long:    "List and view public Young (second-classroom) events. Check the signup window and requirements in the event details.",
+		Example: `  # Browse the official signup list, including events outside their signup window
+  life-ustc catalog young-event --active true --limit 20
+
+  # Find university-level events in the 智 module
+  life-ustc catalog young-event --module 智 --activity-level 校级 --limit 10
 
   # Search events and request a specific page size
   life-ustc catalog young-event --search robotics --page 1 --limit 20
@@ -64,18 +69,52 @@ func NewCmdYoungEvent() *cobra.Command {
 	return cmd
 }
 
+func addEventFilters(cmd *cobra.Command, opts *listOpts, defaultBasis string) {
+	flags := cmd.Flags()
+	flags.StringVar(&opts.active, "active", "", "Source list: true for signup, false for history. Check the signup window separately")
+	flags.StringVar(&opts.category, "category", "", "Exact event category")
+	flags.StringVar(&opts.module, "module", "", "Exact module (德, 智, 体, 美, 劳)")
+	flags.StringVar(&opts.activityLevel, "activity-level", "", "Exact activity level, such as 院级 or 校级")
+	flags.StringVarP(&opts.search, "search", "s", "", "Search event names")
+	flags.StringVar(&opts.organizerID, "organizer-id", "", "Filter by stable organizer ID")
+	flags.StringVar(&opts.timeBasis, "time-basis", defaultBasis, "Date range applies to activity or registration")
+	_ = cmd.RegisterFlagCompletionFunc("module", cobra.FixedCompletions([]string{"德", "智", "体", "美", "劳"}, cobra.ShellCompDirectiveNoFileComp))
+	_ = cmd.RegisterFlagCompletionFunc("time-basis", cobra.FixedCompletions([]string{"activity", "registration"}, cobra.ShellCompDirectiveNoFileComp))
+	_ = cmd.RegisterFlagCompletionFunc("active", cobra.FixedCompletions([]string{"true", "false"}, cobra.ShellCompDirectiveNoFileComp))
+}
+
 func addListFlags(cmd *cobra.Command, opts *listOpts) {
-	cmd.Flags().StringVar(&opts.active, "active", "", "Filter by signup status (true or false)")
-	cmd.Flags().StringVar(&opts.dateUnknown, "date-unknown", "", "Filter events with unknown activity dates (true or false)")
-	cmd.Flags().StringVar(&opts.category, "category", "", "Exact event category")
-	cmd.Flags().StringVarP(&opts.search, "search", "s", "", "Search event names")
-	cmd.Flags().StringVar(&opts.organizerID, "organizer-id", "", "Filter by stable organizer ID")
+	addEventFilters(cmd, opts, "")
+	cmd.Flags().StringVar(&opts.dateUnknown, "date-unknown", "", "Filter by missing start date for the selected time basis (true or false)")
 	cmd.Flags().StringVar(&opts.dateFrom, "date-from", "", "Inclusive date/time range start")
 	cmd.Flags().StringVar(&opts.dateTo, "date-to", "", "Inclusive date/time range end")
-	cmd.Flags().StringVar(&opts.timeBasis, "time-basis", "", "Date fields for range filtering (activity or registration)")
-	cmd.Flags().IntVarP(&opts.page, "page", "p", 0, "Page number")
-	// The CLI's standard --limit spelling maps to the API's canonical pageSize.
-	cmd.Flags().IntVarP(&opts.pageSize, "limit", "L", 0, "Number of items per page")
+	cmd.Flags().IntVarP(&opts.page, "page", "p", 0, "Page number (1-1000)")
+	cmd.Flags().IntVarP(&opts.pageSize, "limit", "L", 0, "Results per page (1-100)")
+}
+
+func validateEventFlags(cmd *cobra.Command, opts listOpts) error {
+	if cmd.Flags().Changed("page") && (opts.page < 1 || opts.page > 1000) {
+		return fmt.Errorf("--page must be between 1 and 1000")
+	}
+	if cmd.Flags().Changed("limit") && (opts.pageSize < 1 || opts.pageSize > 100) {
+		return fmt.Errorf("--limit must be between 1 and 100")
+	}
+	for _, name := range []string{"module", "activity-level", "category", "search", "organizer-id", "active", "date-unknown", "time-basis", "date-from", "date-to"} {
+		if !cmd.Flags().Changed(name) {
+			continue
+		}
+		value, err := cmd.Flags().GetString(name)
+		if err != nil {
+			return err
+		}
+		switch n := cmdutil.TrimmedUTF16Length(value); {
+		case n == 0:
+			return fmt.Errorf("--%s cannot be blank", name)
+		case n > 100:
+			return fmt.Errorf("--%s exceeds the 100-character limit", name)
+		}
+	}
+	return nil
 }
 
 func newCmdList() *cobra.Command {
@@ -94,6 +133,9 @@ func newCmdList() *cobra.Command {
 }
 
 func runList(cmd *cobra.Command, opts listOpts) error {
+	if err := validateEventFlags(cmd, opts); err != nil {
+		return err
+	}
 	params, err := buildListParams(opts)
 	if err != nil {
 		return err
@@ -115,12 +157,17 @@ func runList(cmd *cobra.Command, opts listOpts) error {
 		return err
 	}
 	list := cmdutil.NewListResult(data, "data")
+	if !output.IsJSON() {
+		for _, row := range list.Rows {
+			row["sourceList"] = sourceList(row)
+		}
+	}
 	return output.OutputList(list.Raw, list.Rows, []output.Column{
 		{Header: "Name", Key: "name"},
 		{Header: "Category", Key: "category"},
 		{Header: "Start", Key: dateStartKey(opts.timeBasis)},
 		{Header: "End", Key: dateEndKey(opts.timeBasis)},
-		{Header: "Active", Key: "isActive"},
+		{Header: "Source list", Key: "sourceList"},
 		{Header: "Young ID", Key: "youngId"},
 	}, list.Total, list.Page)
 }
@@ -182,6 +229,7 @@ func buildListParams(opts listOpts) (url.Values, error) {
 func buildEventQuery(opts listOpts) (young.EventQuery, error) {
 	query := young.EventQuery{
 		Category: opts.category, Search: opts.search, OrganizerID: opts.organizerID,
+		Module: opts.module, ActivityLevel: opts.activityLevel,
 	}
 	active, err := normalizeActive(opts.active)
 	if err != nil {
@@ -299,7 +347,7 @@ func newCmdGet() *cobra.Command {
 				{Key: "description", Label: "Description", SkipEmpty: true},
 				{Key: "participationNotes", Label: "Participation notes", SkipEmpty: true},
 				{Key: "status", Label: "Status", SkipEmpty: true},
-				{Key: "isActive", Label: "Active"},
+				{Key: "sourceList", Label: "Source list"},
 				{Key: "sourceMissing", Label: "Source missing", SkipEmpty: true},
 				{Key: "lastSeenAt", Label: "Last seen", SkipEmpty: true},
 				{Key: "createdAt", Label: "Created", SkipEmpty: true},
@@ -326,14 +374,6 @@ func fetchYoungDetail(ctx context.Context, client *api.TypedClient, youngID stri
 	return data, err
 }
 
-type dateOpts struct {
-	active      string
-	category    string
-	search      string
-	organizerID string
-	timeBasis   string
-}
-
 func newCmdDate() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "date <command>",
@@ -351,7 +391,7 @@ func newCmdDate() *cobra.Command {
 }
 
 func newDateViewCommand(view youngutil.DateView) *cobra.Command {
-	opts := dateOpts{}
+	opts := listOpts{}
 	cmd := &cobra.Command{
 		Use:     string(view) + " [YYYY-MM-DD]",
 		Short:   "List all Young events for a " + string(view),
@@ -365,29 +405,20 @@ func newDateViewCommand(view youngutil.DateView) *cobra.Command {
 			return runDateView(cmd, view, anchor, opts)
 		},
 	}
-	cmd.Flags().StringVar(&opts.active, "active", "", "Filter by signup status (true or false)")
-	cmd.Flags().StringVar(&opts.category, "category", "", "Exact event category")
-	cmd.Flags().StringVarP(&opts.search, "search", "s", "", "Search event names")
-	cmd.Flags().StringVar(&opts.organizerID, "organizer-id", "", "Filter by stable organizer ID")
-	cmd.Flags().StringVar(&opts.timeBasis, "time-basis", "activity", "Date fields for range filtering (activity or registration)")
+	addEventFilters(cmd, &opts, "activity")
 	return cmd
 }
 
-func runDateView(cmd *cobra.Command, view youngutil.DateView, anchor string, opts dateOpts) error {
+func runDateView(cmd *cobra.Command, view youngutil.DateView, anchor string, opts listOpts) error {
+	if err := validateEventFlags(cmd, opts); err != nil {
+		return err
+	}
 	dateFrom, dateTo, err := youngutil.DateRange(view, anchor, timeNow())
 	if err != nil {
 		return err
 	}
-	params := listOpts{
-		active:      opts.active,
-		category:    opts.category,
-		search:      opts.search,
-		organizerID: opts.organizerID,
-		dateFrom:    dateFrom,
-		dateTo:      dateTo,
-		timeBasis:   opts.timeBasis,
-	}
-	query, err := buildEventQuery(params)
+	opts.dateFrom, opts.dateTo = dateFrom, dateTo
+	query, err := buildEventQuery(opts)
 	if err != nil {
 		return err
 	}
@@ -423,7 +454,7 @@ func unknownDateCommand(query young.EventQuery) string {
 	params := query.ForUnknownDates().Parameters(nil, nil)
 	command := "life-ustc catalog young-event list --date-unknown " + params.Get("dateUnknown")
 	for _, field := range [][2]string{
-		{"active", "active"}, {"category", "category"}, {"search", "search"},
+		{"active", "active"}, {"category", "category"}, {"module", "module"}, {"activity-level", "activityLevel"}, {"search", "search"},
 		{"organizer-id", "organizerId"}, {"time-basis", "timeBasis"},
 	} {
 		if value := params.Get(field[1]); value != "" {
@@ -462,6 +493,21 @@ func fetchDateEvents(ctx context.Context, client *api.TypedClient, query url.Val
 // timeNow is a variable for deterministic date-range tests.
 var timeNow = func() time.Time { return time.Now() }
 
+// Source membership is independent of registration dates and eligibility.
+func sourceList(event map[string]any) string {
+	if event["sourceMissing"] == true {
+		return "Missing"
+	}
+	switch event["isActive"] {
+	case true:
+		return "Signup"
+	case false:
+		return "History"
+	default:
+		return "Unknown"
+	}
+}
+
 // Human-readable output uses plain text while JSON/JQ retain the server payload.
 func youngDetailDisplay(raw any) any {
 	source, ok := raw.(map[string]any)
@@ -481,6 +527,7 @@ func youngDetailDisplay(raw any) any {
 			display[key] = value
 		}
 	}
+	display["sourceList"] = sourceList(source)
 	for _, key := range []string{"description", "participationNotes"} {
 		html, ok := source[key].(string)
 		if !ok || html == "" {

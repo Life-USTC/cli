@@ -11,11 +11,13 @@ import (
 	"reflect"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 
 	"github.com/Life-USTC/CLI/internal/api"
 	"github.com/Life-USTC/CLI/internal/cmd/youngutil"
 	"github.com/Life-USTC/CLI/internal/output"
+	"github.com/Life-USTC/CLI/internal/specification"
 	"github.com/spf13/cobra"
 )
 
@@ -27,7 +29,7 @@ func TestFetchListMapsAllServerFilters(t *testing.T) {
 		}
 		query := r.URL.Query()
 		for key, want := range map[string]string{
-			"active": "true", "category": "系列项目", "search": "robotics", "page": "2", "pageSize": "20",
+			"active": "true", "category": "系列项目", "module": "智", "activityLevel": "校级", "search": "robotics", "page": "2", "pageSize": "20",
 		} {
 			if got := query.Get(key); got != want {
 				t.Errorf("query %s = %q, want %q", key, got, want)
@@ -43,7 +45,7 @@ func TestFetchListMapsAllServerFilters(t *testing.T) {
 	}
 	params, err := buildListParams(listOpts{
 		active:   "true",
-		category: "系列项目",
+		category: "系列项目", module: "智", activityLevel: "校级",
 		search:   "robotics",
 		page:     2,
 		pageSize: 20,
@@ -155,7 +157,7 @@ func TestDateViewUnknownDateHintPreservesFilters(t *testing.T) {
 	t.Setenv("LIFE_USTC_CONFIG_DIR", t.TempDir())
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		want := map[string][]string{
-			"active": {"false"}, "category": {"Science & Tech"}, "search": {"freshmen's fair"},
+			"active": {"false"}, "category": {"Science & Tech"}, "module": {"智"}, "activityLevel": {"校级"}, "search": {"freshmen's fair"},
 			"organizerId": {"org/科大+1"}, "timeBasis": {"registration"},
 			"dateFrom": {"2026-09-15"}, "dateTo": {"2026-09-15"}, "page": {"1"}, "pageSize": {"100"},
 		}
@@ -176,8 +178,8 @@ func TestDateViewUnknownDateHintPreservesFilters(t *testing.T) {
 	oldStdout, oldOutput := os.Stdout, output.Current
 	os.Stdout, output.Current = file, &output.Opts{Format: "table", NoColor: true}
 	t.Cleanup(func() { os.Stdout, output.Current = oldStdout, oldOutput; _ = file.Close() })
-	if err := runDateView(cmd, youngutil.DateDay, "2026-09-15", dateOpts{
-		active: "false", category: "Science & Tech", search: "freshmen's fair",
+	if err := runDateView(cmd, youngutil.DateDay, "2026-09-15", listOpts{
+		active: "false", category: "Science & Tech", module: "智", activityLevel: "校级", search: "freshmen's fair",
 		organizerID: "org/科大+1", timeBasis: "registration",
 	}); err != nil {
 		t.Fatal(err)
@@ -186,8 +188,77 @@ func TestDateViewUnknownDateHintPreservesFilters(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := "Unknown-date activities: life-ustc catalog young-event list --date-unknown true --active 'false' --category 'Science & Tech' --search 'freshmen'\\''s fair' --organizer-id 'org/科大+1' --time-basis 'registration'\n"
+	want := "Unknown-date activities: life-ustc catalog young-event list --date-unknown true --active 'false' --category 'Science & Tech' --module '智' --activity-level '校级' --search 'freshmen'\\''s fair' --organizer-id 'org/科大+1' --time-basis 'registration'\n"
 	if !strings.Contains(string(printed), want) {
 		t.Fatalf("output = %s\nwant hint = %s", printed, want)
+	}
+}
+
+func TestSourceListPresentationAndJSON(t *testing.T) {
+	t.Setenv("LIFE_USTC_CONFIG_DIR", t.TempDir())
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		if r.URL.Path != "/api/catalog/young-events" || q.Get("module") != "智" || q.Get("activityLevel") != "校级" || q.Get("pageSize") != "5" {
+			t.Errorf("unexpected request %s", r.URL)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"data":[{"name":"First","youngId":"1","isActive":true,"requiresSignup":false},{"name":"Second","youngId":"2","isActive":false},{"name":"Third","youngId":"3","isActive":true,"sourceMissing":true}],"pagination":{"page":1,"pageSize":5,"total":3,"totalPages":1}}`)
+	}))
+	defer server.Close()
+	input := specification.Input{Arguments: []string{"list", "--module", " 智 ", "--activity-level", "校级", "--limit", "5"}, ServerURL: server.URL}
+	got := specification.Execute(t, NewCmdYoungEvent(), input)
+	if got.Err != nil {
+		t.Fatal(got.Err)
+	}
+	for _, part := range []string{"SOURCE LIST", "Signup", "History", "Missing"} {
+		if !strings.Contains(got.Output, part) {
+			t.Errorf("missing %q in %q", part, got.Output)
+		}
+	}
+	input.Format = "json"
+	got = specification.Execute(t, NewCmdYoungEvent(), input)
+	if got.Err != nil || !json.Valid([]byte(got.Output)) || !strings.Contains(got.Output, `"isActive": true`) || strings.Contains(got.Output, `"sourceList"`) {
+		t.Fatalf("server fields changed: %+v", got)
+	}
+}
+
+func TestYoungFilterBoundsFailBeforeRequests(t *testing.T) {
+	t.Setenv("LIFE_USTC_CONFIG_DIR", t.TempDir())
+	var calls atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { calls.Add(1) }))
+	defer server.Close()
+	for _, args := range [][]string{
+		{"--limit", "0"}, {"--page", "0"}, {"--limit", "101"}, {"list", "--page", "1001"},
+		{"--date-from", ""}, {"--date-to", " "},
+		{"--active", " "}, {"list", "--module", " "}, {"date", "week", "--module", ""},
+		{"date", "month", "--activity-level", strings.Repeat("😀", 51)},
+	} {
+		got := specification.Execute(t, NewCmdYoungEvent(), specification.Input{ServerURL: server.URL, Arguments: args})
+		if got.Err == nil || !strings.Contains(got.Err.Error(), args[len(args)-2]) || got.Output != "" {
+			t.Errorf("%q result=%+v", args, got)
+		}
+	}
+	if calls.Load() != 0 {
+		t.Fatalf("invalid input made %d requests", calls.Load())
+	}
+}
+
+func TestYoungFilterHelpAndCompletions(t *testing.T) {
+	for _, path := range [][]string{nil, {"list"}, {"date", "day"}, {"date", "week"}, {"date", "month"}} {
+		cmd, _, err := NewCmdYoungEvent().Find(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(cmd.Flags().Lookup("active").Usage, "Source list") || strings.Contains(cmd.Example, "currently open") {
+			t.Errorf("%q describes source membership as registration availability", path)
+		}
+		completion, ok := cmd.GetFlagCompletionFunc("module")
+		if !ok {
+			t.Fatalf("missing module completions on %q", path)
+		}
+		got, directive := completion(cmd, nil, "")
+		if !reflect.DeepEqual(got, []string{"德", "智", "体", "美", "劳"}) || directive != cobra.ShellCompDirectiveNoFileComp {
+			t.Errorf("%q completions=%v directive=%v", path, got, directive)
+		}
 	}
 }
