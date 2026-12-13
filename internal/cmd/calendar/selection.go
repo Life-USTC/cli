@@ -93,7 +93,7 @@ func parseSelection(args, codes []string, codesOnly bool) (subscriptionSelection
 	return s, nil
 }
 
-func (s subscriptionSelection) query(ctx context.Context, client *api.TypedClient) (*http.Response, error) {
+func (s subscriptionSelection) query(ctx context.Context, client *api.TypedClient) (*openapi.CalendarSubscriptionQueryResponseSchema, error) {
 	body := openapi.QueryCalendarSubscriptionSectionsJSONRequestBody{}
 	if len(s.ids) > 0 {
 		body.SectionIds = &s.ids
@@ -107,22 +107,22 @@ func (s subscriptionSelection) query(ctx context.Context, client *api.TypedClien
 			return nil, err
 		}
 	}
-	return client.QueryCalendarSubscriptionSections(ctx, body)
+	return api.ReadTypedResponse[openapi.CalendarSubscriptionQueryResponseSchema](client.QueryCalendarSubscriptionSections(ctx, body))
 }
 
 func (s subscriptionSelection) run(cmd *cobra.Command, client *api.TypedClient, action openapi.CalendarSubscriptionBatchRequestSchemaAction) error {
 	ctx := cmd.Context()
-	if action == "" {
-		result, err := api.ParseResponse[openapi.CalendarSubscriptionQueryResponseSchema](s.query(ctx, client))
-		if err != nil {
-			return err
-		}
-		return outputCalendarMatchResult(result)
-	}
-	if len(s.codes) > 0 {
-		result, err := api.ReadTypedResponse[openapi.CalendarSubscriptionQueryResponseSchema](s.query(ctx, client))
+	if action == "" || len(s.codes) > 0 {
+		result, err := s.query(ctx, client)
 		if err != nil {
 			return fmt.Errorf("could not preview subscriptions. No changes made: %w", err)
+		}
+		if action == "" {
+			data, err := api.PresentationData(result)
+			if err != nil {
+				return err
+			}
+			return outputCalendarMatchResult(data)
 		}
 		s.ids, err = s.resolvedIDs(result)
 		if err != nil {
