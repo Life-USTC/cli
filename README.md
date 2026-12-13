@@ -167,7 +167,13 @@ life-ustc workspace schedule --date-from 2026-12-14 --date-to 2026-12-20 --start
 
 第二课堂的 `--active true` 筛选校方报名列表，`false` 筛选历史列表。活动时间和报名窗口按上海时间分开显示。`--time-basis registration` 按报名时间筛选，并把报名窗口排在前面。请在活动详情核对报名要求。按日、周或月查看活动时也可用 `--module` 和 `--activity-level`。
 
-下载教学班日历或上传文件时，默认直接输出文件内容。用 `-o 文件名` 保存到本地，下载成功后才会替换已有文件。加 `--json` 查看保存路径和字节数，也可用 `--jq .path` 取路径。
+下载教学班日历或已上传的文件时，默认直接输出文件内容。用 `-o 文件名` 保存到本地，下载成功后才会替换已有文件。加 `--json` 查看保存路径和字节数，也可用 `--jq .path` 取路径。
+
+开发版（不含 v0.3.0）上传成功后会同时显示存储键 `key` 和文件 ID `Upload ID`。重命名、下载和删除时请用文件 ID。登录后可用下面的命令上传一个非空文件并只输出 ID。需要完整回执时，将 `--jq '.upload.id'` 换成 `--json`。若无法确认上传结果，请先在同一服务器运行 `life-ustc workspace upload list` 核对，避免重复上传。
+
+```bash
+life-ustc workspace upload create notes.txt --jq '.upload.id'
+```
 
 登录支持浏览器 OAuth（PKCE）与设备码；默认 server 为生产站点，也可用
 `--server` / `LIFE_USTC_SERVER` 指向其它实例。

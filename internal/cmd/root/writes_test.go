@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"sync/atomic"
@@ -220,6 +221,103 @@ func TestDescriptionJQReadsTheReceiptWithoutRepeatingWrites(t *testing.T) {
 	}
 }
 
+func TestUploadCreateChecksFileBeforeReservation(t *testing.T) {
+	t.Setenv("LIFE_USTC_CONFIG_DIR", t.TempDir())
+	var calls atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { calls.Add(1) }))
+	defer server.Close()
+	saveTestCredentials(t, server.URL)
+	dir := t.TempDir()
+	empty := filepath.Join(dir, "empty")
+	if err := os.WriteFile(empty, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		file, contentType, wantErr string
+	}{
+		{empty, "", "non-empty"},
+		{dir, "", "regular file"},
+		{" \ufeff ", "", "filename cannot be blank"},
+		{"notes\t.txt", "", "control characters"},
+		{"notes\xff.txt", "", "UTF-8"},
+		{"notes.txt", "text/plain\r\n", "--content-type"},
+	} {
+		args := []string{"workspace", "upload", "create", tc.file, "--content-type", tc.contentType, "--server", server.URL, "--json"}
+		got := specification.Execute(t, NewCmdRoot(), specification.Input{Arguments: args})
+		if got.Err == nil || !strings.Contains(got.Err.Error(), tc.wantErr) || got.Output != "" {
+			t.Errorf("%q, %q: %+v", tc.file, tc.contentType, got)
+		}
+	}
+	if calls.Load() != 0 {
+		t.Errorf("made %d requests with invalid input", calls.Load())
+	}
+}
+
+func checkUploadJSON(t *testing.T, output, receipt string) {
+	t.Helper()
+	var actual, expected any
+	if json.Unmarshal([]byte(output), &actual) != nil || json.Unmarshal([]byte(receipt), &expected) != nil || !reflect.DeepEqual(actual, expected) {
+		t.Errorf("unexpected JSON receipt: %q", output)
+	}
+}
+
+func TestUploadCreateChecksTheReceiptBeforePrinting(t *testing.T) {
+	const receipt = `{"upload":{"id":"file-17","filename":"notes.txt","key":"reserved","size":5,"createdAt":"2026-05-04T08:30:00+08:00"},"usedBytes":12,"quotaBytes":2000}`
+	const check = "workspace upload list"
+	file := filepath.Join(t.TempDir(), "\ufeff notes.txt")
+	if err := os.WriteFile(file, []byte("notes"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name, response string
+		mode           []string
+		calls          int32
+		want, wantErr  string
+	}{
+		{"receipt", receipt, []string{"--json"}, 3, receipt, ""},
+		{"format", receipt, []string{"--format", "json"}, 3, receipt, ""},
+		{"ID", receipt, []string{"--jq", ".upload.id"}, 3, "file-17", ""},
+		{"display error", receipt, []string{"--jq", `error("fixture")`}, 3, "", "before retrying"},
+		{"failed PUT", `{"success":false}`, nil, 2, "", check},
+		{"missing upload", `{}`, nil, 3, "", check},
+		{"malformed", `{`, nil, 3, "", check},
+		{"wrong key only", `{"upload":{"key":"completed-key"}}`, nil, 3, "", check},
+		{"wrong key", strings.Replace(receipt, "reserved", "other", 1), []string{"--json"}, 3, "", check},
+		{"blank ID", strings.Replace(receipt, "file-17", " ", 1), []string{"--jq", ".upload.id"}, 3, "", check},
+		{"wrong name", strings.Replace(receipt, "notes.txt", "other.txt", 1), nil, 3, "", check},
+		{"wrong size", strings.Replace(receipt, `"size":5`, `"size":6`, 1), nil, 3, "", check},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("LIFE_USTC_CONFIG_DIR", t.TempDir())
+			steps := []string{"POST /api/workspace/uploads", "PUT /api/workspace/uploads/object", "POST /api/workspace/uploads/complete"}
+			responses := []string{`{"key":"reserved"}`, `{"success":true}`, ""}
+			responses[tc.calls-1] = tc.response
+			var calls atomic.Int32
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				n := calls.Add(1)
+				if n > tc.calls || r.Method+" "+r.URL.Path != steps[n-1] {
+					t.Errorf("unexpected request %d: %s %s", n, r.Method, r.URL)
+					return
+				}
+				_, _ = io.WriteString(w, responses[n-1])
+			}))
+			defer server.Close()
+			saveTestCredentials(t, server.URL)
+			args := []string{"workspace", "upload", "create", file, "--server", server.URL}
+			got := specification.Execute(t, NewCmdRoot(), specification.Input{Arguments: append(args, tc.mode...)})
+			if calls.Load() != tc.calls || (tc.wantErr == "") != (got.Err == nil) || (got.Err != nil && !strings.Contains(got.Err.Error(), tc.wantErr)) {
+				t.Errorf("got %+v, calls=%d", got, calls.Load())
+			}
+			if tc.want == receipt {
+				checkUploadJSON(t, got.Output, receipt)
+			} else if strings.TrimSpace(got.Output) != tc.want {
+				t.Errorf("output = %q, want %q", got.Output, tc.want)
+			}
+		})
+	}
+}
+
 func TestUploadRenameChecksTheReceiptBeforePrinting(t *testing.T) {
 	const receipt = `{"upload":{"id":"a","filename":"实验 notes.pdf","key":"k","size":128,"createdAt":"2026-05-04T08:30:00+08:00"}}`
 	for _, tc := range []struct {
@@ -267,10 +365,7 @@ func TestUploadRenameChecksTheReceiptBeforePrinting(t *testing.T) {
 				t.Errorf("got %+v, calls=%d", got, calls.Load())
 			}
 			if tc.want == receipt {
-				var actual, expected any
-				if json.Unmarshal([]byte(got.Output), &actual) != nil || json.Unmarshal([]byte(receipt), &expected) != nil || !reflect.DeepEqual(actual, expected) {
-					t.Errorf("unexpected JSON receipt: %q", got.Output)
-				}
+				checkUploadJSON(t, got.Output, receipt)
 			} else if strings.TrimSpace(got.Output) != tc.want {
 				t.Errorf("output = %q, want %q", got.Output, tc.want)
 			}

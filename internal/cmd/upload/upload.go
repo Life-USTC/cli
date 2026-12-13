@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/spf13/cobra"
 
@@ -82,11 +83,33 @@ func newCmdList() *cobra.Command {
 func newCmdFile() *cobra.Command {
 	var contentType string
 	cmd := &cobra.Command{
-		Use:   "create <filepath>",
-		Short: "Upload a file",
-		Args:  cobra.ExactArgs(1),
+		Use:     "create <filepath>",
+		Short:   "Upload a file",
+		Long:    "Upload a non-empty file. Use the upload ID for rename, download or delete.",
+		Example: "  life-ustc workspace upload create notes.txt --jq '.upload.id'",
+		Args:    cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			filePath := args[0]
+			filename, err := uploadFilename(filepath.Base(filePath), "filename")
+			if err != nil {
+				return err
+			}
+			if strings.IndexFunc(contentType, asciiControl) >= 0 {
+				return fmt.Errorf("--content-type cannot contain ASCII control characters")
+			}
+			mimeType := trimUploadField(contentType)
+			if mimeType == "" {
+				mimeType = guessContentType(filename)
+			}
+
+			// Opening a named pipe can block before we can inspect the descriptor.
+			info, err := os.Stat(filePath)
+			if err != nil {
+				return err
+			}
+			if !info.Mode().IsRegular() {
+				return fmt.Errorf("upload requires a regular file")
+			}
 			f, err := os.Open(filePath)
 			if err != nil {
 				return err
@@ -98,8 +121,8 @@ func newCmdFile() *cobra.Command {
 				return err
 			}
 
-			if contentType == "" {
-				contentType = guessContentType(filePath)
+			if !stat.Mode().IsRegular() || stat.Size() == 0 {
+				return fmt.Errorf("upload requires a non-empty regular file")
 			}
 
 			c, err := api.NewTypedClient(cmdutil.ServerFromCmd(cmd), true)
@@ -107,18 +130,26 @@ func newCmdFile() *cobra.Command {
 				return err
 			}
 
-			filename := filepath.Base(filePath)
 			result, err := coreserver.UploadFile(cmd.Context(), c, coreserver.UploadInput{
 				Filename:    filename,
-				ContentType: contentType,
+				ContentType: mimeType,
 				Size:        stat.Size(),
 				Body:        f,
 			})
+			const check = "Run 'life-ustc workspace upload list' on the same server before retrying"
 			if err != nil {
-				return err
+				return fmt.Errorf("could not confirm the upload (%w). %s", err, check)
 			}
 
+			saved := result.Completion.Upload
+			if trimUploadField(saved.Id) == "" || saved.Key != result.Key || saved.Filename != filename || int64(saved.Size) != stat.Size() {
+				return fmt.Errorf("the server did not confirm this upload. %s", check)
+			}
+			if output.IsJSON() {
+				return cmdutil.WriteResult(result.Completion, "")
+			}
 			output.Success(fmt.Sprintf("Uploaded %s (key: %s)", filename, result.Key))
+			output.KV([]output.KVPair{{Key: "Upload ID", Value: saved.Id}})
 			return nil
 		},
 	}
@@ -133,6 +164,22 @@ func trimUploadField(value string) string {
 	})
 }
 
+func asciiControl(r rune) bool { return r < 32 || r == 127 }
+
+func uploadFilename(raw, label string) (string, error) {
+	if !utf8.ValidString(raw) {
+		return "", fmt.Errorf("%s must be valid UTF-8", label)
+	}
+	if strings.IndexFunc(raw, asciiControl) >= 0 {
+		return "", fmt.Errorf("%s cannot contain ASCII control characters", label)
+	}
+	name := trimUploadField(raw)
+	if name == "" {
+		return "", fmt.Errorf("%s cannot be blank", label)
+	}
+	return name, nil
+}
+
 func newCmdRename() *cobra.Command {
 	var filename string
 	cmd := &cobra.Command{
@@ -145,14 +192,9 @@ func newCmdRename() *cobra.Command {
 			if id == "" {
 				return fmt.Errorf("upload ID cannot be blank")
 			}
-			for _, r := range filename {
-				if r < 32 || r == 127 {
-					return fmt.Errorf("--filename cannot contain ASCII control characters")
-				}
-			}
-			name := trimUploadField(filename)
-			if name == "" {
-				return fmt.Errorf("--filename cannot be blank")
+			name, err := uploadFilename(filename, "--filename")
+			if err != nil {
+				return err
 			}
 			if cmdutil.UTF16Length(name) > 255 {
 				return fmt.Errorf("--filename must be at most 255 UTF-16 code units after trimming")
