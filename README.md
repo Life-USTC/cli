@@ -55,6 +55,28 @@ life-ustc workspace todo create --help --jq '.flags[].name'
 交互终端下，裸的 `course` / `section` / `teacher` 列表会打开 TUI；加过滤或
 `--no-interactive` 则输出表格。机器可读输出：`--json` / `--format json`，可用 `--jq`。
 
+### 从公开目录打开教学班
+
+课程和教学班详情使用教务编号（`JW ID`，JSON 中的 `jwId`）。在 CLI 或 MCP 的公开查询结果中找到班号和学期，再复制对应的教学班 `jwId`。同一班号在不同学期可能对应不同的教学班。
+
+```bash
+life-ustc catalog section list --search 计算机视觉 --limit 3
+life-ustc catalog section list --search 计算机视觉 --limit 3 --jq '.data[] | {code, jwId, semester: .semester.nameCn}'
+```
+
+例如，课程 `143129` 的教学班 `ATMS4003.01` 在两个学期的教务编号分别为 `173702` 和 `160888`。
+
+```bash
+life-ustc catalog course get 143129
+life-ustc catalog section list --course-jw-id 143129
+life-ustc catalog section list --jw-ids 173702,160888
+life-ustc catalog section get 173702
+```
+
+按学期教务编号筛选用 `--semester-jw-id`。原有的 `--ids`、`--course-id` 和 `--semester-id` 使用内部编号（`Internal ID`，JSON 中的 `id`）。`teacher get` 仍使用教师列表的 `ID`。
+
+### 其他常用命令
+
 第二课堂的 `--active true` 筛选校方报名列表，`false` 筛选历史列表。请在活动详情核对报名时间和要求。按日、周或月查看活动时也可用 `--module` 和 `--activity-level`。
 
 下载教学班日历或上传文件时，默认直接输出文件内容。用 `-o 文件名` 保存到本地，下载成功后才会替换已有文件。加 `--json` 查看保存路径和字节数，也可用 `--jq .path` 取路径。

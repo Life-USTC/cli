@@ -1,6 +1,7 @@
 package root
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -29,6 +30,12 @@ func TestAcademicInputFailsBeforeRequests(t *testing.T) {
 		{"catalog", "course", "--category-id", "2.0"}, {"catalog", "section", "--course-id", "0"},
 		{"catalog", "section", "--ids", "1,,2"}, {"catalog", "section", "--ids", ""},
 		{"catalog", "section", "--ids", strings.Repeat("1,", 100) + "1"},
+		{"catalog", "section", "--jw-ids", ""}, {"catalog", "section", "ls", "--jw-ids", "1, ,2"},
+		{"catalog", "section", "--jw-ids", strings.Repeat("1,", 100) + "1"},
+		{"catalog", "section", "--course-jw-id", "0"}, {"catalog", "section", "--semester-jw-id", "2147483648"},
+		{"catalog", "section", "match", " "}, {"catalog", "section", "match", "IS3003.01", "--semester-id", ""},
+		{"catalog", "section", "match", "IS3003.01,IS3003.02"}, {"catalog", "section", "match", strings.Repeat("x", 65)},
+		append([]string{"catalog", "section", "match"}, strings.Fields(strings.Repeat("IS3003.01 ", 501))...),
 		{"catalog", "course", "--interactive", "--no-interactive"}, {"catalog", "section", "--interactive"},
 		{"community", "section-homework", "list", ""}, {"community", "section-homework", "list", "3", "--page", "2"},
 		{"community", "section-homework", "create", " ", "--title", "Assignment"},
@@ -63,6 +70,8 @@ func TestAcademicCommandsPreserveRouteAndFilters(t *testing.T) {
 		{[]string{"catalog", "teacher", "show", "2147483647"}, "/api/catalog/teachers/2147483647"},
 		{[]string{"catalog", "course", "list", "--education-level-id", "2", "--class-type-id", "3", "--category-id", "4", "--limit", "100", "--page", "100"}, "/api/catalog/courses?categoryId=4&classTypeId=3&educationLevelId=2&page=100&pageSize=100"},
 		{[]string{"catalog", "section", "--ids", "1,2", "--course-id", "08", "--teacher-id", "9"}, "/api/catalog/sections?courseId=8&ids=1%2C2&teacherId=9"},
+		{[]string{"catalog", "section", "list", "--jw-ids", " 01, 2 ", "--course-jw-id", "08", "--semester-jw-id", "9"}, "/api/catalog/sections?courseJwId=8&jwIds=1%2C2&semesterJwId=9"},
+		{[]string{"catalog", "section", "--ids", " 2 ", "--jw-ids", "9002"}, "/api/catalog/sections?ids=2&jwIds=9002"},
 		{[]string{"catalog", "teacher", "-s", " 张 ", "--department-id", "6"}, "/api/catalog/teachers?departmentId=6&name=%E5%BC%A0"},
 		{[]string{"catalog", "teacher", "-s", "张三"}, "/api/catalog/teachers?search=%E5%BC%A0%E4%B8%89"},
 		{[]string{"catalog", "teacher", "-s", "𠮷"}, "/api/catalog/teachers?search=%F0%A0%AE%B7"},
@@ -90,6 +99,62 @@ func TestAcademicCommandsPreserveRouteAndFilters(t *testing.T) {
 			got := specification.Execute(t, NewCmdRoot(), specification.Input{Arguments: append(tc.args, "--server", server.URL, "--json")})
 			if got.Err != nil || calls.Load() != 1 || got.Output == "" {
 				t.Fatalf("wanted one successful request, got %d calls and %+v", calls.Load(), got)
+			}
+		})
+	}
+}
+
+func TestCatalogDetailLinksKeepBothIDs(t *testing.T) {
+	t.Setenv("LIFE_USTC_CONFIG_DIR", t.TempDir())
+	const section = `{"id":23,"jwId":173702,"code":"ATMS4003.01","course":{"id":51,"jwId":143129,"namePrimary":"Python"},"semester":{"nameCn":"春季"}}`
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.Method + " " + r.URL.Path {
+		case "GET /api/catalog/courses/143129":
+			_, _ = w.Write([]byte(`{"id":51,"jwId":143129,"sections":[` + section + `]}`))
+		case "GET /api/catalog/teachers/73":
+			_, _ = w.Write([]byte(`{"id":73,"sections":[` + section + `]}`))
+		case "GET /api/catalog/sections/173702":
+			_, _ = w.Write([]byte(section))
+		case "POST /api/catalog/sections/match-codes":
+			var body struct {
+				Codes      []string `json:"codes"`
+				SemesterID string   `json:"semesterId"`
+			}
+			if err := json.NewDecoder(r.Body).Decode(&body); err != nil || len(body.Codes) != 1 || body.Codes[0] != "ATMS4003.01" || body.SemesterID != "7" {
+				t.Errorf("unexpected match request %+v, error %v", body, err)
+			}
+			_, _ = w.Write([]byte(`{"total":1,"sections":[` + section + `]}`))
+		default:
+			t.Errorf("unexpected request %s %s", r.Method, r.URL)
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+
+	const related = "JW ID INTERNAL ID CODE"
+	const row = "173702 23 ATMS4003.01"
+	for _, tc := range []struct {
+		args []string
+		want []string
+	}{
+		{[]string{"course", "get", "143129"}, []string{"JW ID: 143129 Internal ID: 51", related, row}},
+		{[]string{"teacher", "get", "73"}, []string{"ID: 73", related, row}},
+		{[]string{"section", "match", " ATMS4003.01 ", "--semester-id", "07"}, []string{related, row, "Python", "春季"}},
+		{[]string{"section", "get", "173702"}, []string{"JW ID: 173702 Internal ID: 23", "Course JW ID: 143129"}},
+		{[]string{"section", "get", "173702", "--jq", "[.jwId,.id,.course.jwId] | @csv"}, []string{"173702,23,143129"}},
+	} {
+		t.Run(strings.Join(tc.args, " "), func(t *testing.T) {
+			args := append([]string{"--server", server.URL, "--no-color", "catalog"}, tc.args...)
+			got := specification.Execute(t, NewCmdRoot(), specification.Input{Arguments: args})
+			if got.Err != nil {
+				t.Fatal(got.Err)
+			}
+			text := strings.Join(strings.Fields(got.Output), " ")
+			for _, want := range tc.want {
+				if !strings.Contains(text, want) {
+					t.Errorf("missing %q in %q", want, text)
+				}
 			}
 		})
 	}
