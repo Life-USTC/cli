@@ -14,6 +14,7 @@ import (
 
 	"github.com/Life-USTC/CLI/internal/timeutil"
 	"github.com/Life-USTC/client-core/calendar"
+	"github.com/charmbracelet/x/ansi"
 	"github.com/fatih/color"
 	"github.com/itchyny/gojq"
 	"github.com/mattn/go-runewidth"
@@ -311,6 +312,17 @@ func KV(pairs []KVPair) {
 }
 
 func KVWithTitle(pairs []KVPair, title string) {
+	printKV(pairs, title, 0)
+}
+
+// WrappedKV aligns continuation lines under their value in a narrow terminal.
+// Redirected output keeps each field on one line.
+func WrappedKV(pairs []KVPair, title string) {
+	width, _, _ := term.GetSize(int(os.Stdout.Fd()))
+	printKV(pairs, title, width)
+}
+
+func printKV(pairs []KVPair, title string, width int) {
 	if title != "" {
 		fmt.Println()
 		Bold("  " + title)
@@ -328,8 +340,20 @@ func KVWithTitle(pairs []KVPair, title string) {
 			continue
 		}
 		label := color.New(color.Bold).Sprintf("  %-*s  ", maxKey+1, p.Key+":")
-		fmt.Printf("%s%s\n", label, FormatCell(p.Value))
+		value := FormatCell(p.Value)
+		if width > 0 {
+			value = wrapValue(value, displayWidth(label), width)
+		}
+		fmt.Printf("%s%s\n", label, value)
 	}
+}
+
+func wrapValue(value string, indent, width int) string {
+	if width <= indent || displayWidth(value) <= width-indent {
+		return value
+	}
+	wrapped := ansi.Wrap(value, width-indent, "")
+	return strings.ReplaceAll(wrapped, "\n", "\n"+strings.Repeat(" ", indent))
 }
 
 type KVPair struct {

@@ -2,54 +2,46 @@ package metadata
 
 import (
 	"fmt"
-	"github.com/Life-USTC/client-core/server/openapi"
 
 	"github.com/spf13/cobra"
 
 	"github.com/Life-USTC/CLI/internal/api"
 	"github.com/Life-USTC/CLI/internal/cmd/cmdutil"
 	"github.com/Life-USTC/CLI/internal/output"
+	"github.com/Life-USTC/client-core/server/openapi"
 )
 
-type category struct {
-	key  string
-	name string
-	cols []output.Column
-}
-
-var categories = []category{
-	{"educationLevels", "Education Levels", []output.Column{{Header: "Name", Key: "nameCn"}, {Header: "ID", Key: "id"}}},
-	{"campuses", "Campuses", []output.Column{{Header: "Name", Key: "nameCn"}, {Header: "ID", Key: "id"}}},
-	{"courseCategories", "Categories", []output.Column{{Header: "Name", Key: "nameCn"}, {Header: "ID", Key: "id"}}},
-	{"classTypes", "Class Types", []output.Column{{Header: "Name", Key: "nameCn"}, {Header: "ID", Key: "id"}}},
-	{"courseGradations", "Gradations", []output.Column{{Header: "Name", Key: "nameCn"}, {Header: "ID", Key: "id"}}},
-	{"courseTypes", "Course Types", []output.Column{{Header: "Name", Key: "nameCn"}, {Header: "ID", Key: "id"}}},
-	{"examModes", "Exam Modes", []output.Column{{Header: "Name", Key: "nameCn"}, {Header: "ID", Key: "id"}}},
-	{"teachLanguages", "Teaching Languages", []output.Column{{Header: "Name", Key: "nameCn"}, {Header: "ID", Key: "id"}}},
-	{"courseClassifies", "Classifies", []output.Column{{Header: "Name", Key: "nameCn"}, {Header: "ID", Key: "id"}}},
+var categories = []struct{ key, name string }{
+	{"educationLevels", "Education Levels"},
+	{"campuses", "Campuses"},
+	{"courseCategories", "Categories"},
+	{"classTypes", "Class Types"},
+	{"courseGradations", "Gradations"},
+	{"courseTypes", "Course Types"},
+	{"examModes", "Exam Modes"},
+	{"teachLanguages", "Teaching Languages"},
+	{"courseClassifies", "Course Classifications"},
 }
 
 func NewCmdMetadata() *cobra.Command {
-	return &cobra.Command{
+	cmd := &cobra.Command{
 		Use:   "metadata",
-		Short: "Show platform metadata dictionaries (campuses, categories, ...)",
-		Long: `Show platform metadata dictionaries used throughout the system.
-
-Displays reference data such as campuses, education levels, course categories,
-class types, gradations, course types, exam modes, teaching languages, and
-course classifies. These values are used as filters and identifiers in other
-commands.`,
-		Example: `  # Show all metadata tables
-  life-ustc catalog metadata
-
-  # Output as JSON for scripting
-  life-ustc catalog metadata --json`,
+		Short: "List campus and course filter IDs",
+		Long:  "Find names and IDs for filters such as --campus-id on sections and --category-id on courses.",
+		Args:  cobra.NoArgs,
+		Example: `  life-ustc catalog metadata
+  life-ustc catalog metadata --locale en-us --jq '.campuses[] | [.id, .namePrimary]'`,
 		RunE: func(cmd *cobra.Command, args []string) error {
+			locale, err := cmdutil.SelectedLocale[openapi.GetMetadataParamsLocale](cmd)
+			if err != nil {
+				return err
+			}
 			c, err := api.NewCatalogClient(cmdutil.ServerFromCmd(cmd))
 			if err != nil {
 				return err
 			}
-			data, err := api.ParseResponse[openapi.MetadataResponseSchema](c.GetMetadata(api.Ctx()))
+			params := openapi.GetMetadataParams{Locale: locale}
+			data, err := api.ParseResponse[openapi.MetadataResponseSchema](c.GetMetadata(api.Ctx(), params.Edit))
 			if err != nil {
 				return err
 			}
@@ -57,22 +49,22 @@ commands.`,
 				return output.JSON(data)
 			}
 
-			m, ok := data.(map[string]any)
-			if !ok {
-				return output.JSON(data)
-			}
-
+			m := cmdutil.AsMap(data)
+			columns := []output.Column{{Header: "Name", Key: "namePrimary"}, {Header: "ID", Key: "id"}}
 			for _, cat := range categories {
-				items, ok := m[cat.key].([]any)
-				if !ok || len(items) == 0 {
+				rows := cmdutil.RowsFromAny(m[cat.key])
+				if len(rows) == 0 {
 					continue
 				}
 				fmt.Println()
-				output.Bold(fmt.Sprintf("  %s  (%d)", cat.name, len(items)))
-				rows := cmdutil.RowsFromAny(items)
-				output.Table(rows, cat.cols)
+				output.Bold(fmt.Sprintf("  %s  (%d)", cat.name, len(rows)))
+				if err := cmdutil.OutputCatalogRows(cmdutil.ListResult{Rows: rows}, columns); err != nil {
+					return err
+				}
 			}
 			return nil
 		},
 	}
+	cmdutil.AddLocaleFlag(cmd)
+	return cmd
 }

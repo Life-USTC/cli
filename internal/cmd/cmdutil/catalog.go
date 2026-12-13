@@ -18,7 +18,11 @@ const (
 
 // AddLocaleFlag allows callers to choose localized names without changing the server default.
 func AddLocaleFlag(cmd *cobra.Command) {
-	cmd.Flags().String("locale", "", "Language for course, teacher and room names (zh-cn or en-us)")
+	cmd.Flags().String("locale", "", "Language for catalog labels (zh-cn or en-us)")
+	_ = cmd.RegisterFlagCompletionFunc("locale", func(_ *cobra.Command, _ []string, prefix string) ([]string, cobra.ShellCompDirective) {
+		choices := []string{"zh-cn\tSimplified Chinese", "en-us\tEnglish"}
+		return FilterCompletions(choices, strings.ToLower(prefix), "Use --locale with zh-cn or en-us."), cobra.ShellCompDirectiveNoFileComp
+	})
 }
 
 // SelectedLocale validates the distinct locale enum generated for each operation.
@@ -87,6 +91,30 @@ func RelatedSectionColumns(extra ...output.Column) []output.Column {
 		{Header: "Internal ID", Key: "id"},
 		{Header: "Code", Key: "code"},
 	}, extra...)
+}
+
+// OpenCatalogSelection keeps the current command's locale and the decimal ID
+// shown in the table. JSON numbers above six digits can otherwise use exponents.
+func OpenCatalogSelection(cmd *cobra.Command, key string, view func(*cobra.Command, string) error) func(map[string]any) error {
+	return func(row map[string]any) error {
+		return view(cmd, output.FormatCellPlain(row[key]))
+	}
+}
+
+// OutputCatalogRows keeps lookup IDs and names intact when a table would clip them.
+func OutputCatalogRows(list ListResult, columns []output.Column) error {
+	return output.OutputListWithFallback(list.Raw, list.Rows, columns, list.Total, list.Page, func() {
+		pairs := make([]output.KVPair, len(columns))
+		for i, row := range list.Rows {
+			if i > 0 {
+				fmt.Println()
+			}
+			for j, column := range columns {
+				pairs[j] = output.KVPair{Key: column.Header, Value: output.Resolve(row, column.Key)}
+			}
+			output.WrappedKV(pairs, "")
+		}
+	})
 }
 
 // CatalogListOptions is shared by the course, section and teacher lists.

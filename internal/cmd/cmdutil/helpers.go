@@ -501,3 +501,24 @@ func AsMap(v any) map[string]any {
 	}
 	return nil
 }
+
+// FilterCompletions returns matching values or shell guidance for an unknown prefix.
+func FilterCompletions(completions []string, toComplete, noMatchHelp string) []string {
+	if toComplete == "" {
+		return completions
+	}
+
+	var filtered []string
+	for _, candidate := range completions {
+		if strings.HasPrefix(candidate, toComplete) {
+			filtered = append(filtered, candidate)
+		}
+	}
+	if len(filtered) == 0 {
+		if noMatchHelp == "" {
+			noMatchHelp = "Press TAB again after entering a longer prefix."
+		}
+		filtered = cobra.AppendActiveHelp(filtered, noMatchHelp)
+	}
+	return filtered
+}

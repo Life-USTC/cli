@@ -13,6 +13,23 @@ var testAnsiRe = regexp.MustCompile(`\x1b\[[0-9;]*m`)
 
 func stripANSI(s string) string { return testAnsiRe.ReplaceAllString(s, "") }
 
+func TestWrapValueKeepsTheContinuationUnderItsLabel(t *testing.T) {
+	for _, tc := range []struct {
+		value, want string
+		width       int
+	}{
+		{"School of Science", "School of\n    Science", 14},
+		{"数学分析", "数学\n    分析", 8},
+		{"\x1b[1m高新区\x1b[0m", "\x1b[1m高新区\x1b[0m", 10},
+		{"9902003", "9902003", 11},
+		{"long field", "long field", 0},
+	} {
+		if got := wrapValue(tc.value, 4, tc.width); got != tc.want {
+			t.Errorf("wrapValue(%q, 4, %d) = %q, want %q", tc.value, tc.width, got, tc.want)
+		}
+	}
+}
+
 func TestResolveNameFallbacks(t *testing.T) {
 	row := map[string]any{
 		"category": map[string]any{"nameCn": "通识课"},

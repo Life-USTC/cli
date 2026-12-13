@@ -11,6 +11,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/Life-USTC/CLI/internal/cmd/cmdutil"
 	"github.com/Life-USTC/CLI/internal/output"
 )
 
@@ -335,7 +336,7 @@ func completeShells(cmd *cobra.Command, args []string, toComplete string) ([]str
 		"fish\tFish shell",
 		"powershell\tPowerShell",
 	}
-	return filterCompletions(completions, toComplete, "Use --shell with bash, zsh, fish, or powershell."), cobra.ShellCompDirectiveNoFileComp
+	return cmdutil.FilterCompletions(completions, toComplete, "Use --shell with bash, zsh, fish, or powershell."), cobra.ShellCompDirectiveNoFileComp
 }
 
 type completionInstall struct {

@@ -22,7 +22,7 @@ func NewCmdCourse() *cobra.Command {
   life-ustc catalog course
 
   # Search courses by keyword
-  life-ustc catalog course -s "linear algebra"
+  life-ustc catalog course -s "linear algebra" --locale en-us
 
   # Open course search TUI in an interactive terminal
   life-ustc catalog course
@@ -42,12 +42,18 @@ func NewCmdCourse() *cobra.Command {
 
 type courseListOpts struct {
 	cmdutil.CatalogListOptions
+	locale           *openapi.ListCoursesParamsLocale
 	educationLevelID cmdutil.CatalogID
 	categoryID       cmdutil.CatalogID
 	classTypeID      cmdutil.CatalogID
 }
 
 func runCourseList(cmd *cobra.Command, opts courseListOpts) error {
+	locale, err := cmdutil.SelectedLocale[openapi.ListCoursesParamsLocale](cmd)
+	if err != nil {
+		return err
+	}
+	opts.locale = locale
 	useInteractive, err := opts.UseInteractive(cmd)
 	if err != nil {
 		return err
@@ -77,9 +83,7 @@ func runCourseList(cmd *cobra.Command, opts courseListOpts) error {
 				}
 				return tui.TableResult{Rows: list.Rows, Total: list.Total, Page: list.Page}, nil
 			},
-			OnSelect: func(row map[string]any) error {
-				return runCourseView(cmd, fmt.Sprint(row["jwId"]))
-			},
+			OnSelect:     cmdutil.OpenCatalogSelection(cmd, "jwId", runCourseView),
 			EmptyMessage: "No courses found. Try a broader search.",
 		})
 	}
@@ -91,11 +95,11 @@ func runCourseList(cmd *cobra.Command, opts courseListOpts) error {
 	if err != nil {
 		return err
 	}
-	return output.OutputList(list.Raw, list.Rows, courseListColumns(), list.Total, list.Page)
+	return cmdutil.OutputCatalogRows(list, courseListColumns())
 }
 
 func fetchCourseList(c *api.TypedClient, opts courseListOpts) (cmdutil.ListResult, error) {
-	params := openapi.ListCoursesParams{}
+	params := openapi.ListCoursesParams{Locale: opts.locale}
 	params.Search, params.Name = opts.SearchFilters()
 	params.EducationLevelId = opts.educationLevelID.Optional()
 	params.CategoryId = opts.categoryID.Optional()
@@ -113,12 +117,13 @@ func courseListColumns() []output.Column {
 	return []output.Column{
 		{Header: "Code", Key: "code"},
 		{Header: "Name", Key: "namePrimary"},
-		{Header: "Level", Key: "educationLevel.name"},
+		{Header: "Level", Key: "educationLevel.namePrimary"},
 		{Header: "JW ID", Key: "jwId"},
 	}
 }
 
 func addCourseListFlags(cmd *cobra.Command, opts *courseListOpts) {
+	cmdutil.AddLocaleFlag(cmd)
 	cmd.Flags().Var(&opts.educationLevelID, "education-level-id", "Education level ID")
 	cmd.Flags().Var(&opts.categoryID, "category-id", "Category ID")
 	cmd.Flags().Var(&opts.classTypeID, "class-type-id", "Class type ID")
@@ -141,7 +146,7 @@ func newCmdList() *cobra.Command {
 }
 
 func newCmdView() *cobra.Command {
-	return &cobra.Command{
+	cmd := &cobra.Command{
 		Use:     "get <jw-id>",
 		Aliases: []string{"show"},
 		Short:   "View course details",
@@ -150,6 +155,8 @@ func newCmdView() *cobra.Command {
 			return runCourseView(cmd, args[0])
 		},
 	}
+	cmdutil.AddLocaleFlag(cmd)
+	return cmd
 }
 
 func runCourseView(cmd *cobra.Command, id string) error {
@@ -157,11 +164,15 @@ func runCourseView(cmd *cobra.Command, id string) error {
 	if err != nil {
 		return err
 	}
+	locale, err := cmdutil.SelectedLocale[openapi.GetCourseParamsLocale](cmd)
+	if err != nil {
+		return err
+	}
 	c, err := api.NewCatalogClient(cmdutil.ServerFromCmd(cmd))
 	if err != nil {
 		return err
 	}
-	data, err := api.ParseResponse[openapi.CourseDetailSchema](c.GetCourse(api.Ctx(), jwID, nil))
+	data, err := api.ParseResponse[openapi.CourseDetailSchema](c.GetCourse(api.Ctx(), jwID, &openapi.GetCourseParams{Locale: locale}))
 	if err != nil {
 		return err
 	}
@@ -169,26 +180,26 @@ func runCourseView(cmd *cobra.Command, id string) error {
 		return output.JSON(data)
 	}
 	m := cmdutil.AsMap(data)
-	output.KVWithTitle([]output.KVPair{
+	output.WrappedKV([]output.KVPair{
 		{Key: "JW ID", Value: output.Resolve(m, "jwId")},
 		{Key: "Internal ID", Value: output.Resolve(m, "id")},
 		{Key: "Code", Value: output.Resolve(m, "code")},
 		{Key: "Name", Value: output.Resolve(m, "namePrimary")},
-		{Key: "Name (EN)", Value: output.Resolve(m, "nameSecondary")},
-		{Key: "Level", Value: output.Resolve(m, "educationLevel.name")},
-		{Key: "Category", Value: output.Resolve(m, "category.name")},
-		{Key: "Class type", Value: output.Resolve(m, "classType.name")},
-		{Key: "Gradation", Value: output.Resolve(m, "gradation.name")},
-		{Key: "Course type", Value: output.Resolve(m, "type.name")},
+		{Key: "Other name", Value: output.Resolve(m, "nameSecondary")},
+		{Key: "Level", Value: output.Resolve(m, "educationLevel.namePrimary")},
+		{Key: "Category", Value: output.Resolve(m, "category.namePrimary")},
+		{Key: "Class type", Value: output.Resolve(m, "classType.namePrimary")},
+		{Key: "Gradation", Value: output.Resolve(m, "gradation.namePrimary")},
+		{Key: "Course type", Value: output.Resolve(m, "type.namePrimary")},
 	}, "Course")
 
 	if sections, ok := m["sections"].([]any); ok && len(sections) > 0 {
 		fmt.Println()
 		output.Bold("  Sections")
 		rows := cmdutil.RowsFromAny(sections)
-		output.Table(rows, cmdutil.RelatedSectionColumns(
+		return cmdutil.OutputCatalogRows(cmdutil.ListResult{Rows: rows}, cmdutil.RelatedSectionColumns(
 			output.Column{Header: "Semester", Key: "semester.name"},
-			output.Column{Header: "Campus", Key: "campus.name"},
+			output.Column{Header: "Campus", Key: "campus.namePrimary"},
 		))
 	}
 	return nil

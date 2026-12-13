@@ -129,9 +129,7 @@ func runSectionList(cmd *cobra.Command, opts sectionListOpts) error {
 				}
 				return tui.TableResult{Rows: list.Rows, Total: list.Total, Page: list.Page}, nil
 			},
-			OnSelect: func(row map[string]any) error {
-				return runSectionView(cmd, fmt.Sprint(row["jwId"]))
-			},
+			OnSelect:     cmdutil.OpenCatalogSelection(cmd, "jwId", runSectionView),
 			EmptyMessage: "No sections found. Try a broader search.",
 		})
 	}

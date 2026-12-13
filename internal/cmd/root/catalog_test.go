@@ -20,6 +20,10 @@ func TestAcademicInputFailsBeforeRequests(t *testing.T) {
 	defer server.Close()
 
 	cases := [][]string{
+		{"catalog", "metadata", "extra"}, {"catalog", "metadata", "--locale", ""},
+		{"catalog", "course", "--locale", "fr"}, {"catalog", "course", "list", "--locale", " "},
+		{"catalog", "teacher", "--locale", ""}, {"catalog", "teacher", "ls", "--locale", "en"},
+		{"catalog", "course", "get", "42", "--locale", ""}, {"catalog", "teacher", "show", "7", "--locale", "fr-fr"},
 		{"catalog", "course", "get", ""}, {"catalog", "section", "get", " "},
 		{"catalog", "section", "schedules", ""}, {"catalog", "section", "calendar", ""},
 		{"catalog", "teacher", "get", "0"}, {"catalog", "course", "get", "2147483648"},
@@ -65,6 +69,12 @@ func TestAcademicCommandsPreserveRouteAndFilters(t *testing.T) {
 		want string
 	}{
 		{[]string{"catalog", "course", "get", " 42 "}, "/api/catalog/courses/42"},
+		{[]string{"catalog", "course", "get", "42", "--locale", " en-US "}, "/api/catalog/courses/42?locale=en-us"},
+		{[]string{"catalog", "teacher", "get", "7", "--locale", "ZH-CN"}, "/api/catalog/teachers/7?locale=zh-cn"},
+		{[]string{"catalog", "course", "ls", "--locale", "en-us", "--category-id", "2"}, "/api/catalog/courses?categoryId=2&locale=en-us"},
+		{[]string{"catalog", "teacher", "--locale", "zh-cn", "-s", "张"}, "/api/catalog/teachers?locale=zh-cn&name=%E5%BC%A0"},
+		{[]string{"catalog", "metadata"}, "/api/catalog/metadata"},
+		{[]string{"catalog", "metadata", "--locale", "EN-US"}, "/api/catalog/metadata?locale=en-us"},
 		{[]string{"catalog", "section", "get", "9"}, "/api/catalog/sections/9"},
 		{[]string{"catalog", "section", "schedules", "08"}, "/api/catalog/sections/8/schedules"},
 		{[]string{"catalog", "teacher", "show", "2147483647"}, "/api/catalog/teachers/2147483647"},
@@ -88,6 +98,9 @@ func TestAcademicCommandsPreserveRouteAndFilters(t *testing.T) {
 				calls.Add(1)
 				normalized := *r.URL
 				normalized.RawQuery = r.URL.Query().Encode()
+				if strings.HasPrefix(normalized.Path, "/api/catalog/") && r.Header.Get("Authorization") != "" {
+					t.Error("public lookup sent saved credentials")
+				}
 				if r.Method != http.MethodGet || normalized.RequestURI() != tc.want {
 					t.Errorf("got %s %s, want GET %s", r.Method, r.URL.RequestURI(), tc.want)
 				}
@@ -106,14 +119,16 @@ func TestAcademicCommandsPreserveRouteAndFilters(t *testing.T) {
 
 func TestCatalogDetailLinksKeepBothIDs(t *testing.T) {
 	t.Setenv("LIFE_USTC_CONFIG_DIR", t.TempDir())
-	const section = `{"id":23,"jwId":173702,"code":"ATMS4003.01","course":{"id":51,"jwId":143129,"namePrimary":"Python"},"semester":{"nameCn":"春季"}}`
+	const section = `{"id":23,"jwId":173702,"code":"ATMS4003.01","course":{"id":51,"jwId":143129,"namePrimary":"Python"},"semester":{"nameCn":"春季"},"campus":{"nameCn":"高新区","namePrimary":"Gaoxin Campus"}}`
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		switch r.Method + " " + r.URL.Path {
 		case "GET /api/catalog/courses/143129":
-			_, _ = w.Write([]byte(`{"id":51,"jwId":143129,"sections":[` + section + `]}`))
+			_, _ = w.Write([]byte(`{"id":51,"jwId":143129,"namePrimary":"Python","nameSecondary":"程序设计","educationLevel":{"nameCn":"本科生","namePrimary":"Undergraduate"},"sections":[` + section + `]}`))
 		case "GET /api/catalog/teachers/73":
-			_, _ = w.Write([]byte(`{"id":73,"sections":[` + section + `]}`))
+			_, _ = w.Write([]byte(`{"id":73,"department":{"nameCn":"数学","namePrimary":"Mathematics"},"teacherTitle":{"nameCn":"教授","namePrimary":"Professor"},"sections":[` + section + `]}`))
+		case "GET /api/catalog/metadata":
+			_, _ = w.Write([]byte(`{"campuses":[{"id":2,"nameCn":"高新区","namePrimary":"Gaoxin Campus"},{"id":7,"nameCn":"东校区"}]}`))
 		case "GET /api/catalog/sections/173702":
 			_, _ = w.Write([]byte(section))
 		case "POST /api/catalog/sections/match-codes":
@@ -138,8 +153,9 @@ func TestCatalogDetailLinksKeepBothIDs(t *testing.T) {
 		args []string
 		want []string
 	}{
-		{[]string{"course", "get", "143129"}, []string{"JW ID: 143129 Internal ID: 51", related, row}},
-		{[]string{"teacher", "get", "73"}, []string{"ID: 73", related, row}},
+		{[]string{"course", "get", "143129"}, []string{"JW ID: 143129 Internal ID: 51", related, row, "Other name: 程序设计", "Level: Undergraduate", "Gaoxin Campus"}},
+		{[]string{"teacher", "get", "73"}, []string{"ID: 73", related, row, "Department: Mathematics", "Title: Professor"}},
+		{[]string{"metadata", "--locale", "en-us"}, []string{"Gaoxin Campus 2", "东校区 7"}},
 		{[]string{"section", "match", " ATMS4003.01 ", "--semester-id", "07"}, []string{related, row, "Python", "春季"}},
 		{[]string{"section", "get", "173702"}, []string{"JW ID: 173702 Internal ID: 23", "Course JW ID: 143129"}},
 		{[]string{"section", "get", "173702", "--jq", "[.jwId,.id,.course.jwId] | @csv"}, []string{"173702,23,143129"}},
