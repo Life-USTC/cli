@@ -33,6 +33,7 @@ func TestRegisterPublicClientUsesNativeApplicationType(t *testing.T) {
 	t.Cleanup(server.Close)
 
 	_, err := registerPublicClient(
+		t.Context(),
 		server.URL,
 		coreserver.OAuthNativeCodeRegistration(cliOAuthClientName, "http://127.0.0.1:46289/callback",
 			[]string{"offline_access", "workspace.todo:read"}),
@@ -68,6 +69,7 @@ func TestRegisterPublicClientOmitsUnusedDeviceRedirectMetadata(t *testing.T) {
 	t.Cleanup(server.Close)
 
 	_, err := registerPublicClient(
+		t.Context(),
 		server.URL,
 		coreserver.OAuthNativeDeviceRegistration(cliOAuthClientName, []string{"offline_access", "workspace.todo:read"}),
 	)
@@ -231,7 +233,7 @@ func TestLoginDeviceCodeAcceptsOAuthTokenWithoutIDToken(t *testing.T) {
 	}))
 	t.Cleanup(server.Close)
 
-	cred, err := LoginDeviceCode(server.URL)
+	cred, err := LoginDeviceCode(t.Context(), server.URL)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -492,7 +494,7 @@ func TestRefreshTokenDoesNotRequireNewIDToken(t *testing.T) {
 	}))
 	t.Cleanup(server.Close)
 
-	cred, err := RefreshToken(server.URL, &config.Credential{
+	cred, err := RefreshToken(t.Context(), server.URL, &config.Credential{
 		ClientID:     "client-1",
 		RefreshToken: "refresh-1",
 		Scope:        "offline_access workspace.todo:read",

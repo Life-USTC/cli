@@ -16,11 +16,11 @@ import (
 // LoginDeviceCode runs the RFC 8628 Device Authorization Grant flow.
 // It prints a user code for the user to enter in a browser, then polls
 // the token endpoint until approved, denied, or expired.
-func LoginDeviceCode(server string) (*config.Credential, error) {
+func LoginDeviceCode(ctx context.Context, server string) (*config.Credential, error) {
 	server = strings.TrimRight(server, "/")
 	fmt.Printf("Logging in to %s via device code ...\n", server)
 
-	meta, err := discoverOAuthMetadata(server)
+	meta, err := discoverOAuthMetadata(ctx, server)
 	if err != nil {
 		return nil, err
 	}
@@ -47,7 +47,7 @@ func LoginDeviceCode(server string) (*config.Credential, error) {
 
 	// Register client
 	clientInfo, err := registerPublicClient(
-		regEndpoint, coreserver.OAuthNativeDeviceRegistration(cliOAuthClientName, scopes),
+		ctx, regEndpoint, coreserver.OAuthNativeDeviceRegistration(cliOAuthClientName, scopes),
 	)
 	if err != nil {
 		return nil, err
@@ -64,7 +64,6 @@ func LoginDeviceCode(server string) (*config.Credential, error) {
 		Scopes:                      scopes,
 		Resource:                    resource,
 	})
-	ctx := context.Background()
 	res, err := grant.RequestDeviceCode(ctx)
 	if err != nil {
 		var rejected *oauth2.RetrieveError

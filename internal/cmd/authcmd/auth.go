@@ -1,6 +1,7 @@
 package authcmd
 
 import (
+	"context"
 	"fmt"
 
 	"github.com/spf13/cobra"
@@ -10,7 +11,7 @@ import (
 	"github.com/Life-USTC/CLI/internal/output"
 )
 
-func withServer(action func(string) error) func(*cobra.Command, []string) error {
+func withServer(action func(context.Context, string) error) func(*cobra.Command, []string) error {
 	return func(cmd *cobra.Command, args []string) error {
 		if len(args) != 0 {
 			return fmt.Errorf("%s takes no positional arguments. Select a server with --server <url>", cmd.CommandPath())
@@ -26,11 +27,11 @@ func withServer(action func(string) error) func(*cobra.Command, []string) error 
 		if err := config.ValidateServer(server); err != nil {
 			return fmt.Errorf("invalid --server: %w", err)
 		}
-		return action(server)
+		return action(cmd.Context(), server)
 	}
 }
 
-func runAuthStatus(server string) error {
+func runAuthStatus(_ context.Context, server string) error {
 	cred, err := config.LoadCredentials(server)
 	if err != nil {
 		return err
@@ -51,6 +52,8 @@ func runAuthStatus(server string) error {
 	status := "active"
 	if config.IsTokenExpired(cred) {
 		status = "expired"
+	} else if config.TokenRefreshDue(cred) {
+		status = "active (expires soon)"
 	}
 	output.KVWithTitle([]output.KVPair{
 		{Key: "Server", Value: server},
@@ -67,13 +70,13 @@ func NewCmdLogin() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "login",
 		Short: "Log in via browser (OAuth2 + PKCE) or device code flow",
-		RunE: withServer(func(server string) error {
+		RunE: withServer(func(ctx context.Context, server string) error {
 			var cred *config.Credential
 			var err error
 			if useDeviceCode {
-				cred, err = auth.LoginDeviceCode(server)
+				cred, err = auth.LoginDeviceCode(ctx, server)
 			} else {
-				cred, err = auth.Login(server)
+				cred, err = auth.Login(ctx, server)
 			}
 			if err != nil {
 				return err
@@ -102,7 +105,7 @@ func NewCmdLogout() *cobra.Command {
 
   # Remove only the login for a different server
   life-ustc account logout --server https://example.com --json`,
-		RunE: withServer(func(server string) error {
+		RunE: withServer(func(_ context.Context, server string) error {
 			removed, err := config.RemoveCredentials(server)
 			if err != nil {
 				return err
@@ -132,7 +135,7 @@ func NewCmdToken() *cobra.Command {
 	return &cobra.Command{
 		Use:   "token",
 		Short: "Print the current access token",
-		RunE: withServer(func(server string) error {
+		RunE: withServer(func(ctx context.Context, server string) error {
 			cred, err := config.LoadCredentials(server)
 			if err != nil {
 				return err
@@ -140,14 +143,14 @@ func NewCmdToken() *cobra.Command {
 			if cred == nil {
 				return fmt.Errorf("not logged in. Run `life-ustc account login` first")
 			}
-			if config.IsTokenExpired(cred) {
-				newCred, err := auth.RefreshToken(server, cred)
+			if config.TokenRefreshDue(cred) {
+				newCred, err := auth.RefreshToken(ctx, server, cred)
 				if err != nil {
 					return err
 				}
 				cred = newCred
 				if err := config.SaveCredentials(server, cred); err != nil {
-					return fmt.Errorf("save refreshed login: %w", err)
+					return auth.ErrSaveLogin
 				}
 			}
 			if output.IsJSON() {
