@@ -15,6 +15,7 @@ import (
 	"github.com/Life-USTC/CLI/internal/api"
 	"github.com/Life-USTC/CLI/internal/cmd/cmdutil"
 	"github.com/Life-USTC/CLI/internal/output"
+	"github.com/Life-USTC/CLI/internal/specification"
 	openapi "github.com/Life-USTC/client-core/server/openapi"
 	"github.com/spf13/cobra"
 )
@@ -120,12 +121,48 @@ func TestSchedulesCommandUsesCanonicalRouteAndPreservesOutput(t *testing.T) {
 				}
 				return
 			}
-			for _, want := range []string{"ID", "DAY", "START", "END", "PLACE", "101", "Thu", "09:00", "10:40", "Teaching Building 1"} {
+			for _, want := range []string{"ID", "DAY", "START", "END", "PLACE", "101", "2026-09-24", "Thu", "09:00", "10:40", "Teaching Building 1"} {
 				if !strings.Contains(printed, want) {
 					t.Errorf("table output missing %q:\n%s", want, printed)
 				}
 			}
 		})
+	}
+}
+
+func TestSectionSchedulesUsesDatesAndResolvesRoomNames(t *testing.T) {
+	t.Setenv("LIFE_USTC_CONFIG_DIR", t.TempDir())
+	var requests atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests.Add(1)
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/api/catalog/sections/178547/schedules":
+			if r.URL.Query().Encode() != "dateFrom=2026-09-01&dateTo=2026-09-30" {
+				t.Errorf("unexpected query %q", r.URL.RawQuery)
+			}
+			_, _ = io.WriteString(w, `[{"date":"2026-09-03T16:00:00Z","weekday":5,"roomId":4570,"room":{"namePrimary":"GH-206"}}]`)
+		case "/api/catalog/sections/178547":
+			_, _ = io.WriteString(w, `{"jwId":178547,"schedules":[{"date":"2026-09-03T16:00:00Z","weekday":5,"roomId":4570}]}`)
+		default:
+			t.Errorf("unexpected path %q", r.URL.Path)
+		}
+	}))
+	defer server.Close()
+	run := func(args ...string) specification.Observation {
+		return specification.Execute(t, NewCmdSection(), specification.Input{ServerURL: server.URL, Arguments: args, Format: "table"})
+	}
+	bad := run("schedules", "178547", "--date-from", "2026-10-01", "--date-to", "2026-09-30")
+	if bad.Err == nil || requests.Load() != 0 {
+		t.Fatalf("reversed dates accepted: %+v", bad)
+	}
+	detail := run("get", "178547")
+	if detail.Err != nil || !strings.Contains(detail.Output, "Room ID 4570") || !strings.Contains(detail.Output, "life-ustc catalog section schedules 178547") || requests.Load() != 1 {
+		t.Fatalf("expected one detail request and a room lookup hint: %+v", detail)
+	}
+	meetings := run("schedules", "178547", "--date-from", "2026-09-01", "--date-to", "2026-09-30")
+	if meetings.Err != nil || !strings.Contains(meetings.Output, "2026-09-04") || !strings.Contains(meetings.Output, "GH-206") || requests.Load() != 2 {
+		t.Fatalf("expected a dated meeting with room name: %+v", meetings)
 	}
 }
 
