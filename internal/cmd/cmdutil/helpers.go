@@ -28,8 +28,13 @@ func ServerFromCmd(cmd *cobra.Command) string {
 
 // TrimmedUTF16Length matches the server’s string bounds after trimming.
 func TrimmedUTF16Length(value string) int {
+	return UTF16Length(strings.TrimSpace(value))
+}
+
+// UTF16Length counts JavaScript string units, including any surrounding whitespace.
+func UTF16Length(value string) int {
 	n := 0
-	for _, r := range strings.TrimSpace(value) {
+	for _, r := range value {
 		n += utf16.RuneLen(r)
 	}
 	return n

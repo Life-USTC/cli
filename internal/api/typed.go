@@ -72,16 +72,34 @@ func ReadTypedResponse[T any](resp *http.Response, err error) (*T, error) {
 	return model, responseErr
 }
 
-// A missing campus key and an explicit null both decode to a nil pointer.
-// Check the original fields before using saved preferences in a replacement.
+// Some required fields have meaningful zero values. Check their presence on
+// the wire before decoding the generated model.
 func readModel[T any](resp *http.Response, err error) (*T, error) {
-	if _, preferences := any((*T)(nil)).(*openapi.BusPreferenceResponseSchema); !preferences {
+	var validate func(json.RawMessage) error
+	switch any((*T)(nil)).(type) {
+	case *openapi.BusPreferenceResponseSchema:
+		validate = checkBusPreferences
+	case *openapi.DescriptionUpsertResponseSchema:
+		validate = checkDescriptionUpdate
+	default:
 		return coreserver.ReadJSONResponse[T](resp, err)
 	}
 	doc, err := coreserver.ReadJSONResponse[json.RawMessage](resp, err)
 	if err != nil {
 		return nil, err
 	}
+	if err := validate(*doc); err != nil {
+		return nil, err
+	}
+	var model T
+	if err := json.Unmarshal(*doc, &model); err != nil {
+		return nil, err
+	}
+	return &model, nil
+}
+
+// Missing campus keys and explicit nulls both decode to nil pointers.
+func checkBusPreferences(doc json.RawMessage) error {
 	var fields struct {
 		Preference struct {
 			Origin       json.RawMessage `json:"preferredOriginCampusId"`
@@ -89,18 +107,28 @@ func readModel[T any](resp *http.Response, err error) (*T, error) {
 			ShowDeparted *bool           `json:"showDepartedTrips"`
 		} `json:"preference"`
 	}
-	if err := json.Unmarshal(*doc, &fields); err != nil {
-		return nil, err
+	if err := json.Unmarshal(doc, &fields); err != nil {
+		return err
 	}
 	p := fields.Preference
 	if p.Origin == nil || p.Destination == nil || p.ShowDeparted == nil {
-		return nil, errors.New("incomplete bus preference response")
+		return errors.New("incomplete bus preference response")
 	}
-	var model T
-	if err := json.Unmarshal(*doc, &model); err != nil {
-		return nil, err
+	return nil
+}
+
+// An explicit false means the description was created.
+func checkDescriptionUpdate(doc json.RawMessage) error {
+	var fields struct {
+		Updated *bool `json:"updated"`
 	}
-	return &model, nil
+	if err := json.Unmarshal(doc, &fields); err != nil {
+		return err
+	}
+	if fields.Updated == nil {
+		return errors.New("missing description update status")
+	}
+	return nil
 }
 
 func DecodeResponseBody(body []byte, contentType string, fallbackToText bool) (any, error) {

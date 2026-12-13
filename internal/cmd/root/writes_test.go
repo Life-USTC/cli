@@ -12,7 +12,38 @@ import (
 	"testing"
 
 	"github.com/Life-USTC/CLI/internal/specification"
+	openapi "github.com/Life-USTC/client-core/server/openapi"
+	"github.com/spf13/cobra"
 )
+
+func TestCommentFlagChoicesMatchTheAPI(t *testing.T) {
+	root := NewCmdRoot()
+	for _, tc := range []struct{ command, flag, prefix, want string }{
+		{"react", "type", "he", "heart"},
+		{"create", "visibility", "log", "logged_in_only"},
+		{"update", "visibility", "pu", "public"},
+	} {
+		cmd := findCommand(root, "community", "comment", tc.command)
+		complete, ok := cmd.GetFlagCompletionFunc(tc.flag)
+		if !ok {
+			t.Fatalf("missing completion for %s --%s", tc.command, tc.flag)
+		}
+		values, directive := complete(cmd, nil, tc.prefix)
+		if len(values) != 1 || values[0] != tc.want || directive != cobra.ShellCompDirectiveNoFileComp {
+			t.Errorf("%s --%s %q produced %v, directive %v", tc.command, tc.flag, tc.prefix, values, directive)
+		}
+		all, _ := complete(cmd, nil, "")
+		for _, value := range all {
+			if tc.flag == "type" {
+				if !openapi.CommentReactionRequestSchemaType(value).Valid() || !openapi.RemoveCommentReactionParamsType(value).Valid() {
+					t.Errorf("unsupported reaction %q", value)
+				}
+			} else if !openapi.CommentCreateRequestSchemaVisibility(value).Valid() || !openapi.CommentUpdateRequestSchemaVisibility(value).Valid() {
+				t.Errorf("unsupported visibility %q", value)
+			}
+		}
+	}
+}
 
 func TestDeleteNeverConfirmsFromPipedInput(t *testing.T) {
 	t.Setenv("LIFE_USTC_CONFIG_DIR", t.TempDir())
@@ -74,6 +105,8 @@ func TestInvalidHomeworkAndDeleteTargetsStopBeforeRequests(t *testing.T) {
 		{"community", "section-homework", "delete", " ", "--yes"},
 		{"workspace", "upload", "delete", " ", "--yes"},
 		{"community", "comment", "delete", "a", " a ", "--yes"},
+		{"community", "description", "set", "--target-type", "section", "--target-id", "", "--content", "Text"},
+		{"community", "description", "set", "--target-type", "course", "--section-jw-id", "7", "--content", "Text"},
 	}
 	for _, signedIn := range []bool{false, true} {
 		if signedIn {
@@ -88,6 +121,33 @@ func TestInvalidHomeworkAndDeleteTargetsStopBeforeRequests(t *testing.T) {
 	}
 	if calls.Load() != 0 {
 		t.Fatalf("invalid input sent %d requests", calls.Load())
+	}
+}
+
+func TestDescriptionJQReadsTheReceiptWithoutRepeatingWrites(t *testing.T) {
+	t.Setenv("LIFE_USTC_CONFIG_DIR", t.TempDir())
+	var calls atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		if r.Method != http.MethodPost || r.URL.Path != "/api/community/descriptions" {
+			t.Errorf("unexpected %s %s", r.Method, r.URL)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"id":"description-1","updated":false}`)
+	}))
+	defer server.Close()
+	saveTestCredentials(t, server.URL)
+	for _, tc := range []struct{ filter, want, wantErr string }{
+		{".id", "description-1", ""},
+		{".updated", "false", ""},
+		{`error("fixture")`, "", "before retrying"},
+	} {
+		args := []string{"community", "description", "set", "--target-type", "section", "--section-jw-id", "178547", "--content", "Text", "--jq", tc.filter, "--server", server.URL}
+		before := calls.Load()
+		got := specification.Execute(t, NewCmdRoot(), specification.Input{Arguments: args})
+		if calls.Load() != before+1 || strings.TrimSpace(got.Output) != tc.want || (got.Err == nil) != (tc.wantErr == "") || (got.Err != nil && !strings.Contains(got.Err.Error(), tc.wantErr)) {
+			t.Errorf("--jq %q returned %+v, calls=%d", tc.filter, got, calls.Load()-before)
+		}
 	}
 }
 

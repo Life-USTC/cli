@@ -33,7 +33,7 @@ func WriteResult(data any, message string) error {
 
 func writeJSONResult(data any) error {
 	if err := output.JSON(data); err != nil {
-		return fmt.Errorf("could not display the returned result (%w). Check your list before retrying", err)
+		return fmt.Errorf("could not display the returned result (%w). Verify the saved change before retrying", err)
 	}
 	return nil
 }
