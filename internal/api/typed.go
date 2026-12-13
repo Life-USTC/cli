@@ -74,10 +74,10 @@ func ReadTypedResponse[T any](resp *http.Response, err error) (*T, error) {
 // Some required fields have meaningful zero values. Check their presence on
 // the wire before decoding the generated model.
 func readModel[T any](resp *http.Response, err error) (*T, error) {
-	var validate func(json.RawMessage) error
+	var validate func([]byte) error
 	switch any((*T)(nil)).(type) {
 	case *openapi.BusPreferenceResponseSchema:
-		validate = checkBusPreferences
+		validate = coreserver.RequireBusPreferenceFields
 	case *openapi.DescriptionUpsertResponseSchema:
 		validate = checkDescriptionUpdate
 	default:
@@ -97,27 +97,8 @@ func readModel[T any](resp *http.Response, err error) (*T, error) {
 	return &model, nil
 }
 
-// Missing campus keys and explicit nulls both decode to nil pointers.
-func checkBusPreferences(doc json.RawMessage) error {
-	var fields struct {
-		Preference struct {
-			Origin       json.RawMessage `json:"preferredOriginCampusId"`
-			Destination  json.RawMessage `json:"preferredDestinationCampusId"`
-			ShowDeparted *bool           `json:"showDepartedTrips"`
-		} `json:"preference"`
-	}
-	if err := json.Unmarshal(doc, &fields); err != nil {
-		return err
-	}
-	p := fields.Preference
-	if p.Origin == nil || p.Destination == nil || p.ShowDeparted == nil {
-		return errors.New("incomplete bus preference response")
-	}
-	return nil
-}
-
 // An explicit false means the description was created.
-func checkDescriptionUpdate(doc json.RawMessage) error {
+func checkDescriptionUpdate(doc []byte) error {
 	var fields struct {
 		Updated *bool `json:"updated"`
 	}
