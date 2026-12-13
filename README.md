@@ -146,8 +146,11 @@ life-ustc workspace bus-preferences get
 客户端活动需要 `account.client-activity:read`，考试列表需要 `workspace.exam:read`。旧版本登录的用户需运行
 `life-ustc account login` 重新授权，刷新旧 token 不会增加权限。
 
-`workspace calendar events` 使用完整个人日历 REST 接口，默认读取当前上海日期起的
-七天窗口；使用成对的 `--date-from` / `--date-to` 查询其它包含端点的日期范围。
+`workspace calendar events` 默认列出从上海今天起七天内的安排，包括从前一天延续到查询时段的考试和活动。
+用 `--date-from` 和 `--date-to` 查询最多 366 天。只给日期时包含首尾两天，未指定时区的时间按上海时间解释。
+考试显示 `TBD` 表示尚未公布时刻，`…–14:30` 表示只公布了结束时间。
+脚本读取 `--json` 时，若 `hasTime` 为 `false`，`at` 只标识日期，不能当作零点开考。
+
 `workspace exam` 默认遍历所有分页，包含已订阅教学班的历史、跨学期及日期未知考试；
 可用 `--semester-id`、`--date-from`、`--date-to` 筛选，或用
 `--include-date-unknown=false` 排除日期未知考试。显式传入 `--page` 或 `--limit` 只取一页。

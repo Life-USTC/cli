@@ -13,7 +13,7 @@ import (
 )
 
 func TestBuildCalendarEventParamsRequiresPairedBounds(t *testing.T) {
-	if _, err := buildCalendarEventParams(calendarEventOpts{dateFrom: "2026-09-01"}); err == nil {
+	if _, err := buildCalendarEventParams(&cobra.Command{}, calendarEventOpts{dateFrom: "2026-09-01"}); err == nil {
 		t.Fatal("calendar params accepted an unpaired date bound")
 	}
 }
