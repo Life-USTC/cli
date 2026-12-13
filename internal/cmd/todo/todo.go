@@ -552,10 +552,10 @@ func newCmdUpdate() *cobra.Command {
     --title "Return books" --clear-content`,
 		Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if err := validateTodoClear(cmd, "content", content, clearContent); err != nil {
+			if err := cmdutil.ValidateClearFlag(cmd, "content", content, clearContent); err != nil {
 				return err
 			}
-			if err := validateTodoClear(cmd, "due", due, clearDue); err != nil {
+			if err := cmdutil.ValidateClearFlag(cmd, "due", due, clearDue); err != nil {
 				return err
 			}
 			if err := validateTodoFields(cmd, title, content, priority, due); err != nil {

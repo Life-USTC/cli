@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/spf13/cobra"
+
 	"github.com/Life-USTC/CLI/internal/output"
 )
 
@@ -42,6 +44,20 @@ func WriteResult(data any, message string) error {
 func writeJSONResult(data any) error {
 	if err := output.JSON(data); err != nil {
 		return fmt.Errorf("could not display the returned result (%w). Verify the saved change before retrying", err)
+	}
+	return nil
+}
+
+// ValidateClearFlag requires an explicit --clear-<name> to remove a value.
+func ValidateClearFlag(cmd *cobra.Command, name, value string, clear bool) error {
+	if !cmd.Flags().Changed(name) {
+		return nil
+	}
+	if clear {
+		return fmt.Errorf("--%s and --clear-%s cannot be used together", name, name)
+	}
+	if strings.TrimSpace(value) == "" {
+		return fmt.Errorf("--%s cannot be blank (use --clear-%s to remove it)", name, name)
 	}
 	return nil
 }
