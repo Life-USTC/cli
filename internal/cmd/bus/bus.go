@@ -76,7 +76,7 @@ func campusTime(value string, now time.Time) (time.Time, error) {
 }
 
 func loadTimetable(cmd *cobra.Command) (*openapi.BusQueryResponseSchema, error) {
-	client, err := api.NewTypedClient(cmdutil.ServerFromCmd(cmd), false)
+	client, err := api.NewCatalogClient(cmdutil.ServerFromCmd(cmd))
 	if err != nil {
 		return nil, err
 	}

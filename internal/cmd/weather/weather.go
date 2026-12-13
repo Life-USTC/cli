@@ -33,7 +33,7 @@ func NewCmdWeather() *cobra.Command {
 			if err := validateLocationKey(locationKey); err != nil {
 				return err
 			}
-			client, err := api.NewTypedClient(cmdutil.ServerFromCmd(cmd), false)
+			client, err := api.NewCatalogClient(cmdutil.ServerFromCmd(cmd))
 			if err != nil {
 				return err
 			}

@@ -84,7 +84,7 @@ func runList(cmd *cobra.Command, opts listOpts) error {
 	if err != nil {
 		return err
 	}
-	client, err := api.NewTypedClient(cmdutil.ServerFromCmd(cmd), false)
+	client, err := api.NewCatalogClient(cmdutil.ServerFromCmd(cmd))
 	if err != nil {
 		return err
 	}
@@ -130,7 +130,7 @@ func newCmdGet() *cobra.Command {
 }
 
 func runGet(cmd *cobra.Command, organizerID string) error {
-	client, err := api.NewTypedClient(cmdutil.ServerFromCmd(cmd), false)
+	client, err := api.NewCatalogClient(cmdutil.ServerFromCmd(cmd))
 	if err != nil {
 		return err
 	}

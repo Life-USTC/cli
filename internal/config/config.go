@@ -23,27 +23,28 @@ const (
 	DefaultServer = "https://life-ustc.tiankaima.dev"
 )
 
-var (
-	configDir     string
-	configDirOnce sync.Once
-)
+var defaultConfigDir = sync.OnceValue(func() string {
+	base, err := os.UserConfigDir()
+	if err != nil {
+		base = filepath.Join(os.Getenv("HOME"), ".config")
+	}
+	return filepath.Join(base, AppName)
+})
 
-// Dir returns the configuration directory, creating it if needed. Only cache
-// the platform default so an explicit override is honored on every call.
-func Dir() string {
+// Resolve the override on each call. Reading settings must work without
+// creating a directory on a clean machine.
+func configPath() string {
 	if dir := os.Getenv("LIFE_USTC_CONFIG_DIR"); dir != "" {
-		_ = os.MkdirAll(dir, 0o755)
 		return dir
 	}
-	configDirOnce.Do(func() {
-		base, err := os.UserConfigDir()
-		if err != nil {
-			base = filepath.Join(os.Getenv("HOME"), ".config")
-		}
-		configDir = filepath.Join(base, AppName)
-		_ = os.MkdirAll(configDir, 0o755)
-	})
-	return configDir
+	return defaultConfigDir()
+}
+
+// Dir returns the configuration directory, creating it if needed.
+func Dir() string {
+	dir := configPath()
+	_ = os.MkdirAll(dir, 0o755)
+	return dir
 }
 
 // ValidateServer rejects ambiguous credential targets before sign-in or changes
@@ -77,25 +78,28 @@ func serverKey(server string) (string, error) {
 // atomicWriteJSON writes data as JSON to path atomically.
 func atomicWriteJSON(path string, data any, mode os.FileMode) error {
 	dir := filepath.Dir(path)
-	_ = os.MkdirAll(dir, 0o755)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
 
 	f, err := os.CreateTemp(dir, ".tmp-*")
 	if err != nil {
 		return err
 	}
 	tmpName := f.Name()
+	defer func() { _ = os.Remove(tmpName) }()
 
 	enc := json.NewEncoder(f)
 	enc.SetIndent("", "  ")
 	if err := enc.Encode(data); err != nil {
 		_ = f.Close()
-		_ = os.Remove(tmpName)
 		return err
 	}
-	_ = f.Close()
+	if err := f.Close(); err != nil {
+		return err
+	}
 
 	if err := os.Chmod(tmpName, mode); err != nil {
-		_ = os.Remove(tmpName)
 		return err
 	}
 	return os.Rename(tmpName, path)
@@ -109,7 +113,7 @@ type Config struct {
 }
 
 func LoadConfig() (*Config, error) {
-	p := filepath.Join(Dir(), "config.json")
+	p := filepath.Join(configPath(), "config.json")
 	data, err := os.ReadFile(p)
 	if os.IsNotExist(err) {
 		return &Config{}, nil
@@ -125,7 +129,7 @@ func LoadConfig() (*Config, error) {
 }
 
 func SaveConfig(cfg *Config) error {
-	return atomicWriteJSON(filepath.Join(Dir(), "config.json"), cfg, 0o644)
+	return atomicWriteJSON(filepath.Join(configPath(), "config.json"), cfg, 0o644)
 }
 
 // GetDefaultServer returns the server URL using this precedence:
@@ -199,7 +203,7 @@ type Credential struct {
 }
 
 func credsPath() string {
-	return filepath.Join(Dir(), "credentials.json")
+	return filepath.Join(configPath(), "credentials.json")
 }
 
 func loadAllCreds() (map[string]*Credential, error) {
