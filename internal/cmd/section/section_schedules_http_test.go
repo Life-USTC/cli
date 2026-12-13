@@ -166,6 +166,64 @@ func TestSectionSchedulesUsesDatesAndResolvesRoomNames(t *testing.T) {
 	}
 }
 
+func TestSectionTeacherDisplayKeepsLongNamesWithoutClipping(t *testing.T) {
+	department := strings.Repeat("网络空间安全学院", 12)
+	got := specification.Capture(t, "table", func() error {
+		return printSectionTeachers([]map[string]any{
+			{"id": 21, "namePrimary": "Lin Ming", "nameSecondary": "林明", "department": map[string]any{"namePrimary": department}},
+			{"id": 22, "namePrimary": "李晓", "nameSecondary": nil, "department": nil},
+		})
+	})
+	for _, want := range []string{"Lin Ming · 林明 · ID 21", department, "李晓 · ID 22"} {
+		if got.Err != nil || !strings.Contains(got.Output, want) {
+			t.Errorf("missing %q from teacher display %q, error %v", want, got.Output, got.Err)
+		}
+	}
+}
+
+func TestSectionLocalesUseTypedQueriesAndRejectInvalidFlagsBeforeReading(t *testing.T) {
+	t.Setenv("LIFE_USTC_CONFIG_DIR", t.TempDir())
+	var calls atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		if r.URL.Query().Get("locale") != "zh-cn" {
+			t.Errorf("expected locale on %s", r.URL)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/api/catalog/sections":
+			_, _ = io.WriteString(w, `{"data":[]}`)
+		case "/api/catalog/sections/1/schedules":
+			_, _ = io.WriteString(w, `[]`)
+		case "/api/catalog/sections/1":
+			_, _ = io.WriteString(w, `{"jwId":1,"schedules":[{"roomId":19}]}`)
+		default:
+			t.Errorf("unexpected route %s", r.URL)
+		}
+	}))
+	defer server.Close()
+	for _, args := range [][]string{{"list"}, {"get", "1"}, {"schedules", "1"}} {
+		for _, locale := range []string{"", "   ", "es", "zh-cn"} {
+			before := calls.Load()
+			got := specification.Execute(t, NewCmdSection(), specification.Input{
+				ServerURL: server.URL, Arguments: append(args, "--locale="+locale), Format: "table",
+			})
+			if locale != "zh-cn" {
+				if got.Err == nil || !strings.Contains(got.Err.Error(), "--locale") || calls.Load() != before {
+					t.Errorf("invalid locale %q for %v caused a request or no useful error: %+v", locale, args, got)
+				}
+				continue
+			}
+			if got.Err != nil || calls.Load() != before+1 {
+				t.Errorf("expected one request for %v, got %+v", args, got)
+			}
+			if args[0] == "get" && !strings.Contains(got.Output, "life-ustc catalog section schedules 1 --locale zh-cn") {
+				t.Errorf("old-server lookup lost the locale: %q", got.Output)
+			}
+		}
+	}
+}
+
 func TestSchedulesResponseDecodesArrayAndPaginatedContracts(t *testing.T) {
 	page, pageSize := int64(2), int64(1)
 	for _, tc := range []struct {

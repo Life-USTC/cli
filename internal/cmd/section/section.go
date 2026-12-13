@@ -61,6 +61,7 @@ func NewCmdSection() *cobra.Command {
 
 type sectionListOpts struct {
 	cmdutil.CatalogListOptions
+	locale       *openapi.ListSectionsParamsLocale
 	courseID     cmdutil.CatalogID
 	courseJWID   cmdutil.CatalogID
 	semesterID   cmdutil.CatalogID
@@ -94,6 +95,11 @@ func (ids *sectionIDs) Set(value string) error {
 }
 
 func runSectionList(cmd *cobra.Command, opts sectionListOpts) error {
+	locale, err := cmdutil.SelectedLocale[openapi.ListSectionsParamsLocale](cmd)
+	if err != nil {
+		return err
+	}
+	opts.locale = locale
 	useInteractive, err := opts.UseInteractive(cmd)
 	if err != nil {
 		return err
@@ -141,7 +147,7 @@ func runSectionList(cmd *cobra.Command, opts sectionListOpts) error {
 }
 
 func fetchSectionList(c *api.TypedClient, opts sectionListOpts) (cmdutil.ListResult, error) {
-	params := openapi.ListSectionsParams{}
+	params := openapi.ListSectionsParams{Locale: opts.locale}
 	params.CourseId = opts.courseID.Optional()
 	params.CourseJwId = opts.courseJWID.Optional()
 	params.SemesterId = opts.semesterID.Optional()
@@ -166,12 +172,13 @@ func sectionListColumns() []output.Column {
 		{Header: "Code", Key: "code"},
 		{Header: "Course", Key: "course.namePrimary"},
 		{Header: "Semester", Key: "semester.name"},
-		{Header: "Campus", Key: "campus.name"},
+		{Header: "Campus", Key: "campus.namePrimary"},
 		{Header: "JW ID", Key: "jwId"},
 	}
 }
 
 func addSectionListFlags(cmd *cobra.Command, opts *sectionListOpts) {
+	cmdutil.AddLocaleFlag(cmd)
 	cmd.Flags().Var(&opts.courseID, "course-id", "Internal course ID")
 	cmd.Flags().Var(&opts.courseJWID, "course-jw-id", "Course JW ID from the course list")
 	cmd.Flags().Var(&opts.semesterID, "semester-id", "Internal semester ID")
@@ -200,15 +207,18 @@ func newCmdList() *cobra.Command {
 }
 
 func newCmdView() *cobra.Command {
-	return &cobra.Command{
+	cmd := &cobra.Command{
 		Use:     "get <jw-id>",
 		Aliases: []string{"show"},
 		Short:   "View section details",
+		Example: "  life-ustc catalog section get 178547 --locale en-us",
 		Args:    cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return runSectionView(cmd, args[0])
 		},
 	}
+	cmdutil.AddLocaleFlag(cmd)
+	return cmd
 }
 
 func runSectionView(cmd *cobra.Command, id string) error {
@@ -216,11 +226,15 @@ func runSectionView(cmd *cobra.Command, id string) error {
 	if err != nil {
 		return err
 	}
+	locale, err := cmdutil.SelectedLocale[openapi.GetSectionParamsLocale](cmd)
+	if err != nil {
+		return err
+	}
 	c, err := api.NewTypedClient(cmdutil.ServerFromCmd(cmd), false)
 	if err != nil {
 		return err
 	}
-	data, err := api.ParseResponse[openapi.SectionDetailSchema](c.GetSection(api.Ctx(), jwID, nil))
+	data, err := api.ParseResponse[openapi.SectionDetailSchema](c.GetSection(api.Ctx(), jwID, &openapi.GetSectionParams{Locale: locale}))
 	if err != nil {
 		return err
 	}
@@ -235,27 +249,51 @@ func runSectionView(cmd *cobra.Command, id string) error {
 		{Key: "Course", Value: output.Resolve(m, "course.namePrimary")},
 		{Key: "Course JW ID", Value: output.Resolve(m, "course.jwId")},
 		{Key: "Semester", Value: output.Resolve(m, "semester.name")},
-		{Key: "Campus", Value: output.Resolve(m, "campus.name")},
+		{Key: "Campus", Value: output.Resolve(m, "campus.namePrimary")},
 	}, "Section")
 
 	if teachers, ok := m["teachers"].([]any); ok && len(teachers) > 0 {
 		fmt.Println()
 		output.Bold("  Teachers")
-		rows := cmdutil.RowsFromAny(teachers)
-		output.Table(rows, []output.Column{
-			{Header: "ID", Key: "id"},
-			{Header: "Name", Key: "namePrimary"},
-			{Header: "Name (EN)", Key: "nameSecondary"},
-			{Header: "Department", Key: "department.name"},
-		})
+		if err := printSectionTeachers(cmdutil.RowsFromAny(teachers)); err != nil {
+			return err
+		}
 	}
 
 	if schedules, ok := m["schedules"].([]any); ok && len(schedules) > 0 {
 		fmt.Println()
 		output.Bold("  Schedules")
-		return schedule.OutputSectionSchedules(cmdutil.ListResult{Rows: cmdutil.RowsFromAny(schedules)}, jwID)
+		lookup := fmt.Sprintf("life-ustc catalog section schedules %d", jwID)
+		if locale != nil {
+			lookup += " --locale " + string(*locale)
+		}
+		return schedule.OutputSectionSchedules(cmdutil.ListResult{Rows: cmdutil.RowsFromAny(schedules)}, lookup)
 	}
 	return nil
+}
+
+func printSectionTeachers(rows []map[string]any) error {
+	columns := []output.Column{
+		{Header: "ID", Key: "id"},
+		{Header: "Name", Key: "namePrimary"},
+		{Header: "Other name", Key: "nameSecondary"},
+		{Header: "Department", Key: "department.namePrimary"},
+	}
+	return output.OutputListWithFallback(rows, rows, columns, 0, 0, func() {
+		for i, teacher := range rows {
+			if i > 0 {
+				fmt.Println()
+			}
+			name := output.FormatCell(output.Resolve(teacher, "namePrimary"))
+			if other := output.Resolve(teacher, "nameSecondary"); other != nil {
+				name += " · " + output.FormatCell(other)
+			}
+			fmt.Printf("%s · ID %s\n", name, output.FormatCell(teacher["id"]))
+			if dept := output.Resolve(teacher, "department.namePrimary"); dept != nil {
+				fmt.Println(output.FormatCell(dept))
+			}
+		}
+	})
 }
 
 func newCmdSchedules() *cobra.Command {
@@ -275,11 +313,16 @@ func newCmdSchedules() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			locale, err := cmdutil.SelectedLocale[openapi.GetSectionSchedulesParamsLocale](cmd)
+			if err != nil {
+				return err
+			}
 			c, err := api.NewTypedClient(cmdutil.ServerFromCmd(cmd), false)
 			if err != nil {
 				return err
 			}
 			params := &openapi.GetSectionSchedulesParams{
+				Locale:   locale,
 				DateFrom: cmdutil.StringPtrIfSet(from),
 				DateTo:   cmdutil.StringPtrIfSet(to),
 			}
@@ -294,10 +337,11 @@ func newCmdSchedules() *cobra.Command {
 				}
 				return output.JSON(list.Raw)
 			}
-			return schedule.OutputSectionSchedules(list, 0)
+			return schedule.OutputSectionSchedules(list, "")
 		},
 	}
 	cmdutil.AddCampusDateFlags(cmd, &dateFrom, &dateTo)
+	cmdutil.AddLocaleFlag(cmd)
 	return cmd
 }
 

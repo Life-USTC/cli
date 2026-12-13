@@ -460,33 +460,36 @@ func Resolve(m map[string]any, key string) any {
 		if !ok {
 			return nil
 		}
+		if p == "namePrimary" {
+			// Older responses may omit the localized label. Generated Go
+			// models represent that omission as an empty string.
+			cur = firstName(mm, "namePrimary", "nameCn", "nameEn")
+			continue
+		}
 		val, exists := mm[p]
 		if exists {
 			cur = val
 			continue
 		}
 		switch p {
-		case "name", "namePrimary":
-			if v, ok := mm["nameCn"]; ok {
-				cur = v
-			} else if v, ok := mm["nameEn"]; ok {
-				cur = v
-			} else {
-				return nil
-			}
+		case "name":
+			cur = firstName(mm, "nameCn", "nameEn")
 		case "nameSecondary":
-			if v, ok := mm["nameEn"]; ok {
-				cur = v
-			} else if v, ok := mm["nameCn"]; ok {
-				cur = v
-			} else {
-				return nil
-			}
+			cur = firstName(mm, "nameEn", "nameCn")
 		default:
 			return nil
 		}
 	}
 	return cur
+}
+
+func firstName(row map[string]any, keys ...string) any {
+	for _, key := range keys {
+		if value, ok := row[key].(string); ok && strings.TrimSpace(value) != "" {
+			return value
+		}
+	}
+	return nil
 }
 
 // FormatCellPlain formats a cell value without ANSI colors or timestamp

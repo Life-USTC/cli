@@ -70,14 +70,23 @@ func TestCatalogLinkRejectsMalformedFiltersBeforeReading(t *testing.T) {
 	}
 }
 
-func TestCatalogLinkLocaleCompletion(t *testing.T) {
-	cmd := findCommand(NewCmdRoot(), "catalog", "link")
-	complete, ok := cmd.GetFlagCompletionFunc("locale")
-	if !ok {
-		t.Fatal("missing --locale completion")
-	}
-	values, directive := complete(cmd, nil, "en")
-	if len(values) != 1 || !strings.HasPrefix(values[0], "en-us\t") || directive != cobra.ShellCompDirectiveNoFileComp {
-		t.Fatalf("locale completion=%v directive=%v", values, directive)
+func TestLocaleCompletion(t *testing.T) {
+	root := NewCmdRoot()
+	for _, path := range []string{
+		"catalog link", "catalog section", "catalog section list", "catalog section get",
+		"catalog section schedules", "catalog schedule", "catalog schedule list", "workspace schedule",
+	} {
+		cmd := findCommand(root, strings.Fields(path)...)
+		if cmd == nil {
+			t.Fatalf("missing command %s", path)
+		}
+		complete, ok := cmd.GetFlagCompletionFunc("locale")
+		if !ok {
+			t.Fatalf("%s missing --locale completion", path)
+		}
+		values, directive := complete(cmd, nil, "en")
+		if len(values) != 1 || !strings.HasPrefix(values[0], "en-us\t") || directive != cobra.ShellCompDirectiveNoFileComp {
+			t.Fatalf("%s locale completion=%v directive=%v", path, values, directive)
+		}
 	}
 }

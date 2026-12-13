@@ -123,6 +123,22 @@ func TestResolveEdgeCases(t *testing.T) {
 
 // TestResolveNameFallbackChain tests the two-level virtual key fallback chain.
 func TestResolveNameFallbackChain(t *testing.T) {
+	t.Run("typed empty localized names retain the available label", func(t *testing.T) {
+		campus := map[string]any{"namePrimary": "", "nameCn": "东区", "nameEn": "East"}
+		row := map[string]any{"campus": campus}
+		if got := Resolve(row, "campus.namePrimary"); got != "东区" {
+			t.Errorf("empty primary resolved to %#v", got)
+		}
+		campus["nameCn"] = " "
+		if got := Resolve(row, "campus.namePrimary"); got != "East" {
+			t.Errorf("empty alternative resolved to %#v", got)
+		}
+		campus["namePrimary"] = "Localized"
+		if got := Resolve(row, "campus.namePrimary"); got != "Localized" {
+			t.Errorf("published label resolved to %#v", got)
+		}
+	})
+
 	t.Run("name prefers nameCn over nameEn", func(t *testing.T) {
 		row := map[string]any{"nameCn": "数学", "nameEn": "Math"}
 		if got := Resolve(row, "name"); got != "数学" {

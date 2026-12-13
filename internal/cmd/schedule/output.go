@@ -2,6 +2,7 @@ package schedule
 
 import (
 	"fmt"
+	"sort"
 	"strings"
 
 	"github.com/Life-USTC/CLI/internal/cmd/cmdutil"
@@ -9,14 +10,14 @@ import (
 )
 
 type scheduleView struct {
-	showCourse, showID bool
-	detailJWID         int64
+	singleSection, showID bool
+	roomLookup            string
 }
 
-// OutputSectionSchedules also serves the embedded table in section get. That
-// response can include a room ID without the room names in the schedules route.
-func OutputSectionSchedules(list cmdutil.ListResult, detailJWID int64) error {
-	return renderSchedules(list, scheduleView{showID: true, detailJWID: detailJWID})
+// OutputSectionSchedules accepts a fallback command for older section details
+// that contain room IDs without names. It never issues a second request.
+func OutputSectionSchedules(list cmdutil.ListResult, roomLookup string) error {
+	return renderSchedules(list, scheduleView{singleSection: true, showID: true, roomLookup: roomLookup})
 }
 
 func outputScheduleList(list cmdutil.ListResult, showID bool) error {
@@ -28,7 +29,7 @@ func outputScheduleList(list cmdutil.ListResult, showID bool) error {
 		}
 		return output.JSON(list.Raw)
 	}
-	return renderSchedules(list, scheduleView{showCourse: true, showID: showID})
+	return renderSchedules(list, scheduleView{showID: showID})
 }
 
 func renderSchedules(list cmdutil.ListResult, view scheduleView) error {
@@ -48,12 +49,22 @@ func renderSchedules(list cmdutil.ListResult, view scheduleView) error {
 			"section": output.Resolve(meeting, "section.code"),
 		}
 	}
+	// Embedded meetings can arrive in insertion order after a reschedule.
+	// Only sort the display rows. JSON and jq keep the original response order.
+	if view.singleSection {
+		sort.SliceStable(rows, func(i, j int) bool {
+			if rows[i]["date"] != rows[j]["date"] {
+				return rows[i]["date"].(string) < rows[j]["date"].(string)
+			}
+			return rows[i]["time"].(string) < rows[j]["time"].(string)
+		})
+	}
 	columns := []output.Column{
 		{Header: "Date (Shanghai)", Key: "date"},
 		{Header: "Day", Key: "day"},
 		{Header: "Start–end", Key: "time"},
 	}
-	if view.showCourse {
+	if !view.singleSection {
 		columns = append(columns,
 			output.Column{Header: "Course", Key: "course"},
 			output.Column{Header: "Section", Key: "section"},
@@ -70,7 +81,7 @@ func renderSchedules(list cmdutil.ListResult, view scheduleView) error {
 				fmt.Println()
 			}
 			output.Bold(fmt.Sprintf("%s %s  %s", row["date"], row["day"], row["time"]))
-			if view.showCourse {
+			if !view.singleSection {
 				fmt.Printf("%s · %s\n", output.FormatCell(row["course"]), output.FormatCell(row["section"]))
 			}
 			place := output.FormatCell(row["place"])
@@ -80,8 +91,8 @@ func renderSchedules(list cmdutil.ListResult, view scheduleView) error {
 			fmt.Println(place)
 		}
 	})
-	if err == nil && needsRooms && view.detailJWID > 0 {
-		output.Dim(fmt.Sprintf("Room names: life-ustc catalog section schedules %d", view.detailJWID))
+	if err == nil && needsRooms && view.roomLookup != "" {
+		output.Dim("Room names: " + view.roomLookup)
 	}
 	return err
 }

@@ -16,6 +16,31 @@ const (
 	CatalogMaxPageSize = 100
 )
 
+// AddLocaleFlag allows callers to choose localized names without changing the server default.
+func AddLocaleFlag(cmd *cobra.Command) {
+	cmd.Flags().String("locale", "", "Language for course, teacher and room names (zh-cn or en-us)")
+}
+
+// SelectedLocale validates the distinct locale enum generated for each operation.
+// A missing flag leaves the query parameter unset.
+func SelectedLocale[T interface {
+	~string
+	Valid() bool
+}](cmd *cobra.Command) (*T, error) {
+	if !cmd.Flags().Changed("locale") {
+		return nil, nil
+	}
+	value, err := cmd.Flags().GetString("locale")
+	if err != nil {
+		return nil, err
+	}
+	locale := T(strings.ToLower(strings.TrimSpace(value)))
+	if !locale.Valid() {
+		return nil, fmt.Errorf("--locale must be zh-cn or en-us")
+	}
+	return &locale, nil
+}
+
 // ParseCatalogID validates a required identifier before a route is selected.
 func ParseCatalogID(label, value string) (int64, error) {
 	id, err := strconv.ParseUint(strings.TrimSpace(value), 10, 31)

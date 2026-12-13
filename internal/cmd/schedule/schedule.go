@@ -18,6 +18,7 @@ type scheduleFilters struct {
 }
 
 func (f *scheduleFilters) addFlags(cmd *cobra.Command) {
+	cmdutil.AddLocaleFlag(cmd)
 	cmdutil.AddCampusDateFlags(cmd, &f.dateFrom, &f.dateTo)
 	optionalInt(cmd, &f.weekday, "weekday", "", "Day of the week (1=Mon through 7=Sun)")
 }
@@ -75,7 +76,12 @@ func newCatalogSchedule(use string) *cobra.Command {
 			if cmd.Flags().Changed("teacher-code") && teacherCode == "" {
 				return fmt.Errorf("--teacher-code cannot be blank")
 			}
+			locale, err := cmdutil.SelectedLocale[openapi.ListSchedulesParamsLocale](cmd)
+			if err != nil {
+				return err
+			}
 			params := &openapi.ListSchedulesParams{
+				Locale:      locale,
 				SectionId:   sectionID.Optional(),
 				SectionJwId: sectionJWID.Optional(),
 				SectionCode: cmdutil.StringPtrIfSet(sectionCode),
@@ -143,7 +149,12 @@ func NewCmdWorkspaceSchedule() *cobra.Command {
 			if earliest != nil && latest != nil && *earliest > *latest {
 				return fmt.Errorf("--start-from must not follow --start-to within a day")
 			}
+			locale, err := cmdutil.SelectedLocale[openapi.WorkspaceScheduleListParamsLocale](cmd)
+			if err != nil {
+				return err
+			}
 			params := &openapi.WorkspaceScheduleListParams{
+				Locale:          locale,
 				DateFrom:        from,
 				DateTo:          to,
 				Weekday:         cmdutil.Int64PtrIfPositive(filters.weekday),

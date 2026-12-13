@@ -28,6 +28,7 @@ func TestScheduleInvalidFiltersDoNotBroadenTheQuery(t *testing.T) {
 	defer server.Close()
 
 	common := [][]string{
+		{"--locale", ""}, {"--locale", "de"},
 		{"--date-from", ""}, {"--date-to", " "}, {"--date-from", "2026-02-29"},
 		{"--date-from", "2026-12-14", "--date-to", "2026-12-13T15:59:59Z"},
 		{"--weekday", "-1"}, {"--weekday", "0"}, {"--weekday", "8"}, {"--limit", "0"},
@@ -70,18 +71,18 @@ func TestScheduleRequests(t *testing.T) {
 	}{
 		{"unfiltered", "/api/catalog/schedules", NewCmdSchedule, nil, url.Values{}},
 		{"catalog", "/api/catalog/schedules", NewCmdSchedule, []string{
-			"list", "--section-id", "301", "--section-jw-id", "178547", "--section-code", " 210710.01 ",
+			"list", "--locale", "EN-US", "--section-id", "301", "--section-jw-id", "178547", "--section-code", " 210710.01 ",
 			"--room-jw-id", "4000", "--room-id", "4570", "--teacher-code", " T1 ", "--teacher-id", "204",
 			"--date-from", "2026-09-04 23:00", "--date-to", "2026-09-03T16:00:00Z", "-p", "2", "-L", "100",
 		}, url.Values{
-			"sectionId": {"301"}, "sectionJwId": {"178547"}, "sectionCode": {"210710.01"},
+			"locale": {"en-us"}, "sectionId": {"301"}, "sectionJwId": {"178547"}, "sectionCode": {"210710.01"},
 			"roomJwId": {"4000"}, "roomId": {"4570"}, "teacherCode": {"T1"}, "teacherId": {"204"},
 			"dateFrom": {"2026-09-04 23:00"}, "dateTo": {"2026-09-03T16:00:00Z"}, "page": {"2"}, "pageSize": {"100"},
 		}},
 		{"personal", "/api/workspace/schedules", NewCmdWorkspaceSchedule, []string{
-			"--start-from", "00:00", "--start-to", "23:59", "--limit", "300", "--weekday", "5",
+			"--locale", "zh-cn", "--start-from", "00:00", "--start-to", "23:59", "--limit", "300", "--weekday", "5",
 		}, url.Values{
-			"startMinuteFrom": {"0"}, "startMinuteTo": {"1439"}, "limit": {"300"}, "weekday": {"5"},
+			"locale": {"zh-cn"}, "startMinuteFrom": {"0"}, "startMinuteTo": {"1439"}, "limit": {"300"}, "weekday": {"5"},
 		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
