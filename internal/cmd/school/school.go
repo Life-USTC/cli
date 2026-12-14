@@ -40,7 +40,7 @@ func (m syncMode) preview() bool { return m.dryRun || !m.apply }
 
 func (m *syncMode) addFlags(cmd *cobra.Command, previewHelp string) {
 	cmd.Flags().BoolVar(&m.dryRun, "dry-run", false, previewHelp)
-	cmd.Flags().BoolVar(&m.apply, "apply", true, "Apply the plan; use --apply=false to preview")
+	cmd.Flags().BoolVar(&m.apply, "apply", true, "Apply changes. Set --apply=false to preview")
 	cmd.MarkFlagsMutuallyExclusive("apply", "dry-run")
 }
 
