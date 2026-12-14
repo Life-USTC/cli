@@ -4,9 +4,11 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/Life-USTC/CLI/internal/api"
+	"github.com/Life-USTC/CLI/internal/specification"
 	"github.com/spf13/cobra"
 )
 
@@ -53,6 +55,38 @@ func TestOrganizerListUsesPublicEndpoint(t *testing.T) {
 	}
 	if _, err := fetchOrganizerPage(t.Context(), client, params); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestOrganizerListKeepsLiteralIDsAndCounts(t *testing.T) {
+	t.Setenv("LIFE_USTC_CONFIG_DIR", t.TempDir())
+	const id = "2026-12-14T01:20:00Z"
+	const name = "中国科学技术大学青年志愿服务与科普实践活动招募暨总结表彰大会"
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet || r.URL.Path != "/api/catalog/young-organizers" {
+			t.Errorf("unexpected request %s %s", r.Method, r.URL)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"data":[{"id":"`+id+`","name":"\u001b[31m`+name+`\u001b[0m","totalCount":61,"activeCount":23,"upcomingCount":11,"historyCount":38}],"pagination":{"page":1,"pageSize":5,"total":1,"totalPages":1}}`)
+	}))
+	defer server.Close()
+	run := func(format string) string {
+		got := specification.Execute(t, NewCmdYoungOrganizer(), specification.Input{
+			ServerURL: server.URL, Format: format, Arguments: []string{"list", "--limit", "5"},
+		})
+		if got.Err != nil {
+			t.Fatal(got.Err)
+		}
+		return got.Output
+	}
+	out := run("table")
+	for _, value := range []string{name, "Organizer ID", id, "Total", "61", "Signup list", "23", "Upcoming", "11", "History", "38"} {
+		if !strings.Contains(out, value) {
+			t.Errorf("missing %q in %q", value, out)
+		}
+	}
+	if strings.Contains(out, "\x1b[31m") || !strings.Contains(run("json"), `\u001b[31m`+name) {
+		t.Fatalf("expected control characters only in the raw JSON, got %q", out)
 	}
 }
 

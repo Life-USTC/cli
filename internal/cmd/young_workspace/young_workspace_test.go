@@ -148,6 +148,57 @@ func TestSubscriptionCommandsRequireMatchingCompleteReplies(t *testing.T) {
 	}
 }
 
+func TestSubscriptionListKeepsTheLookupIDAndShanghaiTime(t *testing.T) {
+	const name = "中国科学技术大学青年志愿服务与科普实践活动招募"
+	const eventID = "yng_01kdxs30mw77a56x02br0abw"
+	const organizerID = "org_9t1t6m202db0bvyz46g72vgd"
+	for _, tc := range []struct {
+		kind, row, id, when string
+		want                []string
+	}{
+		{"event", `{"youngId":"` + eventID + `","event":{"name":"` + name + `","startAt":"2026-12-14T17:15:00Z"},"remindSignup":true,"remindDeadline":false,"remindStart":true}`,
+			eventID, "2026-12-15 01:15", []string{"Young ID", "Reminders", "Signup ✓", "Deadline ✗", "Start ✓"}},
+		{"organizer", `{"organizerId":"` + organizerID + `","organizer":{"name":"` + name + `"},"createdAt":"2026-12-14T01:20:00Z"}`,
+			organizerID, "2026-12-14 09:20", []string{"Organizer ID", "Followed"}},
+	} {
+		t.Run(tc.kind, func(t *testing.T) {
+			t.Setenv("LIFE_USTC_CONFIG_DIR", t.TempDir())
+			var requests atomic.Int32
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				requests.Add(1)
+				if r.Method != http.MethodGet || r.URL.Path != "/api/workspace/young-"+tc.kind+"-subscriptions" ||
+					r.URL.Query().Get("page") != "2" || r.URL.Query().Get("pageSize") != "5" {
+					t.Errorf("unexpected request %s %s", r.Method, r.URL)
+				}
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = io.WriteString(w, `{"data":[`+tc.row+`],"pagination":{"page":2,"pageSize":5,"total":6,"totalPages":2}}`)
+			}))
+			defer server.Close()
+			saveTestCredentials(t, server.URL)
+			command := NewCmdYoungEventSubscription
+			if tc.kind == "organizer" {
+				command = NewCmdYoungOrganizerSubscription
+			}
+			got := specification.Execute(t, command(), specification.Input{
+				ServerURL: server.URL, Format: "table", Arguments: []string{"list", "--page", "2", "--limit", "5"},
+			})
+			if got.Err != nil || requests.Load() != 1 {
+				t.Fatalf("requests=%d, error=%v", requests.Load(), got.Err)
+			}
+			for _, value := range []string{name, tc.id, tc.when, "Asia/Shanghai", "page 2 of 2"} {
+				if !strings.Contains(got.Output, value) {
+					t.Errorf("missing %q in %q", value, got.Output)
+				}
+			}
+			for _, value := range tc.want {
+				if !strings.Contains(got.Output, value) && !strings.Contains(got.Output, strings.ToUpper(value)) {
+					t.Errorf("missing %q in %q", value, got.Output)
+				}
+			}
+		})
+	}
+}
+
 func TestOrganizerSubscriptionListMapsPagination(t *testing.T) {
 	t.Setenv("LIFE_USTC_CONFIG_DIR", t.TempDir())
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

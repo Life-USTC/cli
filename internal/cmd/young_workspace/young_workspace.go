@@ -59,15 +59,19 @@ func newEventSubscriptionList() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			list := cmdutil.NewListResult(data, "data")
-			return output.OutputList(list.Raw, list.Rows, []output.Column{
-				{Header: "Young ID", Key: "youngId"},
-				{Header: "Name", Key: "event.name"},
-				{Header: "Start", Key: "event.startAt"},
-				{Header: "Signup", Key: "remindSignup"},
-				{Header: "Deadline", Key: "remindDeadline"},
-				{Header: "Start reminder", Key: "remindStart"},
-			}, list.Total, list.Page)
+			list := subscriptionListWithTimeZone(data)
+			return youngutil.OutputNamedList(list, "Young ID", []output.Column{
+				{Header: "Start", Key: "start"},
+				{Header: "Reminders", Key: "reminders"},
+			}, func(row map[string]any) map[string]any {
+				return map[string]any{
+					"name":  output.Resolve(row, "event.name"),
+					"id":    row["youngId"],
+					"start": campusTime(output.Resolve(row, "event.startAt")),
+					"reminders": fmt.Sprintf("Signup %s, Deadline %s, Start %s",
+						output.FormatCell(row["remindSignup"]), output.FormatCell(row["remindDeadline"]), output.FormatCell(row["remindStart"])),
+				}
+			})
 		},
 	}
 	cmd.Flags().IntVarP(&page, "page", "p", 0, "Page number")
@@ -197,12 +201,16 @@ func newOrganizerSubscriptionList() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			list := cmdutil.NewListResult(data, "data")
-			return output.OutputList(list.Raw, list.Rows, []output.Column{
-				{Header: "Organizer ID", Key: "organizerId"},
-				{Header: "Name", Key: "organizer.name"},
-				{Header: "Created", Key: "createdAt"},
-			}, list.Total, list.Page)
+			list := subscriptionListWithTimeZone(data)
+			return youngutil.OutputNamedList(list, "Organizer ID", []output.Column{
+				{Header: "Followed", Key: "followed"},
+			}, func(row map[string]any) map[string]any {
+				return map[string]any{
+					"name":     output.Resolve(row, "organizer.name"),
+					"id":       row["organizerId"],
+					"followed": campusTime(row["createdAt"]),
+				}
+			})
 		},
 	}
 	cmd.Flags().IntVarP(&page, "page", "p", 0, "Page number")
@@ -318,7 +326,15 @@ func newNotificationList() *cobra.Command {
 	return cmd
 }
 
-func notificationTime(value any) string {
+func subscriptionListWithTimeZone(data any) cmdutil.ListResult {
+	list := cmdutil.NewListResult(data, "data")
+	if !output.IsJSON() && len(list.Rows) > 0 {
+		output.Dim("  Times in Asia/Shanghai")
+	}
+	return list
+}
+
+func campusTime(value any) string {
 	raw, _ := value.(string)
 	if at, ok := timeutil.ParseAPI(raw); ok && !at.IsZero() {
 		return timeutil.FormatDeadline(at)
@@ -334,11 +350,11 @@ func outputNotifications(list cmdutil.ListResult) error {
 	for i, alert := range list.Rows {
 		read := "Unread"
 		if alert["readAt"] != nil {
-			read = notificationTime(alert["readAt"])
+			read = campusTime(alert["readAt"])
 		}
 		rows[i] = map[string]any{
 			"id": alert["id"], "title": alert["title"], "kind": alert["kind"],
-			"created": notificationTime(alert["createdAt"]), "read": read,
+			"created": campusTime(alert["createdAt"]), "read": read,
 			"youngId": alert["youngId"], "organizerId": alert["organizerId"],
 		}
 	}

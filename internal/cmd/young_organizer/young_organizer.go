@@ -2,10 +2,11 @@ package young_organizer
 
 import (
 	"context"
-	"github.com/Life-USTC/client-core/server/openapi"
+	"maps"
 	"net/url"
 	"strings"
 
+	"github.com/Life-USTC/client-core/server/openapi"
 	"github.com/spf13/cobra"
 
 	"github.com/Life-USTC/CLI/internal/api"
@@ -103,14 +104,12 @@ func runList(cmd *cobra.Command, opts listOpts) error {
 		return err
 	}
 	list := cmdutil.NewListResult(data, "data")
-	return output.OutputList(list.Raw, list.Rows, []output.Column{
-		{Header: "ID", Key: "id"},
-		{Header: "Name", Key: "name"},
+	return youngutil.OutputNamedList(list, "Organizer ID", []output.Column{
 		{Header: "Total", Key: "totalCount"},
 		{Header: "Signup list", Key: "activeCount"},
 		{Header: "Upcoming", Key: "upcomingCount"},
 		{Header: "History", Key: "historyCount"},
-	}, list.Total, list.Page)
+	}, maps.Clone[map[string]any])
 }
 
 func newCmdGet() *cobra.Command {
