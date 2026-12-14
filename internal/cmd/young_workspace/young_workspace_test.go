@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -42,6 +43,108 @@ func TestEventSubscriptionSetSendsReminderFlags(t *testing.T) {
 	}
 	if gotAuth != "Bearer access-token" {
 		t.Fatalf("Authorization = %q", gotAuth)
+	}
+}
+
+func TestEventSubscriptionSeparatesInactiveRemindersFromDefaults(t *testing.T) {
+	const defaults = `{"youngId":"event-7","subscribed":false,"remindSignup":true,"remindDeadline":true,"remindStart":true}`
+	const removed = `{"youngId":"event-7","subscribed":false,"remindSignup":false,"remindDeadline":false,"remindStart":false}`
+	const updated = `{"youngId":"event-7","subscribed":true,"remindSignup":true,"remindDeadline":false,"remindStart":true}`
+	for _, tc := range []struct {
+		name, response, request string
+		args                    []string
+	}{
+		{"inactive read", defaults, "", []string{"get", "event-7"}},
+		{"cancellation", removed, `{"subscribed":false}`, []string{"set", "event-7", "--subscribed", "false"}},
+		{"partial update", updated, `{"remindDeadline":false,"subscribed":true}`, []string{"set", "event-7", "--subscribed", "true", "--remind-deadline", "false"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("LIFE_USTC_CONFIG_DIR", t.TempDir())
+			var calls atomic.Int32
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				calls.Add(1)
+				body, err := io.ReadAll(r.Body)
+				method := http.MethodGet
+				if tc.request != "" {
+					method = http.MethodPut
+				}
+				if err != nil || string(body) != tc.request || r.Method != method || r.URL.Path != "/api/workspace/young-event-subscriptions/event-7" {
+					t.Errorf("unexpected request: %s %s %s (%v)", r.Method, r.URL, body, err)
+				}
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = io.WriteString(w, tc.response)
+			}))
+			defer server.Close()
+			saveTestCredentials(t, server.URL)
+			run := func(format string) string {
+				t.Helper()
+				got := specification.Execute(t, NewCmdYoungEventSubscription(), specification.Input{ServerURL: server.URL, Format: format, Arguments: tc.args})
+				if got.Err != nil {
+					t.Fatal(got.Err)
+				}
+				return got.Output
+			}
+			out := run("table")
+			active := tc.response == updated
+			if !strings.Contains(out, "event-7") || strings.Contains(out, "Inactive") == active || strings.Contains(out, "Signup reminder") != active {
+				t.Fatalf("unexpected reminder display %q", out)
+			}
+			var actual, expected map[string]any
+			if err := json.Unmarshal([]byte(run("json")), &actual); err != nil {
+				t.Fatal(err)
+			}
+			if err := json.Unmarshal([]byte(tc.response), &expected); err != nil {
+				t.Fatal(err)
+			}
+			if !reflect.DeepEqual(actual, expected) || calls.Load() != 2 {
+				t.Fatalf("output=%v calls=%d", actual, calls.Load())
+			}
+		})
+	}
+}
+
+func TestSubscriptionCommandsRequireMatchingCompleteReplies(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		organizer bool
+		args      []string
+		body      string
+		status    int
+		want      string
+	}{
+		{"event without flags", false, []string{"get", "x"}, `{"youngId":"x","subscribed":false}`, 200, "could not read"},
+		{"cancellation not applied", false, []string{"set", "x", "--subscribed", "false"}, `{"youngId":"x","subscribed":true,"remindDeadline":false,"remindSignup":false,"remindStart":false}`, 200, "young-event-subscription get"},
+		{"cancellation with active reminder", false, []string{"set", "x", "--subscribed", "false"}, `{"youngId":"x","subscribed":false,"remindDeadline":true,"remindSignup":false,"remindStart":false}`, 200, "young-event-subscription get"},
+		{"event without state", false, []string{"set", "x", "--subscribed", "false"}, `{"youngId":"x","remindDeadline":false,"remindSignup":false,"remindStart":false}`, 200, "young-event-subscription get"},
+		{"null reminder", false, []string{"set", "x", "--subscribed", "true", "--remind-deadline", "false"}, `{"youngId":"x","subscribed":true,"remindSignup":true,"remindDeadline":null,"remindStart":true}`, 200, "young-event-subscription get"},
+		{"requested flag differs", false, []string{"set", "x", "--subscribed", "true", "--remind-start", "false"}, `{"youngId":"x","subscribed":true,"remindSignup":false,"remindDeadline":false,"remindStart":true}`, 200, "young-event-subscription get"},
+		{"other event", false, []string{"set", "x", "--subscribed", "true"}, `{"youngId":"private-source","subscribed":true,"remindSignup":true,"remindDeadline":true,"remindStart":true}`, 200, "young-event-subscription get"},
+		{"other organizer", true, []string{"get", "x"}, `{"organizerId":"private-source","subscribed":false}`, 200, "could not read"},
+		{"organizer without state", true, []string{"set", "x", "--subscribed", "false"}, `{"organizerId":"x"}`, 200, "young-organizer-subscription get"},
+		{"follow not confirmed", true, []string{"set", "x", "--subscribed", "true"}, `{"organizerId":"x","subscribed":false}`, 200, "young-organizer-subscription get"},
+		{"failure", false, []string{"set", "x", "--subscribed", "true"}, `{"error":"private-source"}`, 503, "young-event-subscription get"},
+		{"rejection", true, []string{"set", "x", "--subscribed", "true"}, `{"error":"private-source"}`, 404, "rejected"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("LIFE_USTC_CONFIG_DIR", t.TempDir())
+			var calls atomic.Int32
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				calls.Add(1)
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(tc.status)
+				_, _ = io.WriteString(w, tc.body)
+			}))
+			defer server.Close()
+			saveTestCredentials(t, server.URL)
+			command := NewCmdYoungEventSubscription()
+			if tc.organizer {
+				command = NewCmdYoungOrganizerSubscription()
+			}
+			got := specification.Execute(t, command, specification.Input{ServerURL: server.URL, Format: "json", Arguments: tc.args})
+			if got.Err == nil || !strings.Contains(got.Err.Error(), tc.want) || strings.Contains(got.Err.Error(), "private-source") || got.Output != "" || calls.Load() != 1 {
+				t.Fatalf("result=%q err=%v calls=%d", got.Output, got.Err, calls.Load())
+			}
+		})
 	}
 }
 
