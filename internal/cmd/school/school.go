@@ -29,6 +29,20 @@ type authFlags struct {
 var schoolDebug bool
 
 type schoolSyncSource = schoolsync.Source
+type syncSources func(authFlags, bool) ([]schoolSyncSource, error)
+
+type syncMode struct {
+	dryRun bool
+	apply  bool
+}
+
+func (m syncMode) preview() bool { return m.dryRun || !m.apply }
+
+func (m *syncMode) addFlags(cmd *cobra.Command, previewHelp string) {
+	cmd.Flags().BoolVar(&m.dryRun, "dry-run", false, previewHelp)
+	cmd.Flags().BoolVar(&m.apply, "apply", true, "Apply the plan; use --apply=false to preview")
+	cmd.MarkFlagsMutuallyExclusive("apply", "dry-run")
+}
 
 func NewCmdSchool() *cobra.Command {
 	cmd := &cobra.Command{
@@ -47,7 +61,7 @@ func NewCmdSchool() *cobra.Command {
 		newCmdSchoolExam(),
 		newCmdSchoolScore(),
 		newCmdSchoolHomework(),
-		newCmdSchoolSync(),
+		newCmdSchoolSync(newSchoolSyncSources),
 	)
 
 	return cmd
@@ -334,15 +348,15 @@ func newCmdSchoolHomework() *cobra.Command {
 	}
 
 	addAuthFlags(cmd, &auth)
-	cmd.AddCommand(newCmdSchoolHomeworkSync())
+	cmd.AddCommand(newCmdSchoolHomeworkSync(newSchoolSyncSources))
 	return cmd
 }
 
-func newCmdSchoolHomeworkSync() *cobra.Command {
+func newCmdSchoolHomeworkSync(resolveSources syncSources) *cobra.Command {
 	var auth authFlags
 	var allPrograms bool
 	var semesterID int
-	var dryRun bool
+	var mode syncMode
 
 	cmd := &cobra.Command{
 		Use:   "sync",
@@ -356,7 +370,7 @@ func newCmdSchoolHomeworkSync() *cobra.Command {
 			var sources []schoolSyncSource
 			if err := withDebugStep("resolve school sync sources", func() error {
 				var err error
-				sources, err = newSchoolSyncSources(auth, allPrograms)
+				sources, err = resolveSources(auth, allPrograms)
 				return err
 			}); err != nil {
 				return err
@@ -369,47 +383,25 @@ func newCmdSchoolHomeworkSync() *cobra.Command {
 			}); err != nil {
 				return err
 			}
-			result, err := schoolsync.New(apiClient.Client, schoolClientOptions().DebugLog).Homework(cmd.Context(), sources, semesterID, dryRun)
+			result, err := schoolsync.New(apiClient.Client, schoolClientOptions().DebugLog).Homework(cmd.Context(), sources, semesterID, mode.preview())
 			if err != nil {
 				return err
 			}
-
-			if output.IsJSON() {
-				return output.JSON(result)
-			}
-
-			output.KVWithTitle([]output.KVPair{
-				{Key: "Programs", Value: strings.Join(homeworkSyncPrograms(result), ", ")},
-				{Key: "School Homework", Value: len(result.SchoolHomework)},
-				{Key: "Created", Value: len(result.Created)},
-				{Key: "Matched", Value: len(result.Matched)},
-				{Key: "Unmatched", Value: len(result.Unmatched)},
-				{Key: "Dry Run", Value: dryRun},
-			}, "Homework Sync")
-
-			rows := homeworkSyncRows(result)
-			return output.OutputList(result, rows, []output.Column{
-				{Key: "action", Header: "Action"},
-				{Key: "course", Header: "Course"},
-				{Key: "title", Header: "Title"},
-				{Key: "due", Header: "Due"},
-				{Key: "section", Header: "Section"},
-				{Key: "completion", Header: "Done"},
-			}, len(rows), 0)
+			return printHomeworkSync(result)
 		},
 	}
 
 	addAuthFlags(cmd, &auth)
 	cmd.Flags().BoolVar(&allPrograms, "all-programs", false, "Sync undergraduate and graduate homework in one run")
-	cmd.Flags().IntVar(&semesterID, "semester-id", 0, "Catalog semester ID (defaults to current semester)")
-	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Preview without creating homework or updating completion")
+	cmd.Flags().IntVar(&semesterID, "semester-id", 0, "School semester ID for course-name fallback matches only")
+	mode.addFlags(cmd, "Preview without creating homework or updating completion")
 	return cmd
 }
 
-func newCmdSchoolSync() *cobra.Command {
+func newCmdSchoolSync(resolveSources syncSources) *cobra.Command {
 	var auth authFlags
 	var allPrograms bool
-	var dryRun bool
+	var mode syncMode
 
 	cmd := &cobra.Command{
 		Use:   "sync",
@@ -417,7 +409,7 @@ func newCmdSchoolSync() *cobra.Command {
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			defer debugStep("school section sync")()
-			sources, err := newSchoolSyncSources(auth, allPrograms)
+			sources, err := resolveSources(auth, allPrograms)
 			if err != nil {
 				return err
 			}
@@ -425,48 +417,17 @@ func newCmdSchoolSync() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			result, err := schoolsync.New(apiClient.Client, schoolClientOptions().DebugLog).Curriculum(cmd.Context(), sources, dryRun)
+			result, err := schoolsync.New(apiClient.Client, schoolClientOptions().DebugLog).Curriculum(cmd.Context(), sources, mode.preview())
 			if err != nil {
 				return err
 			}
-
-			if output.IsJSON() {
-				return output.JSON(result)
-			}
-
-			output.KVWithTitle([]output.KVPair{
-				{Key: "School Semesters", Value: len(result.Curricula)},
-				{Key: "Skipped Semesters", Value: len(result.Skipped)},
-				{Key: "Lesson Code Count", Value: len(result.Codes)},
-				{Key: "Matched Sections", Value: len(result.SectionIDs)},
-				{Key: "All Programs", Value: allPrograms},
-				{Key: "Dry Run", Value: dryRun},
-			}, "Sync")
-
-			if len(result.UnmatchedCodes) > 0 {
-				output.KVWithTitle([]output.KVPair{{Key: "Codes", Value: result.UnmatchedCodes, SkipEmpty: true}}, "Unmatched Codes")
-			}
-
-			rows := cmdutil.RowsFromAny(result.Sections)
-			return output.OutputList(
-				result.Sections,
-				rows,
-				[]output.Column{
-					{Key: "id", Header: "ID"},
-					{Key: "code", Header: "Code"},
-					{Key: "course.nameCn", Header: "Course"},
-					{Key: "title", Header: "Title"},
-					{Key: "semester.nameCn", Header: "Semester"},
-				},
-				0,
-				0,
-			)
+			return printCurriculumSync(result)
 		},
 	}
 
 	addAuthFlags(cmd, &auth)
 	cmd.Flags().BoolVar(&allPrograms, "all-programs", false, "Sync undergraduate and graduate lessons in one subscription update")
-	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Crawl and match without updating Life@USTC calendar subscriptions")
+	mode.addFlags(cmd, "Crawl and match without updating Life@USTC calendar subscriptions")
 	return cmd
 }
 
@@ -595,24 +556,6 @@ func configuredSchoolPrograms() ([]ustcschool.Program, error) {
 	return programs, nil
 }
 
-func homeworkSyncRows(result schoolsync.HomeworkResult) []map[string]any {
-	var rows []map[string]any
-	for _, group := range [][]schoolsync.HomeworkItemResult{result.Created, result.Matched, result.Unmatched, result.Skipped} {
-		for _, item := range group {
-			rows = append(rows, map[string]any{
-				"action":     item.Action,
-				"course":     item.SchoolHomework.CourseName,
-				"title":      item.SchoolHomework.Title,
-				"due":        item.SchoolHomework.EndAt,
-				"section":    anyString(item.Section["code"]),
-				"completion": item.Completion,
-				"reason":     item.Reason,
-			})
-		}
-	}
-	return rows
-}
-
 func anyString(value any) string {
 	if value == nil {
 		return ""
@@ -632,17 +575,4 @@ func firstNonEmpty(values ...string) string {
 		}
 	}
 	return ""
-}
-
-func homeworkSyncPrograms(result schoolsync.HomeworkResult) []string {
-	if len(result.Results) == 0 {
-		return []string{string(result.Program)}
-	}
-	programs := make([]string, 0, len(result.Results))
-	for _, source := range result.Results {
-		if source.Program != "" {
-			programs = append(programs, string(source.Program))
-		}
-	}
-	return programs
 }
