@@ -110,7 +110,8 @@ func TestYoungResultsShowMatchedFieldsAndPutSelectedTimeFirst(t *testing.T) {
 				"startAt": "2026-12-20T15:30:00Z", "endAt": "2026-12-20T16:30:00Z",
 				"applyStartAt": "2026-12-01T00:00:00Z", "applyEndAt": "2026-12-10T04:00:00Z"
 			}],
-			"pagination": {"page":1, "pageSize":5, "total":1, "totalPages":1}
+			"pagination": {"page":1, "pageSize":5, "total":1, "totalPages":1},
+			"meta": {"source":{"status":"stale","lastSyncedAt":"2026-12-09T16:08:00Z"}}
 		}`)
 	}))
 	defer server.Close()
@@ -134,6 +135,7 @@ func TestYoungResultsShowMatchedFieldsAndPutSelectedTimeFirst(t *testing.T) {
 		for _, want := range []string{
 			"构图与光影 · 摄影入门", "西区图书馆", "计算机学院", "摄影协会", "报名已结束", "Signup list",
 			"dev-young-photo-workshop", "Asia/Shanghai", tc.first, tc.second,
+			"2026-12-10 00:08", "may be out of date", "Check with the school",
 		} {
 			if !strings.Contains(got.Output, want) {
 				t.Errorf("missing %q in %s", want, got.Output)
@@ -171,6 +173,55 @@ func TestSourceListPresentationAndJSON(t *testing.T) {
 	got = specification.Execute(t, NewCmdYoungEvent(), input)
 	if got.Err != nil || !json.Valid([]byte(got.Output)) || !strings.Contains(got.Output, `"isActive": true`) || strings.Contains(got.Output, `"sourceList"`) {
 		t.Fatalf("server fields changed: %+v", got)
+	}
+}
+
+func TestCatalogSyncAcrossActivityViews(t *testing.T) {
+	t.Setenv("LIFE_USTC_CONFIG_DIR", t.TempDir())
+	const stale = `"source":{"status":"stale","lastSyncedAt":"2026-12-31T16:08:00Z"}`
+	const recent = `"source":{"status":"fresh","lastSyncedAt":"2027-01-03T08:10:00+08:00"}`
+	const unknown = `"source":{"status":"unknown","lastSyncedAt":null}`
+	for _, tc := range []struct {
+		name    string
+		args    []string
+		source  string
+		want    []string
+		without []string
+	}{
+		{"default", nil, recent, []string{"Times in Asia/Shanghai", "Last sync 2027-01-03 08:10"}, []string{"out of date", "unknown"}},
+		{"empty search", []string{"list", "--search", "astronomy"}, stale, []string{"Times in Asia/Shanghai", "2027-01-01 00:08", "may be out of date", "No results found"}, nil},
+		{"date", []string{"date", "day", "2027-01-03"}, stale, []string{"Times in Asia/Shanghai", "2027-01-01 00:08", "may be out of date", "Unknown dates", "--date-unknown true"}, nil},
+		{"unknown", []string{"list", "--limit", "5"}, unknown, []string{"Last sync time unavailable", "Check with the school"}, []string{"0001-", "00:00"}},
+		{"unknown with time", nil, `"source":{"status":"unknown","lastSyncedAt":"2026-12-31T16:08:00Z"}`, []string{"2027-01-01 00:08", "status unknown"}, []string{"time unavailable"}},
+		{"legacy", []string{"list"}, "", []string{"No results found"}, []string{"Last sync", "out of date", "unavailable"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var calls atomic.Int32
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				calls.Add(1)
+				if r.Method != http.MethodGet || r.URL.Path != "/api/catalog/young-events" || r.Header.Get("Authorization") != "" {
+					t.Errorf("unexpected request %s %s", r.Method, r.URL)
+				}
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = io.WriteString(w, `{"data":[],"pagination":{"page":1,"pageSize":5,"total":0,"totalPages":1},"meta":{`+tc.source+`}}`)
+			}))
+			defer server.Close()
+			input := specification.Input{Arguments: tc.args, ServerURL: server.URL}
+			got := specification.Execute(t, NewCmdYoungEvent(), input)
+			if got.Err != nil || calls.Load() != 1 {
+				t.Fatalf("requests=%d error=%v", calls.Load(), got.Err)
+			}
+			for _, want := range tc.want {
+				if strings.Count(got.Output, want) != 1 {
+					t.Errorf("expected %q once in %q", want, got.Output)
+				}
+			}
+			for _, unwanted := range tc.without {
+				if strings.Contains(got.Output, unwanted) {
+					t.Errorf("unexpected %q in %q", unwanted, got.Output)
+				}
+			}
+		})
 	}
 }
 
