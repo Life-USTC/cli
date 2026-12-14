@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -52,7 +53,7 @@ func TestDevicePollErrorsOfferRecoveryWithoutProviderDetails(t *testing.T) {
 	}
 }
 
-func TestDeviceLoginStopsBeforePollingIncompleteGrants(t *testing.T) {
+func TestDeviceLoginStopsOnIncompleteOrDeniedGrants(t *testing.T) {
 	t.Setenv("PATH", t.TempDir())
 	for _, tc := range []struct {
 		field string
@@ -67,8 +68,10 @@ func TestDeviceLoginStopsBeforePollingIncompleteGrants(t *testing.T) {
 		{"expires_in", nil, "expires_in"},
 		{"expires_in", -1, "expired"},
 		{"request", nil, "server rejected"},
+		{"denial", nil, "device sign-in was denied"},
 	} {
 		t.Run(tc.want, func(t *testing.T) {
+			var polls atomic.Int32
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				w.Header().Set("Content-Type", "application/json")
 				origin := "http://" + r.Host
@@ -103,6 +106,17 @@ func TestDeviceLoginStopsBeforePollingIncompleteGrants(t *testing.T) {
 						"verification_uri": origin + "/verify", "verification_uri_complete": "  ",
 						"expires_in": 60, "interval": 1,
 					}
+				case "/token":
+					polls.Add(1)
+					if r.Header.Get("Authorization") != "" || r.FormValue("client_id") != "test" ||
+						r.PostForm.Get("device_code") != "local" || r.PostForm.Has("client_secret") {
+						t.Error("expected a public client device token form")
+					}
+					w.WriteHeader(http.StatusBadRequest)
+					_ = json.NewEncoder(w).Encode(map[string]string{
+						"error": "access_denied", "error_description": "private-detail",
+					})
+					return
 				default:
 					t.Errorf("unexpected request to %s", r.URL.Path)
 					http.Error(w, "unexpected", http.StatusBadRequest)
@@ -122,6 +136,13 @@ func TestDeviceLoginStopsBeforePollingIncompleteGrants(t *testing.T) {
 			if credential != nil || err == nil || !strings.Contains(err.Error(), tc.want) ||
 				strings.Contains(err.Error(), "private-detail") {
 				t.Fatalf("expected no credential and a %q error, got %v", tc.want, err)
+			}
+			if tc.field == "denial" {
+				if polls.Load() != 1 || !strings.Contains(err.Error(), "account login --device") {
+					t.Fatalf("expected one poll and retry guidance, got %d polls and %v", polls.Load(), err)
+				}
+			} else if polls.Load() != 0 {
+				t.Fatal("polled with incomplete authorization instructions")
 			}
 		})
 	}
