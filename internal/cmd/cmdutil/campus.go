@@ -72,3 +72,15 @@ func CampusTimeRange(startTime, endTime any) string {
 		return start + "–" + end
 	}
 }
+
+// ExamRooms joins published room names without losing any assigned room.
+func ExamRooms(value any) string {
+	var rooms []string
+	for _, room := range RowsFromAny(value) {
+		name, _ := room["room"].(string)
+		if name := strings.TrimSpace(name); name != "" {
+			rooms = append(rooms, name)
+		}
+	}
+	return strings.Join(rooms, ", ")
+}
