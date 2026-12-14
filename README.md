@@ -399,6 +399,17 @@ Young 活动的 `catalog young-event date day|week|month` 会遍历该范围的�
 使用独立的 Chrome 或 Chromium 会话完成挑战。可以在本机环境配置 TOTP，并用
 `LIFE_USTC_CHROME` 指定浏览器可执行文件。无需二次验证的请求仍使用 HTTP 会话。
 
+先预览校方数据会同步到哪些 Life@USTC 学期和教学班。课表预览列出未匹配的班号和跳过的学期。作业预览分别列出拟创建的教学班作业和个人完成状态变更。教学班内其他成员可能看到新建的作业。
+
+```sh
+life-ustc workspace school sync --dry-run
+life-ustc workspace school sync --apply
+life-ustc workspace school homework sync --dry-run
+life-ustc workspace school homework sync --apply
+```
+
+直接运行 `sync` 仍会应用变更。预览使用 `--dry-run` 或 `--apply=false`。应用时会重新匹配。作业同步的 `--semester-id` 使用 `workspace school semesters` 返回的校方编号，只用于按课程名称匹配时选择课表学期。具有明确教学班和学期的 Blackboard 作业按其记录匹配。
+
 ## OpenAPI 契约
 
 CLI 使用 Client Core 的 Server OpenAPI 客户端。Client Core 固定 Server 提交和
