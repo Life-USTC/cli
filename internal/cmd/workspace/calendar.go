@@ -2,6 +2,7 @@ package workspace
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/url"
 	"strings"
@@ -64,9 +65,9 @@ func runCalendarEvents(cmd *cobra.Command, opts calendarEventOpts) error {
 	if err != nil {
 		return err
 	}
-	data, err := youngutil.FetchAllIfUnpaged(cmd.Context(), func(ctx context.Context, query url.Values) (any, error) {
-		return fetchCalendarPage(ctx, client, query)
-	}, youngutil.PersonalCalendarEventsPath, params, "data", 100, "id")
+	// Check IDs here for both explicit pages and full reads, without printing private IDs in errors.
+	reader := calendarReader{client: client, seen: make(map[string]bool)}
+	data, err := youngutil.FetchAllIfUnpaged(cmd.Context(), reader.fetch, youngutil.PersonalCalendarEventsPath, params, "data", 100, "")
 	if err != nil {
 		return err
 	}
@@ -118,7 +119,13 @@ func calendarBound(raw string, upper bool) (instant time.Time, exclusive bool, e
 	return instant, false, err
 }
 
-func fetchCalendarPage(ctx context.Context, client *api.TypedClient, query url.Values) (any, error) {
+type calendarReader struct {
+	client   *api.TypedClient
+	pageSize int
+	seen     map[string]bool
+}
+
+func (r *calendarReader) fetch(ctx context.Context, query url.Values) (any, error) {
 	paramPage, err := cmdutil.Int64PtrIfSet(query.Get("page"))
 	if err != nil {
 		return nil, err
@@ -133,7 +140,54 @@ func fetchCalendarPage(ctx context.Context, client *api.TypedClient, query url.V
 		DateFrom: cmdutil.StringPtrIfSet(query.Get("dateFrom")),
 		DateTo:   cmdutil.StringPtrIfSet(query.Get("dateTo")),
 	}
-	return api.ParseResponse[openapi.PersonalCalendarPageSchema](client.GetApiWorkspaceCalendarEvents(ctx, &params))
+	page, raw, err := api.ReadTypedDocument[openapi.PersonalCalendarPageSchema](r.client.GetApiWorkspaceCalendarEvents(ctx, &params))
+	if err != nil {
+		return nil, fmt.Errorf("could not read calendar: %w", api.SafeResponseError(err))
+	}
+	number := 1
+	if paramPage != nil {
+		number = int(*paramPage)
+	}
+	if !r.accept(page, raw, number, paramPageSize) {
+		return nil, fmt.Errorf("calendar page %d is incomplete or has changed. Retry the request", number)
+	}
+	return api.PresentationData(page)
+}
+
+func (r *calendarReader) accept(page *openapi.PersonalCalendarPageSchema, raw json.RawMessage, number int, limit *int64) bool {
+	p, count := page.Pagination, len(page.Data)
+	if page.Data == nil || p.Page != number || p.PageSize < 1 || p.PageSize > 100 || count > p.PageSize ||
+		(limit != nil && int64(p.PageSize) > *limit) || (r.pageSize != 0 && p.PageSize != r.pageSize) {
+		return false
+	}
+	r.pageSize = p.PageSize
+	if p.Total == 0 {
+		// Missing counts also decode as zero. Only accept an explicitly empty result.
+		var fields struct {
+			Pagination struct{ Total, TotalPages *int }
+		}
+		return count == 0 && (p.TotalPages == 0 || p.TotalPages == 1) && json.Unmarshal(raw, &fields) == nil &&
+			fields.Pagination.Total != nil && fields.Pagination.TotalPages != nil
+	}
+	if p.TotalPages < 1 || p.TotalPages > 100_000 || p.Total < p.TotalPages || p.Total > p.TotalPages*p.PageSize {
+		return false
+	}
+	if p.Page > p.TotalPages {
+		return count == 0
+	}
+	// The collection reader accepts short pages and verifies the final count.
+	// Each other page must still be able to hold between 1 and pageSize rows.
+	others, remaining := p.TotalPages-1, p.Total-count
+	if count == 0 || remaining < others || remaining > others*p.PageSize {
+		return false
+	}
+	for _, event := range page.Data {
+		if strings.TrimSpace(event.Id) == "" || r.seen[event.Id] {
+			return false
+		}
+		r.seen[event.Id] = true
+	}
+	return true
 }
 
 func outputCalendarEvents(server string, list cmdutil.ListResult) error {

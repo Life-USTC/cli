@@ -2,6 +2,7 @@ package workspace
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -120,13 +121,88 @@ func TestCalendarTodoLinksFollowTheSelectedTask(t *testing.T) {
 	}
 }
 
+func TestCalendarChecksPagesBeforePrinting(t *testing.T) {
+	t.Setenv("LIFE_USTC_CONFIG_DIR", t.TempDir())
+	const first = `{"data":[{"id":"fixture-event"}],"pagination":{"page":1,"pageSize":1,"total":2,"totalPages":2}}`
+	const last = `{"data":[{"id":"second"}],"pagination":{"page":2,"pageSize":1,"total":2,"totalPages":2}}`
+	for _, tc := range []struct {
+		name  string
+		args  []string
+		pages []string
+		want  string // JSON fragment on success
+	}{
+		{"no calendar", nil, []string{`{}`}, ""},
+		{"null data", nil, []string{`{"data":null,"pagination":{"page":1,"pageSize":100,"total":0,"totalPages":1}}`}, ""},
+		{"missing counts", nil, []string{`{"data":[],"pagination":{"page":1,"pageSize":100}}`}, ""},
+		{"null total", nil, []string{`{"data":[],"pagination":{"page":1,"pageSize":100,"total":null,"totalPages":1}}`}, ""},
+		{"false empty page", []string{"--page", "2"}, []string{`{"data":[],"pagination":{"page":2,"pageSize":1,"total":2,"totalPages":2}}`}, ""},
+		{"different requested page", []string{"--page", "1"}, []string{last}, ""},
+		{"different second page", nil, []string{first, strings.Replace(last, `"page":2`, `"page":1`, 1)}, ""},
+		{"changed size", nil, []string{first, strings.Replace(last, `"pageSize":1`, `"pageSize":2`, 1)}, ""},
+		{"blank ID", []string{"--page", "2"}, []string{strings.Replace(last, "second", " ", 1)}, ""},
+		{"invalid page count", []string{"--limit", "1"}, []string{strings.Replace(first, `"totalPages":2`, `"totalPages":1`, 1)}, ""},
+		{"incomplete explicit page", []string{"--limit", "2"}, []string{`{"data":[{"id":"fixture-event"}],"pagination":{"page":1,"pageSize":2,"total":2,"totalPages":1}}`}, ""},
+		{"later HTTP error", nil, []string{first, ""}, ""},
+		{"duplicate across pages", nil, []string{first, strings.Replace(last, "second", "fixture-event", 1)}, ""},
+		{"duplicate explicit page", []string{"--limit", "2"}, []string{`{"data":[{"id":"fixture-event"},{"id":"fixture-event"}],"pagination":{"page":1,"pageSize":2,"total":2,"totalPages":1}}`}, ""},
+		{"oversized explicit page", []string{"--limit", "1"}, []string{`{"data":[{"id":"a"},{"id":"b"}],"pagination":{"page":1,"pageSize":2,"total":2,"totalPages":1}}`}, ""},
+		{"legitimate empty", nil, []string{`{"data":[],"pagination":{"page":1,"pageSize":100,"total":0,"totalPages":1}}`}, `"data": []`},
+		{"legacy empty", nil, []string{`{"data":[],"pagination":{"page":1,"pageSize":100,"total":0,"totalPages":0}}`}, `"data": []`},
+		{"past last page", []string{"--page", "3"}, []string{`{"data":[],"pagination":{"page":3,"pageSize":20,"total":2,"totalPages":1}}`}, `"page": 3`},
+		{"requested last page", []string{"--page", "2"}, []string{last}, `"page": 2`},
+		{"complete", nil, []string{first, last}, `"id": "second"`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var calls atomic.Int32
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				i := int(calls.Add(1)) - 1
+				if r.Method != http.MethodGet || r.URL.Path != "/api/workspace/calendar/events" || i >= len(tc.pages) {
+					t.Errorf("unexpected request %s %s", r.Method, r.URL)
+					http.NotFound(w, r)
+					return
+				}
+				w.Header().Set("Content-Type", "application/json")
+				if tc.pages[i] == "" {
+					http.Error(w, "fixture-event", http.StatusServiceUnavailable)
+					return
+				}
+				_, _ = w.Write([]byte(tc.pages[i]))
+			}))
+			defer server.Close()
+			if err := config.SaveCredentials(server.URL, &config.Credential{AccessToken: "fixture", ExpiresAt: float64(time.Now().Add(time.Hour).Unix())}); err != nil {
+				t.Fatal(err)
+			}
+			got := specification.Execute(t, newCmdCalendar(), specification.Input{
+				ServerURL: server.URL, Arguments: append([]string{"events"}, tc.args...), Format: "json",
+			})
+			if int(calls.Load()) != len(tc.pages) {
+				t.Fatalf("got %d requests, want %d", calls.Load(), len(tc.pages))
+			}
+			if tc.want == "" {
+				if got.Err == nil || got.Output != "" || !strings.Contains(got.Err.Error(), "calendar") || strings.Contains(got.Err.Error(), "fixture-event") {
+					t.Fatalf("expected a calendar error without event data, got %q, %v", got.Output, got.Err)
+				}
+				if tc.pages[len(tc.pages)-1] == "" && !strings.Contains(got.Err.Error(), "503") {
+					t.Fatalf("server status lost: %v", got.Err)
+				}
+			} else if got.Err != nil || !strings.Contains(got.Output, tc.want) {
+				t.Fatalf("got %q, %v, want %s", got.Output, got.Err, tc.want)
+			}
+		})
+	}
+}
+
 func TestCalendarEventsRejectInvalidWindowsBeforeRequests(t *testing.T) {
 	t.Setenv("LIFE_USTC_CONFIG_DIR", t.TempDir())
 	var requests atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		requests.Add(1)
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"data":[],"pagination":{"page":1,"pageSize":100,"total":0,"totalPages":1}}`))
+		page := r.URL.Query().Get("page")
+		if page == "" {
+			page = "1"
+		}
+		_, _ = fmt.Fprintf(w, `{"data":[],"pagination":{"page":%s,"pageSize":100,"total":0,"totalPages":1}}`, page)
 	}))
 	defer server.Close()
 	if err := config.SaveCredentials(server.URL, &config.Credential{AccessToken: "fixture", ExpiresAt: float64(time.Now().Add(time.Hour).Unix())}); err != nil {
