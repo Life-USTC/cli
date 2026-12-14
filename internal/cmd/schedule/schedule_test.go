@@ -2,6 +2,33 @@ package schedule
 
 import "testing"
 
+func TestSchedulePlaceRetainsContextForShortenedVenueNames(t *testing.T) {
+	for _, test := range []struct {
+		name, code, label, customPlace, want string
+	}{
+		{"shortened English venue", "西区电三楼计院机房516 519", "516 519", "", "西区电三楼计院机房516 519"},
+		{"full Chinese venue", "西区电三楼计院机房516 519", "西区电三楼计院机房516 519", "", "西区电三楼计院机房516 519"},
+		{"different room numbers", "西区电三楼计院机房517", "516", "", "516"},
+		{"Latin venue", "West Campus Lab 516", "516", "", "West Campus Lab 516"},
+		{"number is only a suffix of another number", "West Campus Lab 1516", "516", "", "516"},
+		{"translated venue", "西区电三楼计院机房516 519", "West Campus Labs 516 and 519", "", "West Campus Labs 516 and 519"},
+		{"mapped room", "5306", "5306", "", "5306"},
+		{"mapped room with abbreviated label", "GT-B110", "B110", "", "B110"},
+		{"fullwidth room code", "ＧＴ-B１１０", "B１１０", "", "B１１０"},
+		{"custom venue", "West Campus Lab 516", "516", "  Online studio  ", "Online studio"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			meeting := map[string]any{
+				"customPlace": test.customPlace,
+				"room":        map[string]any{"code": test.code, "namePrimary": test.label},
+			}
+			if got, idOnly := schedulePlace(meeting); got != test.want || idOnly {
+				t.Errorf("schedulePlace() = %q, %t, want %q, false", got, idOnly, test.want)
+			}
+		})
+	}
+}
+
 func TestNormalizeScheduleListRowFormatsWeekdayAndTimeRange(t *testing.T) {
 	row := map[string]any{
 		"weekday":   "3",
