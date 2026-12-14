@@ -75,6 +75,38 @@ func TestCalendarOutputPreservesMachineDataAndWideRows(t *testing.T) {
 	}
 }
 
+func TestCalendarPreciseLinksUseTheConfiguredServerForMatchingTargets(t *testing.T) {
+	const base = "https://calendar.invalid/school"
+	const todoID = "review &* +"
+	const todoLink = "/workspace/todos#todo=review+%26*+%2B"
+	const homeworkLink = "/catalog/sections/9902001?homeworkId=lesson-1"
+	for _, tc := range []struct {
+		name, eventKind, targetKind, id, link, want string
+		sectionJWID                                 float64
+	}{
+		{"canonical Todo", "todo_due", "todo", todoID, todoLink, base + "/workspace/todos#todo=" + url.QueryEscape(todoID), 0},
+		{"wrong Todo", "todo_due", "todo", "other", todoLink, todoLink, 0},
+		{"duplicate fragment key", "todo_due", "todo", "own", "/workspace/todos#todo=own&todo=own", "/workspace/todos#todo=own&todo=own", 0},
+		{"Todo identifier in query", "todo_due", "todo", "own", "/workspace/todos?todo=own", "/workspace/todos?todo=own", 0},
+		{"foreign origin", "todo_due", "todo", "own", "//elsewhere.invalid/workspace/todos#todo=own", "//elsewhere.invalid/workspace/todos#todo=own", 0},
+		{"shared homework", "homework_due", "homework", "lesson-1", homeworkLink, base + homeworkLink, 9902001},
+		{"wrong homework section", "homework_due", "homework", "lesson-1", homeworkLink, homeworkLink, 9902002},
+		{"wrong homework ID", "homework_due", "homework", "lesson-2", homeworkLink, homeworkLink, 9902001},
+		{"missing section", "homework_due", "homework", "lesson-1", homeworkLink, homeworkLink, 0},
+		{"old homework list", "homework_due", "homework", "lesson-1", "/workspace/homeworks", "/workspace/homeworks", 9902001},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			event := map[string]any{
+				"type": tc.eventKind, "url": tc.link, "sectionJwId": tc.sectionJWID,
+				"target": map[string]any{"kind": tc.targetKind, "id": tc.id},
+			}
+			if got := calendarEventURL(base+"/", event); got != tc.want {
+				t.Fatalf("link = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
 func TestCalendarTodoLinksFollowTheSelectedTask(t *testing.T) {
 	t.Setenv("LIFE_USTC_CONFIG_DIR", t.TempDir())
 	const otherID = "draft +&?#/% 中文"
