@@ -115,7 +115,7 @@ func printHomeworkSync(result schoolsync.HomeworkResult) error {
 				pairs = append(pairs, output.KVPair{Key: column.Header, Value: row[column.Key], SkipEmpty: true})
 			}
 			output.WrappedKV(pairs, "")
-			fmt.Fprintln(output.Writer())
+			_, _ = fmt.Fprintln(output.Writer())
 		}
 	})
 }
