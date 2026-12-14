@@ -10,6 +10,7 @@ import (
 	"io/fs"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
@@ -118,7 +119,7 @@ func auditGeneratedBusinessCalls() (int, []string) {
 				return true
 			}
 			decoder, ok := generic.X.(*ast.SelectorExpr)
-			if !ok || (decoder.Sel.Name != "ParseResponse" && decoder.Sel.Name != "ReadTypedResponse") {
+			if !ok || !slices.Contains([]string{"ParseResponse", "ReadTypedResponse", "ReadTypedDocument"}, decoder.Sel.Name) {
 				issues = append(issues, fmt.Sprintf("generated %s uses unknown decoder", op))
 				return true
 			}

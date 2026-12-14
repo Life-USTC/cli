@@ -14,12 +14,32 @@ import (
 
 	"github.com/Life-USTC/CLI/internal/auth"
 	"github.com/Life-USTC/CLI/internal/config"
+	"github.com/Life-USTC/client-core/server/openapi"
 )
 
 type roundTripFunc func(*http.Request) (*http.Response, error)
 
 func (f roundTripFunc) RoundTrip(req *http.Request) (*http.Response, error) {
 	return f(req)
+}
+
+func TestReadTypedDocumentRetainsOnlyValidatedJSON(t *testing.T) {
+	const valid = `{"error":null,"maxPinnedLinks":8,"pinnedSlugs":["news"]}`
+	for _, body := range []string{valid, `{"pinnedSlugs":[]}`, `{"error":null,"pinnedSlugs":1}`, `null`} {
+		resp := &http.Response{
+			StatusCode: http.StatusOK,
+			Header:     http.Header{"Content-Type": {"application/json"}},
+			Body:       io.NopCloser(strings.NewReader(body)),
+		}
+		item, doc, err := ReadTypedDocument[openapi.WorkspaceLinkPinResponseSchema](resp, nil)
+		if body == valid {
+			if err != nil || item == nil || item.MaxPinnedLinks != 8 || string(doc) != body {
+				t.Errorf("expected model and original document, got %v, %s, %v", item, doc, err)
+			}
+		} else if err == nil || item != nil || doc != nil {
+			t.Errorf("invalid document must return only an error, got %v, %s, %v", item, doc, err)
+		}
+	}
 }
 
 func TestAuthTransportRetriesWithFreshBody(t *testing.T) {

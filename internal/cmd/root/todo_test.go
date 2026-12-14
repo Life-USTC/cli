@@ -39,6 +39,7 @@ func TestInvalidTodoInputStopsBeforeCredentialsAndRequests(t *testing.T) {
 	defer server.Close()
 
 	cases := [][]string{
+		{"get"}, {"get", "a", "b"}, {"get", "  "}, {"get", "."}, {"get", ".."}, {"get", "bad\nid"},
 		{"list", "extra"}, {"list", "--pending", "--done"}, {"list", "--sort", "invalid"},
 		{"--limit", "-1"}, {"list", "--page", "-1"}, {"list", "--page", "2"},
 		{"create", "extra", "--title", "unexpected"}, {"create", "--title", "  "},

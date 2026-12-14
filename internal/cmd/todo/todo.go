@@ -24,7 +24,7 @@ func NewCmdTodo() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "todo [command]",
 		Short: "Manage personal todos",
-		Long:  "Create, list, update, and delete personal todo items.",
+		Long:  "List, inspect, create, update, and delete personal todos.",
 		Example: `  # List all pending todos
   life-ustc workspace todo --pending
 
@@ -39,7 +39,10 @@ func NewCmdTodo() *cobra.Command {
   life-ustc workspace todo list --pending --sort due --limit 10
 
   # Get todo IDs for scripting
-  life-ustc workspace todo --jq '.todos[].id'`,
+  life-ustc workspace todo --jq '.todos[].id'
+
+  # Read one todo using its ID from the list
+  life-ustc workspace todo get "$id"`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return runTodoList(cmd, opts)
@@ -47,6 +50,7 @@ func NewCmdTodo() *cobra.Command {
 	}
 	addTodoListFlags(cmd, &opts)
 	cmd.AddCommand(newCmdList())
+	cmd.AddCommand(newCmdGet())
 	cmd.AddCommand(newCmdCreate())
 	cmd.AddCommand(newCmdCompletion(true))
 	cmd.AddCommand(newCmdCompletion(false))
