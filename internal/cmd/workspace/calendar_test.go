@@ -2,7 +2,6 @@ package workspace
 
 import (
 	"encoding/json"
-	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -198,11 +197,14 @@ func TestCalendarEventsRejectInvalidWindowsBeforeRequests(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		requests.Add(1)
 		w.Header().Set("Content-Type", "application/json")
-		page := r.URL.Query().Get("page")
-		if page == "" {
-			page = "1"
+		switch r.URL.Query().Get("page") {
+		case "", "1":
+			_, _ = w.Write([]byte(`{"data":[],"pagination":{"page":1,"pageSize":100,"total":0,"totalPages":1}}`))
+		case "100000":
+			_, _ = w.Write([]byte(`{"data":[],"pagination":{"page":100000,"pageSize":100,"total":0,"totalPages":1}}`))
+		default:
+			http.Error(w, "unexpected page", http.StatusBadRequest)
 		}
-		_, _ = fmt.Fprintf(w, `{"data":[],"pagination":{"page":%s,"pageSize":100,"total":0,"totalPages":1}}`, page)
 	}))
 	defer server.Close()
 	if err := config.SaveCredentials(server.URL, &config.Credential{AccessToken: "fixture", ExpiresAt: float64(time.Now().Add(time.Hour).Unix())}); err != nil {
@@ -232,6 +234,9 @@ func TestCalendarEventsRejectInvalidWindowsBeforeRequests(t *testing.T) {
 		got := run(args)
 		if got.Err != nil || requests.Swap(0) != 1 {
 			t.Fatalf("valid window %q returned %q, %v", args, got.Output, got.Err)
+		}
+		if len(args) > 0 && args[0] == "--page" && !strings.Contains(got.Output, `"page": 100000`) {
+			t.Fatalf("the last allowed page was not returned: %q", got.Output)
 		}
 	}
 }
