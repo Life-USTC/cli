@@ -144,9 +144,9 @@ func (r *calendarReader) fetch(ctx context.Context, query url.Values) (any, erro
 	if err != nil {
 		return nil, fmt.Errorf("could not read calendar: %w", api.SafeResponseError(err))
 	}
-	number := 1
+	var number int64 = 1
 	if paramPage != nil {
-		number = int(*paramPage)
+		number = *paramPage
 	}
 	if !r.accept(page, raw, number, paramPageSize) {
 		return nil, fmt.Errorf("calendar page %d is incomplete or has changed. Retry the request", number)
@@ -154,9 +154,9 @@ func (r *calendarReader) fetch(ctx context.Context, query url.Values) (any, erro
 	return api.PresentationData(page)
 }
 
-func (r *calendarReader) accept(page *openapi.PersonalCalendarPageSchema, raw json.RawMessage, number int, limit *int64) bool {
+func (r *calendarReader) accept(page *openapi.PersonalCalendarPageSchema, raw json.RawMessage, number int64, limit *int64) bool {
 	p, count := page.Pagination, len(page.Data)
-	if page.Data == nil || p.Page != number || p.PageSize < 1 || p.PageSize > 100 || count > p.PageSize ||
+	if page.Data == nil || int64(p.Page) != number || p.PageSize < 1 || p.PageSize > 100 || count > p.PageSize ||
 		(limit != nil && int64(p.PageSize) > *limit) || (r.pageSize != 0 && p.PageSize != r.pageSize) {
 		return false
 	}
