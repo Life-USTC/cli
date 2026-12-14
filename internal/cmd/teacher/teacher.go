@@ -170,7 +170,7 @@ func runTeacherView(cmd *cobra.Command, id string) error {
 	}
 	data, err := api.ParseResponse[openapi.TeacherDetailSchema](c.GetTeacher(cmd.Context(), teacherID, &openapi.GetTeacherParams{Locale: locale}))
 	if err != nil {
-		return err
+		return cmdutil.WithCatalogSearchHint(err, `life-ustc catalog teacher list --search "teacher name or code"`)
 	}
 	if output.IsJSON() {
 		return output.JSON(data)

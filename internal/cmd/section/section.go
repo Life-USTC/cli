@@ -236,7 +236,7 @@ func runSectionView(cmd *cobra.Command, id string) error {
 	}
 	data, err := api.ParseResponse[openapi.SectionDetailSchema](c.GetSection(cmd.Context(), jwID, &openapi.GetSectionParams{Locale: locale}))
 	if err != nil {
-		return err
+		return cmdutil.WithCatalogSearchHint(err, `life-ustc catalog section list --search "course name or section code"`)
 	}
 	if output.IsJSON() {
 		return output.JSON(data)

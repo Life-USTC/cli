@@ -175,7 +175,7 @@ func runCourseView(cmd *cobra.Command, id string) error {
 	}
 	data, err := api.ParseResponse[openapi.CourseDetailSchema](c.GetCourse(cmd.Context(), jwID, &openapi.GetCourseParams{Locale: locale}))
 	if err != nil {
-		return err
+		return cmdutil.WithCatalogSearchHint(err, `life-ustc catalog course list --search "course name or code"`)
 	}
 	if output.IsJSON() {
 		return output.JSON(data)
