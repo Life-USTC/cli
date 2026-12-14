@@ -9,11 +9,17 @@ import (
 	"github.com/Life-USTC/CLI/internal/timeutil"
 )
 
-func outputEventList(data any, timeBasis string) error {
+func outputEventList(data any, timeBasis, unknownDateHint string) error {
 	if output.IsJSON() {
 		return output.JSON(data)
 	}
 	list := cmdutil.NewListResult(data, "data")
+	meta := cmdutil.AsMap(cmdutil.AsMap(data)["meta"])
+	printCatalogSync(cmdutil.AsMap(meta["source"]), len(list.Rows) > 0)
+	if unknownDateHint != "" {
+		output.KV([]output.KVPair{{Key: "Unknown dates", Value: meta["unknownDateCount"]}})
+		fmt.Println("Unknown-date activities: " + unknownDateHint)
+	}
 	primary := output.Column{Header: "Activity", Key: "activity"}
 	secondary := output.Column{Header: "Signup", Key: "signup"}
 	if strings.TrimSpace(timeBasis) == "registration" {
@@ -32,9 +38,6 @@ func outputEventList(data any, timeBasis string) error {
 	}
 	for i, event := range list.Rows {
 		list.Rows[i] = eventListRow(event, primary.Key)
-	}
-	if len(list.Rows) > 0 {
-		output.Dim("  Times in Asia/Shanghai")
 	}
 	return output.OutputListWithFallback(list.Raw, list.Rows, cols, list.Total, list.Page, func() {
 		for i, row := range list.Rows {
@@ -56,6 +59,31 @@ func outputEventList(data any, timeBasis string) error {
 			}
 		}
 	})
+}
+
+func printCatalogSync(source map[string]any, hasEvents bool) {
+	status, _ := source["status"].(string)
+	synced := eventTime(source["lastSyncedAt"])
+	if hasEvents || synced != "" {
+		output.Dim("  Times in Asia/Shanghai")
+	}
+	if status == "" && synced == "" {
+		return // Older servers omit source metadata.
+	}
+	if synced != "" {
+		output.Dim("  Last sync " + synced)
+	}
+	switch {
+	case status == "stale":
+		output.Warning("Activity data may be out of date.")
+	case synced == "":
+		output.Warning("Last sync time unavailable.")
+	case status != "fresh":
+		output.Warning("Catalog sync status unknown.")
+	default:
+		return
+	}
+	fmt.Println("  Check with the school before signup.")
 }
 
 func eventListRow(event map[string]any, primary string) map[string]any {

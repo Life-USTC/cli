@@ -156,7 +156,7 @@ func runList(cmd *cobra.Command, opts listOpts) error {
 	if err != nil {
 		return err
 	}
-	return outputEventList(data, opts.timeBasis)
+	return outputEventList(data, opts.timeBasis, "")
 }
 
 func fetchList(ctx context.Context, client *api.TypedClient, query url.Values) (any, error) {
@@ -428,16 +428,7 @@ func runDateView(cmd *cobra.Command, view youngutil.DateView, anchor string, opt
 	if err != nil {
 		return err
 	}
-	if !output.IsJSON() {
-		meta := cmdutil.AsMap(cmdutil.AsMap(data)["meta"])
-		output.KVWithTitle([]output.KVPair{
-			{Key: "Source", Value: output.Resolve(meta, "source.status")},
-			{Key: "Last synced", Value: output.Resolve(meta, "source.lastSyncedAt")},
-			{Key: "Unknown dates", Value: output.Resolve(meta, "unknownDateCount")},
-		}, "Calendar source")
-		fmt.Println("Unknown-date activities: " + unknownDateCommand(query))
-	}
-	return outputEventList(data, opts.timeBasis)
+	return outputEventList(data, opts.timeBasis, unknownDateCommand(query))
 }
 
 func unknownDateCommand(query young.EventQuery) string {
