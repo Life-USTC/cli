@@ -210,6 +210,29 @@ func TestNextUsesDatedTripAfterServiceEnds(t *testing.T) {
 	}
 }
 
+func TestNextShowsTheShanghaiArrivalDateAfterMidnight(t *testing.T) {
+	response := `{
+  "timeZone":"Asia/Shanghai",
+  "nextDeparture":{"tripId":7130,"serviceDate":"2026-12-12","dayType":"saturday",
+    "departureTime":"23:40","departureAtMs":1797090000000,"arrivalTime":"00:20",
+    "arrivalAtMs":1797092400000,"arrivalEstimated":true,"minutesUntilDeparture":10}
+}`
+	args := []string{"next", "--from", "1", "--to", "2", "--now", "2026-12-12T23:30:00+08:00"}
+	out, err := executeBus(t, response, output.Opts{}, args...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"Depart  2026-12-12  23:40", "Arrive  2026-12-13  00:20 (estimated)", "(Asia/Shanghai)  in 10 min"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("missing %q in %q", want, out)
+		}
+	}
+	out, err = executeBus(t, response, output.Opts{JQ: "[.nextDeparture.serviceDate, .nextDeparture.arrivalAtMs]"}, args...)
+	if err != nil || strings.TrimSpace(out) != `["2026-12-12",1797092400000]` {
+		t.Fatalf("next trip JSON = %q, err = %v", out, err)
+	}
+}
+
 func TestNextEmptyAndUndatedResults(t *testing.T) {
 	args := []string{"next", "--from", "1", "--to", "2"}
 	out, err := executeBus(t, `{"timeZone":"Asia/Shanghai","nextDeparture":null,"message":"No matching route."}`, output.Opts{}, args...)
