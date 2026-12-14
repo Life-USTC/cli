@@ -203,6 +203,19 @@ life-ustc account client activity --limit 20
 life-ustc community user get <username-or-id>
 ```
 
+### 核对活动提醒
+
+从活动列表复制 Young ID。以下命令先查看订阅，再关闭报名截止提醒。若尚未订阅，第二条命令会新建订阅。
+
+```bash
+life-ustc workspace young-event-subscription get "$young_id"
+life-ustc workspace young-event-subscription set "$young_id" --subscribed true --remind-deadline false
+```
+
+新订阅默认开启报名、截止和开始提醒。修改已有订阅时，未指定的提醒保持原设置。
+
+取消订阅会停用全部提醒。开发版会显示 `Inactive`。脚本请先判断 `.subscribed`，它为 `false` 时，查询返回的三个提醒值是下次订阅的默认值。保存结果无法确认时，请在同一服务器用 `get` 核对后再决定是否重试。
+
 ### 按课程号核对教学班
 
 开发版可用 `--code` 保留课程号开头的零。先预览，再按班级选择。下面两个命令只查询，不会更改订阅。`17` 是学期的内部编号，省略 `--semester-id` 时按当前学期查找。

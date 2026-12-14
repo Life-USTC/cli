@@ -100,6 +100,10 @@ func readModel[T any](resp *http.Response, err error, raw *json.RawMessage) (*T,
 		validate = checkDescriptionUpdate
 	case *openapi.WorkspaceLinkPinResponseSchema:
 		validate = checkLinkPinStatus
+	case *openapi.YoungEventSubscriptionStateSchema:
+		validate = requiredBooleans("subscribed", "remindSignup", "remindDeadline", "remindStart")
+	case *openapi.YoungOrganizerSubscriptionStateSchema:
+		validate = requiredBooleans("subscribed")
 	}
 	if validate == nil && raw == nil {
 		return coreserver.ReadJSONResponse[T](resp, err)
@@ -121,6 +125,25 @@ func readModel[T any](resp *http.Response, err error, raw *json.RawMessage) (*T,
 		*raw = *doc
 	}
 	return &model, nil
+}
+
+// A missing or null flag must not become a confirmed false in the Go model.
+func requiredBooleans(names ...string) func([]byte) error {
+	return func(doc []byte) error {
+		var fields map[string]json.RawMessage
+		if err := json.Unmarshal(doc, &fields); err != nil {
+			return err
+		}
+		for _, name := range names {
+			switch string(fields[name]) {
+			case "true", "false":
+				continue
+			default:
+				return errors.New("missing or invalid " + name)
+			}
+		}
+		return nil
+	}
 }
 
 // A successful pin response explicitly returns error: null. A missing field

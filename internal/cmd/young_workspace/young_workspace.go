@@ -80,6 +80,7 @@ func newEventSubscriptionGet() *cobra.Command {
 		Use:     "get <young-id>",
 		Aliases: []string{"show"},
 		Short:   "Read one Young event subscription state",
+		Long:    "Check an event subscription and its reminders. If subscribed is false, reminders are inactive. JSON shows the server defaults for a future subscription.",
 		Args:    cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			youngID, err := youngutil.RequireID(args[0], "<young-id>")
@@ -90,11 +91,8 @@ func newEventSubscriptionGet() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			data, err := api.ParseResponse[openapi.YoungEventSubscriptionStateSchema](client.GetApiWorkspaceYoungEventSubscriptionsYoungId(cmd.Context(), youngID))
-			if err != nil {
-				return err
-			}
-			return output.OutputDetail(data, eventSubscriptionFields(), "Young event subscription")
+			state, err := api.ReadTypedResponse[openapi.YoungEventSubscriptionStateSchema](client.GetApiWorkspaceYoungEventSubscriptionsYoungId(cmd.Context(), youngID))
+			return showEventSubscription(state, err, youngID, nil)
 		},
 	}
 }
@@ -104,7 +102,10 @@ func newEventSubscriptionSet() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "set <young-id>",
 		Short: "Set a Young event subscription and reminder flags",
-		Args:  cobra.ExactArgs(1),
+		Long:  "New subscriptions enable all reminders by default. On an existing subscription, omitted reminder flags keep their current values. Unsubscribing turns off all reminders.",
+		Example: "  life-ustc workspace young-event-subscription set \"$young_id\" --subscribed true --remind-deadline false\n" +
+			"  life-ustc workspace young-event-subscription get \"$young_id\"",
+		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			youngID, err := youngutil.RequireID(args[0], "<young-id>")
 			if err != nil {
@@ -143,11 +144,8 @@ func newEventSubscriptionSet() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			data, err := api.ParseResponse[openapi.YoungEventSubscriptionStateSchema](client.PutApiWorkspaceYoungEventSubscriptionsYoungId(cmd.Context(), youngID, body))
-			if err != nil {
-				return err
-			}
-			return output.OutputDetail(data, eventSubscriptionFields(), "Young event subscription")
+			state, err := api.ReadTypedResponse[openapi.YoungEventSubscriptionStateSchema](client.PutApiWorkspaceYoungEventSubscriptionsYoungId(cmd.Context(), youngID, body))
+			return showEventSubscription(state, err, youngID, &body)
 		},
 	}
 	cmd.Flags().StringVar(&subscribed, "subscribed", "", "Subscribe (true) or unsubscribe (false)")
@@ -155,16 +153,6 @@ func newEventSubscriptionSet() *cobra.Command {
 	cmd.Flags().StringVar(&remindDeadline, "remind-deadline", "", "Notify 24 hours before signup closes (true or false)")
 	cmd.Flags().StringVar(&remindStart, "remind-start", "", "Notify one hour before the event starts (true or false)")
 	return cmd
-}
-
-func eventSubscriptionFields() []output.FieldDef {
-	return []output.FieldDef{
-		{Key: "youngId", Label: "Young ID"},
-		{Key: "subscribed", Label: "Subscribed"},
-		{Key: "remindSignup", Label: "Signup reminder"},
-		{Key: "remindDeadline", Label: "Deadline reminder"},
-		{Key: "remindStart", Label: "Start reminder"},
-	}
 }
 
 // NewCmdYoungOrganizerSubscription manages personal Young organizer follows.
@@ -237,11 +225,8 @@ func newOrganizerSubscriptionGet() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			data, err := api.ParseResponse[openapi.YoungOrganizerSubscriptionStateSchema](client.GetApiWorkspaceYoungOrganizerSubscriptionsOrganizerId(cmd.Context(), organizerID))
-			if err != nil {
-				return err
-			}
-			return output.OutputDetail(data, organizerSubscriptionFields(), "Young organizer subscription")
+			state, err := api.ReadTypedResponse[openapi.YoungOrganizerSubscriptionStateSchema](client.GetApiWorkspaceYoungOrganizerSubscriptionsOrganizerId(cmd.Context(), organizerID))
+			return showOrganizerSubscription(state, err, organizerID, nil)
 		},
 	}
 }
@@ -268,22 +253,13 @@ func newOrganizerSubscriptionSet() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			data, err := api.ParseResponse[openapi.YoungOrganizerSubscriptionStateSchema](client.PutApiWorkspaceYoungOrganizerSubscriptionsOrganizerId(cmd.Context(), organizerID, openapi.PutApiWorkspaceYoungOrganizerSubscriptionsOrganizerIdJSONRequestBody{Subscribed: subscribedValue}))
-			if err != nil {
-				return err
-			}
-			return output.OutputDetail(data, organizerSubscriptionFields(), "Young organizer subscription")
+			body := openapi.YoungOrganizerSubscriptionRequestSchema{Subscribed: subscribedValue}
+			state, err := api.ReadTypedResponse[openapi.YoungOrganizerSubscriptionStateSchema](client.PutApiWorkspaceYoungOrganizerSubscriptionsOrganizerId(cmd.Context(), organizerID, body))
+			return showOrganizerSubscription(state, err, organizerID, &body)
 		},
 	}
 	cmd.Flags().StringVar(&subscribed, "subscribed", "", "Follow (true) or unfollow (false)")
 	return cmd
-}
-
-func organizerSubscriptionFields() []output.FieldDef {
-	return []output.FieldDef{
-		{Key: "organizerId", Label: "Organizer ID"},
-		{Key: "subscribed", Label: "Subscribed"},
-	}
 }
 
 // NewCmdYoungNotification manages personal Young activity notifications.
