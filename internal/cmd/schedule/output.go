@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"unicode"
 
 	"github.com/Life-USTC/CLI/internal/cmd/cmdutil"
 	"github.com/Life-USTC/CLI/internal/output"
@@ -120,13 +121,30 @@ func schedulePlace(meeting map[string]any) (place string, idOnly bool) {
 	room, _ := meeting["room"].(map[string]any)
 	for _, key := range []string{"namePrimary", "name", "nameCn", "nameEn", "code"} {
 		if value, ok := room[key].(string); ok && strings.TrimSpace(value) != "" {
-			return strings.TrimSpace(value), false
+			return scheduleVenueLabel(room, strings.TrimSpace(value)), false
 		}
 	}
 	if id := meeting["roomId"]; id != nil {
 		return "Room ID " + output.FormatCellPlain(id), true
 	}
 	return "TBD", false
+}
+
+func scheduleVenueLabel(room map[string]any, label string) string {
+	code, _ := room["code"].(string)
+	code = strings.TrimSpace(code)
+	prefix, isSuffix := strings.CutSuffix(code, label)
+	// Some localized names keep only the room numbers of a longer venue.
+	if !isSuffix || strings.TrimRightFunc(prefix, unicode.IsDigit) != prefix || !strings.ContainsFunc(prefix, unicode.IsLetter) {
+		return label
+	}
+	// Spaces and Han characters in the supplied code mark free-text venues.
+	if strings.ContainsFunc(code, func(r rune) bool {
+		return unicode.IsSpace(r) || unicode.Is(unicode.Han, r)
+	}) {
+		return code
+	}
+	return label
 }
 
 func normalizeScheduleListRow(row map[string]any) {
