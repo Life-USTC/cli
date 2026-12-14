@@ -90,9 +90,16 @@ func renderNext(data *openapi.BusNextDeparturesResponseSchema) {
 	if heading != "" {
 		output.Bold("  " + heading)
 	}
-	line := fmt.Sprintf("  %s  %s → %s  (%s)", trip.ServiceDate.Format(time.DateOnly),
-		stopTime(trip.DepartureTime, trip.DepartureEstimated),
-		stopTime(trip.ArrivalTime, trip.ArrivalEstimated), data.TimeZone)
+	serviceDate := trip.ServiceDate.Format(time.DateOnly)
+	departure := stopTime(trip.DepartureTime, trip.DepartureEstimated)
+	arrival := stopTime(trip.ArrivalTime, trip.ArrivalEstimated)
+	line := fmt.Sprintf("  %s  %s → %s  (%s)", serviceDate, departure, arrival, data.TimeZone)
+	if trip.ArrivalAtMs != nil && trip.ArrivalTime != nil && *trip.ArrivalTime != "" {
+		arrivalTime, err := campusTime("", time.UnixMilli(*trip.ArrivalAtMs))
+		if arrivalDate := arrivalTime.Format(time.DateOnly); err == nil && arrivalDate > serviceDate {
+			line = fmt.Sprintf("  Depart  %s  %s\n  Arrive  %s  %s\n  (%s)", serviceDate, departure, arrivalDate, arrival, data.TimeZone)
+		}
+	}
 	if minutes := trip.MinutesUntilDeparture; minutes != nil {
 		line += fmt.Sprintf("  in %d min", *minutes)
 	}
