@@ -2,6 +2,7 @@ package section
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"fmt"
 	"regexp"
@@ -209,7 +210,7 @@ func newCmdView() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:     "get <jw-id>",
 		Aliases: []string{"show"},
-		Short:   "View section details",
+		Short:   "View section details, exams, and class meetings",
 		Example: "  life-ustc catalog section get 178547 --locale en-us",
 		Args:    cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -259,6 +260,14 @@ func runSectionView(cmd *cobra.Command, id string) error {
 		}
 	}
 
+	if exams := cmdutil.RowsFromAny(m["exams"]); len(exams) > 0 {
+		fmt.Println()
+		output.Bold("  Exams (Shanghai time)")
+		if err := printSectionExams(exams); err != nil {
+			return err
+		}
+	}
+
 	if schedules, ok := m["schedules"].([]any); ok && len(schedules) > 0 {
 		fmt.Println()
 		output.Bold("  Schedules")
@@ -269,6 +278,36 @@ func runSectionView(cmd *cobra.Command, id string) error {
 		return schedule.OutputSectionSchedules(cmdutil.ListResult{Rows: cmdutil.RowsFromAny(schedules)}, lookup)
 	}
 	return nil
+}
+
+func printSectionExams(exams []map[string]any) error {
+	rows := make([]map[string]any, len(exams))
+	for i, exam := range exams {
+		rows[i] = map[string]any{
+			"day":   cmdutil.CampusDay(exam["examDate"]),
+			"time":  cmdutil.CampusTimeRange(exam["startTime"], exam["endTime"]),
+			"rooms": cmp.Or(cmdutil.ExamRooms(exam["examRooms"]), "TBD"),
+			"mode":  exam["examMode"],
+		}
+	}
+	columns := []output.Column{
+		{Header: "Date", Key: "day"},
+		{Header: "Time", Key: "time"},
+		{Header: "Rooms", Key: "rooms"},
+		{Header: "Mode", Key: "mode"},
+	}
+	return output.OutputListWithFallback(exams, rows, columns, 0, 0, func() {
+		for i, row := range rows {
+			if i > 0 {
+				fmt.Println()
+			}
+			output.Bold(fmt.Sprintf("%s  %s", row["day"], row["time"]))
+			fmt.Printf("Rooms: %s\n", row["rooms"])
+			if mode, _ := row["mode"].(string); mode != "" {
+				fmt.Println(mode)
+			}
+		}
+	})
 }
 
 func printSectionTeachers(rows []map[string]any) error {

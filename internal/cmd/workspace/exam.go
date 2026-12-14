@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"net/url"
 	"strconv"
-	"strings"
 
 	"github.com/Life-USTC/client-core/server/openapi"
 	"github.com/spf13/cobra"
@@ -102,15 +101,9 @@ func outputExams(list cmdutil.ListResult) error {
 			"semester": output.Resolve(exam, "section.semester.nameCn"),
 			"mode":     exam["examMode"],
 		}
-		var rooms []string
-		for _, room := range cmdutil.RowsFromAny(exam["examRooms"]) {
-			if name, ok := room["room"].(string); ok && strings.TrimSpace(name) != "" {
-				rooms = append(rooms, strings.TrimSpace(name))
-			}
-		}
-		if len(rooms) > 0 {
+		if rooms := cmdutil.ExamRooms(exam["examRooms"]); rooms != "" {
 			hasRooms = true
-			rows[i]["rooms"] = strings.Join(rooms, ", ")
+			rows[i]["rooms"] = rooms
 		}
 	}
 	columns := []output.Column{
