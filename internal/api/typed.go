@@ -70,7 +70,19 @@ func PresentationData(model any) (any, error) {
 
 // ReadTypedResponse retains the generated model for callers that derive another request.
 func ReadTypedResponse[T any](resp *http.Response, err error) (*T, error) {
-	model, responseErr := readModel[T](resp, requestError(err))
+	return readTypedResponse[T](resp, err, nil)
+}
+
+// ReadTypedDocument also retains the original JSON for commands that need
+// the server's exact wire representation after validating the generated model.
+func ReadTypedDocument[T any](resp *http.Response, err error) (*T, json.RawMessage, error) {
+	var raw json.RawMessage
+	model, err := readTypedResponse[T](resp, err, &raw)
+	return model, raw, err
+}
+
+func readTypedResponse[T any](resp *http.Response, err error, raw *json.RawMessage) (*T, error) {
+	model, responseErr := readModel[T](resp, requestError(err), raw)
 	if err == nil && responseErr != nil && resp != nil && resp.StatusCode >= http.StatusBadRequest {
 		return nil, &ResponseStatusError{StatusCode: resp.StatusCode, err: responseErr}
 	}
@@ -79,7 +91,7 @@ func ReadTypedResponse[T any](resp *http.Response, err error) (*T, error) {
 
 // Some required fields have meaningful zero values. Check their presence on
 // the wire before decoding the generated model.
-func readModel[T any](resp *http.Response, err error) (*T, error) {
+func readModel[T any](resp *http.Response, err error, raw *json.RawMessage) (*T, error) {
 	var validate func([]byte) error
 	switch any((*T)(nil)).(type) {
 	case *openapi.BusPreferenceResponseSchema:
@@ -88,19 +100,25 @@ func readModel[T any](resp *http.Response, err error) (*T, error) {
 		validate = checkDescriptionUpdate
 	case *openapi.WorkspaceLinkPinResponseSchema:
 		validate = checkLinkPinStatus
-	default:
+	}
+	if validate == nil && raw == nil {
 		return coreserver.ReadJSONResponse[T](resp, err)
 	}
 	doc, err := coreserver.ReadJSONResponse[json.RawMessage](resp, err)
 	if err != nil {
 		return nil, err
 	}
-	if err := validate(*doc); err != nil {
-		return nil, err
+	if validate != nil {
+		if err := validate(*doc); err != nil {
+			return nil, err
+		}
 	}
 	var model T
 	if err := json.Unmarshal(*doc, &model); err != nil {
 		return nil, err
+	}
+	if raw != nil {
+		*raw = *doc
 	}
 	return &model, nil
 }

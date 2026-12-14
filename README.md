@@ -295,6 +295,8 @@ id=$(life-ustc workspace todo create --title "归还图书" --due 2027-01-08T18:
 
 `workspace todo list` 默认列出全部符合筛选条件的待办。只看第二页可用 `life-ustc workspace todo list --pending --limit 20 --page 2`。指定 `--sort` 后，先对所有匹配的待办排序，再取指定页。脚本可从 `.todos` 读取当前结果，`.counts` 是全部待办的统计。
 
+开发版支持 `life-ustc workspace todo get "$id"`。从列表复制待办 ID 或使用创建命令返回的 ID，即可单独查看这条待办的备注和截止时间，无需下载整个列表。`--json` 直接返回单条待办，`--jq '.content'` 提取备注。若无法查看，请确认当前账号，并在列表中核对 ID。发布版 `v0.3.0` 仍需通过列表查看待办。
+
 开发版的 `workspace todo update` 只修改指定的字段。用 `life-ustc workspace todo update "$id" --clear-due` 移除截止时间，或用 `--clear-content` 清空描述。两者可以一起使用。更新时，`--due` 和 `--content` 不能留空，也不能与各自的清空选项一起使用。发布版 `v0.3.0` 不支持这两个清空选项。
 
 开发版用 `--completed` 标记完成，用 `--completed=false` 或 `--not-completed` 恢复为未完成。省略这两个选项会保留原来的状态，`--not-completed=false` 也不会改变状态。如果服务器未确认同一条待办，命令会提示先核对列表再重试。
