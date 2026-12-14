@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 
@@ -236,17 +237,38 @@ func outputCalendarEvents(server string, list cmdutil.ListResult) error {
 
 func calendarEventURL(server string, event map[string]any) string {
 	link, _ := event["url"].(string)
-	if event["type"] != "todo_due" || link != "/workspace/todos" {
-		return link
-	}
 	target := cmdutil.AsMap(event["target"])
 	id, _ := target["id"].(string)
-	if target["kind"] != "todo" || strings.TrimSpace(id) == "" {
+	if strings.TrimSpace(id) == "" {
 		return link
 	}
-	// Match the Web calendar. Only add the private selection to our own
-	// workspace's fragment, leaving the HTTP request and API URL unchanged.
-	return strings.TrimRight(server, "/") + link + "#todo=" + url.QueryEscape(id)
+	var path, separator, key string
+	switch {
+	case event["type"] == "todo_due" && target["kind"] == "todo":
+		path, separator, key = "/workspace/todos", "#", "todo"
+	case event["type"] == "homework_due" && target["kind"] == "homework":
+		// Presentation rows contain the decoded JSON number from the typed SDK.
+		sectionJWID, _ := event["sectionJwId"].(float64)
+		idNumber := int64(sectionJWID)
+		if idNumber <= 0 || float64(idNumber) != sectionJWID {
+			return link
+		}
+		path = "/catalog/sections/" + strconv.FormatInt(idNumber, 10)
+		separator, key = "?", "homeworkId"
+	default:
+		return link
+	}
+	// Older servers publish a Todo target with the bare workspace path.
+	// Both forms keep the private selection in the fragment.
+	if link != path || key != "todo" {
+		actualPath, selection, _ := strings.Cut(link, separator)
+		fields, err := url.ParseQuery(selection)
+		values := fields[key]
+		if actualPath != path || err != nil || len(fields) != 1 || len(values) != 1 || values[0] != id {
+			return link
+		}
+	}
+	return strings.TrimRight(server, "/") + path + separator + key + "=" + url.QueryEscape(id)
 }
 
 func calendarEventLabel(value any) string {
