@@ -144,6 +144,8 @@ life-ustc catalog course get 143129 --locale en-us
 life-ustc catalog teacher -s 张 --limit 5 --locale zh-cn
 ```
 
+课程、教学班或教师详情查不到时，终端会提示对应的 `list --search` 命令。用已知的名称或编号重新查找，再从结果选择正确条目。查教学班时同时核对班号和学期。
+
 ### 查上课日期和教室
 
 在公共课表和订阅课表里，`Section JW ID` 是教学班的教务编号。用它可以打开教学班详情或查看整学期的课表。`Meeting ID` 只标识其中一次课。只知道班号时，建议加日期范围，以免查到往年同班号的课程。`--section-id` 和 `--room-id` 使用内部编号。
