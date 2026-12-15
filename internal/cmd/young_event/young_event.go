@@ -428,6 +428,20 @@ func runDateView(cmd *cobra.Command, view youngutil.DateView, anchor string, opt
 	if err != nil {
 		return err
 	}
+	if !output.IsJSON() {
+		dates := dateFrom
+		if dateTo != dateFrom {
+			dates += " – " + dateTo
+		}
+		basis := "Activity"
+		if query.TimeBasis == young.Registration {
+			basis = "Signup"
+		}
+		output.WrappedKV([]output.KVPair{
+			{Key: "Dates", Value: dates},
+			{Key: "Time basis", Value: basis},
+		}, "Young calendar")
+	}
 	return outputEventList(data, opts.timeBasis, unknownDateCommand(query))
 }
 

@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/Life-USTC/CLI/internal/api"
 	"github.com/Life-USTC/CLI/internal/cmd/youngutil"
@@ -84,6 +85,49 @@ func TestDateViewUnknownDateHintPreservesFilters(t *testing.T) {
 	want := "Unknown-date activities: life-ustc catalog young-event list --date-unknown true --active 'false' --category 'Science & Tech' --module '智' --activity-level '校级' --search 'freshmen'\\''s fair' --organizer-id 'org/科大+1' --time-basis 'registration'\n"
 	if !strings.Contains(got.Output, want) {
 		t.Fatalf("output = %s\nwant hint = %s", got.Output, want)
+	}
+}
+
+func TestRelativeDateViewsDisplayTheirShanghaiScope(t *testing.T) {
+	t.Setenv("LIFE_USTC_CONFIG_DIR", t.TempDir())
+	originalClock := timeNow
+	t.Cleanup(func() { timeNow = originalClock })
+	timeNow = func() time.Time { return time.Date(2026, 12, 31, 16, 8, 0, 0, time.UTC) }
+
+	for _, tc := range []struct {
+		view, from, to, basis, label, dates string
+	}{
+		{"day", "2027-01-01", "2027-01-01", "activity", "Activity", "2027-01-01"},
+		{"week", "2026-12-28", "2027-01-03", "registration", "Signup", "2026-12-28 – 2027-01-03"},
+		{"month", "2027-01-01", "2027-01-31", "activity", "Activity", "2027-01-01 – 2027-01-31"},
+	} {
+		t.Run(tc.view, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				query := r.URL.Query()
+				if r.Method != http.MethodGet || r.URL.Path != "/api/catalog/young-events" ||
+					query.Get("dateFrom") != tc.from || query.Get("dateTo") != tc.to || query.Get("timeBasis") != tc.basis {
+					t.Errorf("unexpected request %s %s", r.Method, r.URL)
+				}
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = io.WriteString(w, `{"data":[],"pagination":{"page":1,"pageSize":100,"total":0,"totalPages":1}}`)
+			}))
+			defer server.Close()
+			input := specification.Input{ServerURL: server.URL, Arguments: []string{"date", tc.view, "--time-basis", tc.basis}}
+			got := specification.Execute(t, NewCmdYoungEvent(), input)
+			if got.Err != nil {
+				t.Fatal(got.Err)
+			}
+			for _, want := range []string{"Young calendar\n", "Dates:", "Time basis:", tc.dates, tc.label, "No results found"} {
+				if !strings.Contains(got.Output, want) {
+					t.Errorf("missing %q in %s", want, got.Output)
+				}
+			}
+			input.Format = "json"
+			machine := specification.Execute(t, NewCmdYoungEvent(), input)
+			if machine.Err != nil || !json.Valid([]byte(machine.Output)) || strings.Contains(machine.Output, "Young calendar") {
+				t.Fatalf("structured output changed: %+v", machine)
+			}
+		})
 	}
 }
 
