@@ -54,7 +54,7 @@ func TestInvalidRowStopsInteractiveMutations(t *testing.T) {
 			_, _ = io.WriteString(w, `{"todos":[{"id":"2","title":"Read"},{"id":"other","title":"Write"}]}`)
 			return
 		}
-		_, _ = io.WriteString(w, `{"data":[{"id":"one","title":"Read","filename":"notes.txt","completionRequired":true}],"pagination":{"page":1,"total":1,"totalPages":1}}`)
+		_, _ = io.WriteString(w, `{"data":[{"id":"one","title":"Read","filename":"notes.txt","completionRequired":true}],"pagination":{"page":1,"pageSize":`+r.URL.Query().Get("pageSize")+`,"total":1,"totalPages":1}}`)
 	}))
 	defer server.Close()
 	saveTestCredentials(t, server.URL)

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -115,6 +116,69 @@ func TestExamFiltersUseInclusiveShanghaiDaysBeforeRequest(t *testing.T) {
 
 func TestSpecExamReadsEveryPageAndPreservesTotal(t *testing.T) {
 	t.Run("exam.cli-complete-list", func(t *testing.T) { specification.Run(t, acceptanceAdapter) })
+}
+
+func TestExamDistinguishesIncompleteResponseFromAnEmptyPage(t *testing.T) {
+	const empty = `{"data":[],"pagination":{"page":1,"pageSize":100,"total":0,"totalPages":1}}`
+	for _, tc := range []struct {
+		name string
+		body string
+		args []string
+		fail bool
+	}{
+		{name: "missing result list", body: `{"pagination":{"page":1,"pageSize":100,"total":0,"totalPages":1}}`, fail: true},
+		{name: "missing pagination", body: `{"data":[]}`, fail: true},
+		{name: "missing zero total", body: `{"data":[],"pagination":{"page":1,"pageSize":100,"totalPages":1}}`, fail: true},
+		{name: "null result list", body: `{"data":null,"pagination":{"page":1,"pageSize":100,"total":0,"totalPages":1}}`, fail: true},
+		{name: "wrong explicit page", body: empty, args: []string{"--page", "2"}, fail: true},
+		{name: "wrong page with limit only", body: `{"data":[],"pagination":{"page":2,"pageSize":5,"total":0,"totalPages":1}}`, args: []string{"--limit", "5"}, fail: true},
+		{name: "empty page with advertised results", body: `{"data":[],"pagination":{"page":1,"pageSize":5,"total":1,"totalPages":1}}`, args: []string{"--limit", "5"}, fail: true},
+		{name: "impossible total", body: `{"data":[{"id":1}],"pagination":{"page":1,"pageSize":1,"total":3,"totalPages":2}}`, args: []string{"--limit", "1"}, fail: true},
+		{name: "excess page size", body: `{"data":[],"pagination":{"page":1,"pageSize":6,"total":0,"totalPages":1}}`, args: []string{"--limit", "5"}, fail: true},
+		{name: "valid empty page", body: empty},
+		{name: "valid exhausted page", body: `{"data":[],"pagination":{"page":3,"pageSize":1,"total":2,"totalPages":2}}`, args: []string{"--page", "3", "--limit", "1"}},
+		{name: "valid short page", body: `{"data":[{"id":1}],"pagination":{"page":1,"pageSize":5,"total":2,"totalPages":2}}`, args: []string{"--limit", "5"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("LIFE_USTC_CONFIG_DIR", t.TempDir())
+			var requests atomic.Int32
+			s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				requests.Add(1)
+				if r.Method != http.MethodGet || r.URL.Path != "/api/workspace/exams" || r.Header.Get("Authorization") != "Bearer fixture" {
+					t.Errorf("expected one read of the exam endpoint, got %s %s", r.Method, r.URL.Path)
+				}
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = fmt.Fprint(w, tc.body)
+			}))
+			defer s.Close()
+			if err := config.SaveCredentials(s.URL, &config.Credential{
+				AccessToken: "fixture", ExpiresAt: float64(time.Now().Add(time.Hour).Unix()),
+			}); err != nil {
+				t.Fatal(err)
+			}
+			for _, format := range []string{"table", "json"} {
+				got := specification.Execute(t, newCmdExam(), specification.Input{ServerURL: s.URL, Arguments: tc.args, Format: format})
+				if tc.fail && (got.Err == nil || got.Output != "") {
+					t.Errorf("%s accepted an incomplete result: output=%q, error=%v", format, got.Output, got.Err)
+				}
+				if !tc.fail && (got.Err != nil || got.Output == "") {
+					t.Errorf("%s rejected a valid empty result: output=%q, error=%v", format, got.Output, got.Err)
+				}
+				if !tc.fail && format == "json" {
+					var want, actual struct {
+						Data       []struct{ ID int }
+						Pagination map[string]int
+					}
+					if json.Unmarshal([]byte(tc.body), &want) != nil || json.Unmarshal([]byte(got.Output), &actual) != nil || !reflect.DeepEqual(want, actual) {
+						t.Errorf("valid empty response changed: got %s, want %s", got.Output, tc.body)
+					}
+				}
+			}
+			if requests.Load() != 2 {
+				t.Errorf("expected one lookup for each format, got %d requests", requests.Load())
+			}
+		})
+	}
 }
 
 func TestWorkspaceExamLocaleIsPreservedAcrossPages(t *testing.T) {

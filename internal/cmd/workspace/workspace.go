@@ -106,3 +106,30 @@ func workspacePageParams(cmd *cobra.Command, page, limit int) (url.Values, error
 	}
 	return youngutil.PageParams(page, limit)
 }
+
+type workspacePagination struct {
+	Page       int `json:"page"`
+	PageSize   int `json:"pageSize"`
+	Total      int `json:"total"`
+	TotalPages int `json:"totalPages"`
+}
+
+func validWorkspacePage(p workspacePagination, count int, number int64, limit *int64) bool {
+	if int64(p.Page) != number || p.PageSize > 100 || count > p.PageSize ||
+		(limit != nil && int64(p.PageSize) > *limit) {
+		return false
+	}
+	if p.Total == 0 {
+		return count == 0 && (p.TotalPages == 0 || p.TotalPages == 1)
+	}
+	if p.TotalPages < 1 || p.TotalPages > 100_000 || p.Total < p.TotalPages || p.Total > p.TotalPages*p.PageSize {
+		return false
+	}
+	if p.Page > p.TotalPages {
+		return count == 0
+	}
+	// Short pages are supported. Each other page must be able to hold
+	// between one and pageSize rows, and the collector checks the final total.
+	others, remaining := p.TotalPages-1, p.Total-count
+	return count > 0 && remaining >= others && remaining <= others*p.PageSize
+}
