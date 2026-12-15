@@ -22,7 +22,7 @@ func NewCmdYoungEventSubscription() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:     "young-event-subscription <command>",
 		Aliases: []string{"young-event-subscriptions"},
-		Short:   "Manage Young event subscriptions",
+		Short:   "Manage Young activity favorites",
 		Args:    cobra.NoArgs,
 	}
 	cmd.AddCommand(newEventSubscriptionList(), newEventSubscriptionGet(), newEventSubscriptionSet())
@@ -34,7 +34,7 @@ func newEventSubscriptionList() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:     "list",
 		Aliases: []string{"ls"},
-		Short:   "List your Young event subscriptions",
+		Short:   "List your favorite Young activities",
 		Args:    cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			params, err := listParams(page, limit)
@@ -75,7 +75,7 @@ func newEventSubscriptionList() *cobra.Command {
 		},
 	}
 	cmd.Flags().IntVarP(&page, "page", "p", 0, "Page number")
-	cmd.Flags().IntVarP(&limit, "limit", "L", 0, "Number of subscriptions per page")
+	cmd.Flags().IntVarP(&limit, "limit", "L", 0, "Number of favorites per page")
 	return cmd
 }
 
@@ -83,8 +83,8 @@ func newEventSubscriptionGet() *cobra.Command {
 	return &cobra.Command{
 		Use:     "get <young-id>",
 		Aliases: []string{"show"},
-		Short:   "Read one Young event subscription state",
-		Long:    "Check an event subscription and its reminders. If subscribed is false, reminders are inactive. JSON shows the server defaults for a future subscription.",
+		Short:   "Check whether a Young activity is in your favorites",
+		Long:    "Check an activity favorite and its reminders. When the activity is removed, reminders are inactive. The JSON field subscribed reports whether the activity is in your favorites.",
 		Args:    cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			youngID, err := youngutil.RequireID(args[0], "<young-id>")
@@ -105,8 +105,8 @@ func newEventSubscriptionSet() *cobra.Command {
 	var subscribed, remindSignup, remindDeadline, remindStart string
 	cmd := &cobra.Command{
 		Use:   "set <young-id>",
-		Short: "Set a Young event subscription and reminder flags",
-		Long:  "New subscriptions enable all reminders by default. On an existing subscription, omitted reminder flags keep their current values. Unsubscribing turns off all reminders.",
+		Short: "Favorite or remove a Young activity and set reminders",
+		Long:  "New favorites enable all reminders by default. For an existing favorite, omitted reminder flags keep their current values. Removing the activity turns off all reminders.",
 		Example: "  life-ustc workspace young-event-subscription set \"$young_id\" --subscribed true --remind-deadline false\n" +
 			"  life-ustc workspace young-event-subscription get \"$young_id\"",
 		Args: cobra.ExactArgs(1),
@@ -152,7 +152,7 @@ func newEventSubscriptionSet() *cobra.Command {
 			return showEventSubscription(state, err, youngID, &body)
 		},
 	}
-	cmd.Flags().StringVar(&subscribed, "subscribed", "", "Subscribe (true) or unsubscribe (false)")
+	cmd.Flags().StringVar(&subscribed, "subscribed", "", "Favorite the activity (true) or remove it (false)")
 	cmd.Flags().StringVar(&remindSignup, "remind-signup", "", "Notify when signup opens (true or false)")
 	cmd.Flags().StringVar(&remindDeadline, "remind-deadline", "", "Notify 24 hours before signup closes (true or false)")
 	cmd.Flags().StringVar(&remindStart, "remind-start", "", "Notify one hour before the event starts (true or false)")
@@ -164,7 +164,7 @@ func NewCmdYoungOrganizerSubscription() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:     "young-organizer-subscription <command>",
 		Aliases: []string{"young-organizer-subscriptions"},
-		Short:   "Manage Young organizer subscriptions",
+		Short:   "Manage Young organizer favorites",
 		Args:    cobra.NoArgs,
 	}
 	cmd.AddCommand(newOrganizerSubscriptionList(), newOrganizerSubscriptionGet(), newOrganizerSubscriptionSet())
@@ -176,7 +176,7 @@ func newOrganizerSubscriptionList() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:     "list",
 		Aliases: []string{"ls"},
-		Short:   "List your Young organizer subscriptions",
+		Short:   "List your favorite Young organizers",
 		Args:    cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			params, err := listParams(page, limit)
@@ -203,18 +203,18 @@ func newOrganizerSubscriptionList() *cobra.Command {
 			}
 			list := subscriptionListWithTimeZone(data)
 			return youngutil.OutputNamedList(list, "Organizer ID", []output.Column{
-				{Header: "Followed", Key: "followed"},
+				{Header: "Favorited", Key: "favorited"},
 			}, func(row map[string]any) map[string]any {
 				return map[string]any{
-					"name":     output.Resolve(row, "organizer.name"),
-					"id":       row["organizerId"],
-					"followed": campusTime(row["createdAt"]),
+					"name":      output.Resolve(row, "organizer.name"),
+					"id":        row["organizerId"],
+					"favorited": campusTime(row["createdAt"]),
 				}
 			})
 		},
 	}
 	cmd.Flags().IntVarP(&page, "page", "p", 0, "Page number")
-	cmd.Flags().IntVarP(&limit, "limit", "L", 0, "Number of subscriptions per page")
+	cmd.Flags().IntVarP(&limit, "limit", "L", 0, "Number of favorites per page")
 	return cmd
 }
 
@@ -222,7 +222,7 @@ func newOrganizerSubscriptionGet() *cobra.Command {
 	return &cobra.Command{
 		Use:     "get <organizer-id>",
 		Aliases: []string{"show"},
-		Short:   "Read one Young organizer subscription state",
+		Short:   "Check whether a Young organizer is in your favorites",
 		Args:    cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			organizerID, err := youngutil.RequireID(args[0], "<organizer-id>")
@@ -243,7 +243,7 @@ func newOrganizerSubscriptionSet() *cobra.Command {
 	var subscribed string
 	cmd := &cobra.Command{
 		Use:   "set <organizer-id>",
-		Short: "Set a Young organizer subscription",
+		Short: "Favorite or remove a Young organizer",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			organizerID, err := youngutil.RequireID(args[0], "<organizer-id>")
@@ -266,7 +266,7 @@ func newOrganizerSubscriptionSet() *cobra.Command {
 			return showOrganizerSubscription(state, err, organizerID, &body)
 		},
 	}
-	cmd.Flags().StringVar(&subscribed, "subscribed", "", "Follow (true) or unfollow (false)")
+	cmd.Flags().StringVar(&subscribed, "subscribed", "", "Favorite the organizer (true) or remove it (false)")
 	return cmd
 }
 

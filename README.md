@@ -207,20 +207,22 @@ life-ustc community user get <username-or-id>
 
 ### 核对活动提醒
 
-从活动列表复制 Young ID。以下命令先查看订阅，再关闭报名截止提醒。若尚未订阅，第二条命令会新建订阅。
+从活动列表复制 Young ID。以下命令先查看收藏状态，再关闭报名截止提醒。若尚未收藏，第二条命令会把活动加入收藏。
 
 ```bash
 life-ustc workspace young-event-subscription get "$young_id"
 life-ustc workspace young-event-subscription set "$young_id" --subscribed true --remind-deadline false
 ```
 
-新订阅默认开启报名、截止和开始提醒。修改已有订阅时，未指定的提醒保持原设置。
+新收藏的活动默认开启报名、截止和开始提醒。修改已有收藏时，未指定的提醒保持原设置。
 
-取消订阅会停用全部提醒。开发版会显示 `Inactive`。脚本请先判断 `.subscribed`，它为 `false` 时，查询返回的三个提醒值是下次订阅的默认值。保存结果无法确认时，请在同一服务器用 `get` 核对后再决定是否重试。
+取消收藏会停用该活动的全部提醒。开发版会显示 `Inactive`。脚本请先判断 `.subscribed`，它为 `false` 时，查询返回的三个提醒值是下次收藏的默认值。保存结果无法确认时，请在同一服务器用 `get` 核对后再决定是否重试。
+
+在支持主办方收藏的服务器上，从主办方目录复制完整的 `Organizer ID`。用 `life-ustc workspace young-organizer-subscription set "$organizer_id" --subscribed true` 收藏，用同一命令传 `--subscribed false` 取消收藏。现有命令和 `.subscribed` 字段照常使用。
 
 ### 按课程号核对教学班
 
-开发版可用 `--code` 保留课程号开头的零。先预览，再按班级选择。下面两个命令只查询，不会更改订阅。`17` 是学期的内部编号，省略 `--semester-id` 时按当前学期查找。
+开发版可用 `--code` 保留课程号开头的零。先预览，再按班级选择。下面两个命令只查询，不会更改收藏。`17` 是学期的内部编号，省略 `--semester-id` 时按当前学期查找。
 
 ```bash
 life-ustc workspace subscription preview --code 022063 --semester-id 17
@@ -233,7 +235,7 @@ life-ustc workspace subscription preview 001101.02 --semester-id 17
 
 发布版 `v0.3.0` 没有 `--code`，其 `import` 也会把纯数字当作内部编号。请先用包含小数点后班号的完整代码预览，再按预览中的 `ID` 添加或移除。
 
-开发版的 `life-ustc workspace subscription list` 只显示订阅信息和查看日历链接的命令。用列表中的 `JW ID` 修改身份，编号必须是 `1` 到 `2147483647` 之间的十进制数字。如果无法确认保存结果，请先在同一服务器上重新查看列表，核对身份后再决定是否重试。
+开发版的 `life-ustc workspace subscription list` 只显示班级收藏和查看日历链接的命令。用列表中的 `JW ID` 修改身份，编号必须是 `1` 到 `2147483647` 之间的十进制数字。如果无法确认保存结果，请先在同一服务器上重新查看列表，核对身份后再决定是否重试。
 
 发布版 `v0.3.0` 的普通列表和两个版本的完整 JSON 都可能含私人 iCal 链接。只想分享班号和身份时，可用 `life-ustc workspace subscription list --jq '.subscription.sections[] | {code, kind}'`。
 

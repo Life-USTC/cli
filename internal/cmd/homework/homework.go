@@ -229,7 +229,7 @@ func promptSubscribedSectionID(cmd *cobra.Command) (string, error) {
 		return "", err
 	}
 	if len(sections) == 0 {
-		output.Panel("Select section", "No subscribed sections were found.", "Enter a section ID manually.")
+		output.Panel("Select section", "No favorite sections were found.", "Enter a section ID manually.")
 		id, err := cmdutil.PromptText("Section ID")
 		if err == nil && id == "" {
 			return "", cmdutil.ErrPromptCancelled
@@ -268,7 +268,7 @@ func loadSubscribedSections(cmd *cobra.Command) ([]map[string]any, error) {
 
 	data, err = fetchAllHomeworks(cmd.Context(), c, nil, nil)
 	if err != nil {
-		return nil, fmt.Errorf("could not load subscribed sections: %w", err)
+		return nil, fmt.Errorf("could not load favorite sections: %w", err)
 	}
 	rows := cmdutil.NewListResult(data, "data").Rows
 	seen := map[string]bool{}
@@ -303,8 +303,8 @@ func NewCmdMyHomework() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "homework [command]",
 		Short: "View and manage your homeworks",
-		Long:  "List your assigned homeworks and mark them as complete.\nWhen no --section-id is given, aggregates homework from all your subscribed sections.",
-		Example: `  # List all your homeworks (from subscribed sections)
+		Long:  "List your assigned homeworks and mark them as complete.\nWhen no --section-id is given, aggregates homework from all your favorite sections.",
+		Example: `  # List all your homeworks (from favorite sections)
   life-ustc workspace homework
 
   # Show only pending homeworks

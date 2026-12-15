@@ -127,8 +127,8 @@ func NewCmdWorkspaceSchedule() *cobra.Command {
 	var startFrom, startTo string
 	cmd := &cobra.Command{
 		Use:   "schedule",
-		Short: "List schedules from your subscribed sections",
-		Long:  "List class meetings from your subscribed sections. Filter by day or class start time.\n" + scheduleHelp,
+		Short: "List schedules from your favorite sections",
+		Long:  "List class meetings from your favorite sections. Filter by day or class start time.\n" + scheduleHelp,
 		Example: `  life-ustc workspace schedule --date-from 2026-12-14 --date-to 2026-12-20
   life-ustc workspace schedule --weekday 1 --start-from 08:00 --start-to 11:59`,
 		Args: cobra.NoArgs,
