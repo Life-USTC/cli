@@ -42,6 +42,44 @@ func TestReadTypedDocumentRetainsOnlyValidatedJSON(t *testing.T) {
 	}
 }
 
+func TestTypedPageRequiresWireListAndCounts(t *testing.T) {
+	const complete = `{"data": [ ], "pagination":{"page":1,"pageSize":20,"total":0,"totalPages":1}}`
+	const missingCount = `{"data":[],"pagination":{"page":1,"pageSize":20,"totalPages":1}}`
+	for _, tc := range []struct {
+		name string
+		read func(*http.Response, error) (any, error)
+	}{
+		{"exams", ParseResponse[openapi.SubscribedExamsResponseSchema]},
+		{"calendar", ParseResponse[openapi.PersonalCalendarPageSchema]},
+		{"class homework", ParseResponse[openapi.HomeworksListResponseSchema]},
+		{"subscribed homework", ParseResponse[openapi.SubscribedHomeworksResponseSchema]},
+		{"comments", ParseResponse[openapi.CommentsListResponseSchema]},
+		{"uploads", ParseResponse[openapi.UploadsListResponseSchema]},
+		{"Young activities", ParseResponse[openapi.PaginatedYoungEventResponseSchema]},
+		{"Young organizers", ParseResponse[openapi.PaginatedYoungOrganizerResponseSchema]},
+		{"Young event subscriptions", ParseResponse[openapi.YoungEventSubscriptionListSchema]},
+		{"Young organizer subscriptions", ParseResponse[openapi.YoungOrganizerSubscriptionListSchema]},
+		{"Young notifications", ParseResponse[openapi.YoungNotificationListSchema]},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			for _, body := range []string{complete, missingCount} {
+				resp := &http.Response{
+					StatusCode: http.StatusOK,
+					Header:     http.Header{"Content-Type": {"application/json"}},
+					Body:       io.NopCloser(strings.NewReader(body)),
+				}
+				data, err := tc.read(resp, nil)
+				if body == complete && (err != nil || data == nil) {
+					t.Errorf("valid empty page was lost: %v, %v", data, err)
+				}
+				if body == missingCount && (err == nil || data != nil) {
+					t.Errorf("response without a total returned data: %v, %v", data, err)
+				}
+			}
+		})
+	}
+}
+
 func TestAuthTransportRetriesWithFreshBody(t *testing.T) {
 	t.Setenv("LIFE_USTC_CONFIG_DIR", t.TempDir())
 

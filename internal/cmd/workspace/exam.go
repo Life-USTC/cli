@@ -171,5 +171,16 @@ func fetchExamPage(ctx context.Context, client *api.TypedClient, query url.Value
 		Page:               paramPage,
 		PageSize:           paramPageSize,
 		Locale:             paramLocale}
-	return api.ParseResponse[openapi.SubscribedExamsResponseSchema](client.WorkspaceExamList(ctx, &params))
+	page, err := api.ReadTypedResponse[openapi.SubscribedExamsResponseSchema](client.WorkspaceExamList(ctx, &params))
+	if err != nil {
+		return nil, err
+	}
+	number := int64(1)
+	if paramPage != nil {
+		number = *paramPage
+	}
+	if int64(page.Pagination.Page) != number {
+		return nil, fmt.Errorf("exam page %d was not returned. Retry the request", number)
+	}
+	return api.PresentationData(page)
 }

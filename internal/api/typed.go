@@ -98,6 +98,18 @@ func readModel[T any](resp *http.Response, err error, raw *json.RawMessage) (*T,
 		validate = coreserver.RequireBusPreferenceFields
 	case *openapi.SubscribedSchedulesResponseSchema:
 		validate = checkSubscribedScheduleList
+	case *openapi.SubscribedExamsResponseSchema,
+		*openapi.PersonalCalendarPageSchema,
+		*openapi.HomeworksListResponseSchema,
+		*openapi.SubscribedHomeworksResponseSchema,
+		*openapi.CommentsListResponseSchema,
+		*openapi.UploadsListResponseSchema,
+		*openapi.PaginatedYoungEventResponseSchema,
+		*openapi.PaginatedYoungOrganizerResponseSchema,
+		*openapi.YoungEventSubscriptionListSchema,
+		*openapi.YoungOrganizerSubscriptionListSchema,
+		*openapi.YoungNotificationListSchema:
+		validate = checkPaginatedList
 	case *openapi.DescriptionUpsertResponseSchema:
 		validate = checkDescriptionUpdate
 	case *openapi.WorkspaceLinkPinResponseSchema:
@@ -139,6 +151,30 @@ func checkSubscribedScheduleList(doc []byte) error {
 	// Older servers represent an empty timetable with an explicit null.
 	if fields.Schedules == nil {
 		return errors.New("incomplete timetable response. Retry")
+	}
+	return nil
+}
+
+func checkPaginatedList(doc []byte) error {
+	var fields struct {
+		Data       json.RawMessage `json:"data"`
+		Pagination struct {
+			Page       *int `json:"page"`
+			PageSize   *int `json:"pageSize"`
+			Total      *int `json:"total"`
+			TotalPages *int `json:"totalPages"`
+		} `json:"pagination"`
+	}
+	if err := json.Unmarshal(doc, &fields); err != nil {
+		return err
+	}
+	p := fields.Pagination
+	// An empty array and zero totals are meaningful. Decoding the typed
+	// models first would make missing counts indistinguishable from zeros.
+	if len(fields.Data) == 0 || fields.Data[0] != '[' ||
+		p.Page == nil || *p.Page < 1 || p.PageSize == nil || *p.PageSize < 1 ||
+		p.Total == nil || *p.Total < 0 || p.TotalPages == nil || *p.TotalPages < 0 {
+		return errors.New("incomplete paginated response. Retry the request")
 	}
 	return nil
 }

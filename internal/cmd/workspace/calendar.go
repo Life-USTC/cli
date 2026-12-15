@@ -2,7 +2,6 @@ package workspace
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"net/url"
 	"strconv"
@@ -141,7 +140,7 @@ func (r *calendarReader) fetch(ctx context.Context, query url.Values) (any, erro
 		DateFrom: cmdutil.StringPtrIfSet(query.Get("dateFrom")),
 		DateTo:   cmdutil.StringPtrIfSet(query.Get("dateTo")),
 	}
-	page, raw, err := api.ReadTypedDocument[openapi.PersonalCalendarPageSchema](r.client.GetApiWorkspaceCalendarEvents(ctx, &params))
+	page, err := api.ReadTypedResponse[openapi.PersonalCalendarPageSchema](r.client.GetApiWorkspaceCalendarEvents(ctx, &params))
 	if err != nil {
 		return nil, fmt.Errorf("could not read calendar: %w", api.SafeResponseError(err))
 	}
@@ -149,26 +148,21 @@ func (r *calendarReader) fetch(ctx context.Context, query url.Values) (any, erro
 	if paramPage != nil {
 		number = *paramPage
 	}
-	if !r.accept(page, raw, number, paramPageSize) {
+	if !r.accept(page, number, paramPageSize) {
 		return nil, fmt.Errorf("calendar page %d is incomplete or has changed. Retry the request", number)
 	}
 	return api.PresentationData(page)
 }
 
-func (r *calendarReader) accept(page *openapi.PersonalCalendarPageSchema, raw json.RawMessage, number int64, limit *int64) bool {
+func (r *calendarReader) accept(page *openapi.PersonalCalendarPageSchema, number int64, limit *int64) bool {
 	p, count := page.Pagination, len(page.Data)
-	if page.Data == nil || int64(p.Page) != number || p.PageSize < 1 || p.PageSize > 100 || count > p.PageSize ||
+	if int64(p.Page) != number || p.PageSize > 100 || count > p.PageSize ||
 		(limit != nil && int64(p.PageSize) > *limit) || (r.pageSize != 0 && p.PageSize != r.pageSize) {
 		return false
 	}
 	r.pageSize = p.PageSize
 	if p.Total == 0 {
-		// Missing counts also decode as zero. Only accept an explicitly empty result.
-		var fields struct {
-			Pagination struct{ Total, TotalPages *int }
-		}
-		return count == 0 && (p.TotalPages == 0 || p.TotalPages == 1) && json.Unmarshal(raw, &fields) == nil &&
-			fields.Pagination.Total != nil && fields.Pagination.TotalPages != nil
+		return count == 0 && (p.TotalPages == 0 || p.TotalPages == 1)
 	}
 	if p.TotalPages < 1 || p.TotalPages > 100_000 || p.Total < p.TotalPages || p.Total > p.TotalPages*p.PageSize {
 		return false
