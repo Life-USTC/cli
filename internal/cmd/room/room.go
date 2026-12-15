@@ -3,9 +3,10 @@ package room
 import (
 	"context"
 	"fmt"
-	"github.com/Life-USTC/client-core/server/openapi"
+	"net/url"
 	"strings"
 
+	"github.com/Life-USTC/client-core/server/openapi"
 	"github.com/spf13/cobra"
 
 	"github.com/Life-USTC/CLI/internal/api"
@@ -46,14 +47,24 @@ func newCmdMap() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			return output.OutputDetail(data, []output.FieldDef{
+			if err := output.OutputDetail(data, []output.FieldDef{
 				{Key: "code", Label: "Code"},
 				{Key: "status", Label: "Status"},
 				{Key: "building", Label: "Building", SkipEmpty: true},
 				{Key: "floor", Label: "Floor", SkipEmpty: true},
 				{Key: "imageUrl", Label: "Map image", SkipEmpty: true},
 				{Key: "sourceImageUrl", Label: "Source image", SkipEmpty: true},
-			}, "Room map")
+			}, "Room map"); err != nil {
+				return err
+			}
+			if !output.IsJSON() && cmdutil.AsMap(data)["status"] == string(openapi.Unavailable) {
+				fmt.Println("\nNo map is published for this code.")
+				// The client has validated the server and normalized its final slash.
+				if directory, err := url.Parse(client.Server + "catalog/rooms"); err == nil {
+					fmt.Printf("Browse classroom maps to check the code:\n%s\n", directory)
+				}
+			}
+			return nil
 		},
 	}
 }
