@@ -96,6 +96,8 @@ func readModel[T any](resp *http.Response, err error, raw *json.RawMessage) (*T,
 	switch any((*T)(nil)).(type) {
 	case *openapi.BusPreferenceResponseSchema:
 		validate = coreserver.RequireBusPreferenceFields
+	case *openapi.SubscribedSchedulesResponseSchema:
+		validate = checkSubscribedScheduleList
 	case *openapi.DescriptionUpsertResponseSchema:
 		validate = checkDescriptionUpdate
 	case *openapi.WorkspaceLinkPinResponseSchema:
@@ -125,6 +127,20 @@ func readModel[T any](resp *http.Response, err error, raw *json.RawMessage) (*T,
 		*raw = *doc
 	}
 	return &model, nil
+}
+
+func checkSubscribedScheduleList(doc []byte) error {
+	var fields struct {
+		Schedules json.RawMessage `json:"schedules"`
+	}
+	if err := json.Unmarshal(doc, &fields); err != nil {
+		return err
+	}
+	// Older servers represent an empty timetable with an explicit null.
+	if fields.Schedules == nil {
+		return errors.New("incomplete timetable response. Retry")
+	}
+	return nil
 }
 
 // A missing or null flag must not become a confirmed false in the Go model.

@@ -114,6 +114,51 @@ func TestScheduleRequests(t *testing.T) {
 	}
 }
 
+func TestWorkspaceScheduleDistinguishesIncompleteAndEmptyResponses(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		body       string
+		incomplete bool
+	}{
+		{name: "missing schedules", body: `{"note":"synced"}`, incomplete: true},
+		{name: "empty schedules", body: `{"schedules":[]}`},
+		{name: "legacy null schedules", body: `{"schedules":null}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("LIFE_USTC_CONFIG_DIR", t.TempDir())
+			var requests atomic.Int32
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				requests.Add(1)
+				if r.Method != http.MethodGet || r.URL.Path != "/api/workspace/schedules" ||
+					r.Header.Get("Authorization") != "Bearer fixture" {
+					t.Errorf("unexpected timetable request: %s %s", r.Method, r.URL.Path)
+				}
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = io.WriteString(w, tc.body)
+			}))
+			defer server.Close()
+			if err := config.SaveCredentials(server.URL, &config.Credential{
+				AccessToken: "fixture", ExpiresAt: float64(time.Now().Add(time.Hour).Unix()),
+			}); err != nil {
+				t.Fatal(err)
+			}
+			got := specification.Execute(t, NewCmdWorkspaceSchedule(), specification.Input{
+				ServerURL: server.URL, Format: "json",
+			})
+			if requests.Load() != 1 {
+				t.Fatalf("made %d timetable requests", requests.Load())
+			}
+			if tc.incomplete {
+				if got.Err == nil || !strings.Contains(got.Err.Error(), "incomplete timetable response") || got.Output != "" {
+					t.Fatalf("incomplete response produced %q, %v", got.Output, got.Err)
+				}
+			} else if got.Err != nil || got.Output != "{\n  \"schedules\": []\n}\n" {
+				t.Fatalf("empty response produced %q, %v", got.Output, got.Err)
+			}
+		})
+	}
+}
+
 func TestScheduleDisplayKeepsDateAndPlaceWithoutChangingJSON(t *testing.T) {
 	for _, course := range []string{"计算机网络", strings.Repeat("课", 80)} {
 		row := map[string]any{
