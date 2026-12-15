@@ -27,7 +27,8 @@ func timetableCommand(use string) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   use,
 		Short: "Browse full routes in the public shuttle timetable",
-		Long:  "Browse the full route timetable across service days. With --from or --to, times shown are for the selected stops. Estimates are marked, and JSON keeps the original stop times. Use --day-type auto for the Shanghai service day, or bus next for a dated trip between stops.",
+		Long: "Browse the full route timetable across service days. With --from or --to, times shown are for the selected stops. Estimates are marked, and JSON keeps the original stop times.\n\n" +
+			"By default, the Shanghai clock hides departed trips on the reference service day. Other day types retain their full timetable. Use --day-type auto for the reference day, or bus next for a dated trip between stops.",
 		Example: `  life-ustc catalog bus timetable --from 1 --to 2 --day-type auto
   life-ustc catalog bus timetable --day-type saturday --show-departed`,
 		Args: cobra.NoArgs,
@@ -60,7 +61,7 @@ func timetableCommand(use string) *cobra.Command {
 	}
 	opts.addFlags(cmd)
 	cmd.Flags().StringVar(&opts.day, "day-type", "all", "Service day: auto, weekday, saturday, sunday, weekend, all")
-	cmd.Flags().BoolVar(&opts.all, "show-departed", false, "Include trips that have already departed")
+	cmd.Flags().BoolVar(&opts.all, "show-departed", false, "Include departed trips on the reference service day")
 	cmd.Flags().BoolVar(&opts.all, "all", false, "Alias for --show-departed")
 	cmd.Flags().IntVar(&opts.limit, "limit", 0, "Maximum trips in departure order (0 for all)")
 	return cmd
@@ -69,19 +70,23 @@ func timetableCommand(use string) *cobra.Command {
 func (o *timetableOptions) resolveDay(now time.Time) error {
 	switch o.day {
 	case "auto":
-		switch now.Weekday() {
-		case time.Saturday:
-			o.day = "saturday"
-		case time.Sunday:
-			o.day = "sunday"
-		default:
-			o.day = "weekday"
-		}
+		o.day = string(timetableServiceDay(now))
 	case "all", "weekday", "saturday", "sunday", "weekend":
 	default:
 		return fmt.Errorf("invalid --day-type %q (use auto, weekday, saturday, sunday, weekend or all)", o.day)
 	}
 	return nil
+}
+
+func timetableServiceDay(now time.Time) openapi.BusQueryResponseSchemaTripsDayType {
+	switch now.Weekday() {
+	case time.Saturday:
+		return openapi.BusQueryResponseSchemaTripsDayTypeSaturday
+	case time.Sunday:
+		return openapi.BusQueryResponseSchemaTripsDayTypeSunday
+	default:
+		return openapi.BusQueryResponseSchemaTripsDayTypeWeekday
+	}
 }
 
 type timetableRoute struct {
@@ -178,6 +183,7 @@ func (o timetableOptions) filter(data *openapi.BusQueryResponseSchema, routes ma
 	// sorting all matching trips by the selected boarding stop.
 	times := make(map[int]timetableTimes, len(data.Trips))
 	trips := data.Trips[:0]
+	referenceDay := timetableServiceDay(now)
 	cutoff := now.Hour()*60 + now.Minute()
 	if now.Second() != 0 || now.Nanosecond() != 0 {
 		cutoff++
@@ -190,7 +196,9 @@ func (o timetableOptions) filter(data *openapi.BusQueryResponseSchema, routes ma
 			continue
 		}
 		segment := route.times(data, i)
-		if !o.all && segment.boarding < cutoff {
+		// Legacy rows without a known day type use the reference clock.
+		usesReferenceClock := trip.DayType == referenceDay || !trip.DayType.Valid()
+		if !o.all && usesReferenceClock && segment.boarding < cutoff {
 			continue
 		}
 		times[trip.Id] = segment

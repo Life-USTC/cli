@@ -369,6 +369,7 @@ life-ustc community description get --target-type course --course-jw-id 139530 -
 用 `--day-type auto`
 选择上海当天的班次，或用 `weekday`、`saturday`、`sunday`、`weekend` 筛选。
 `--now` 接受带时区的时间或上海日期，例如 `2026-12-12T23:50:00+08:00`。
+默认只对参考日期对应的运行日类型过滤已发车班次，其他运行日保留完整时刻表。用 `--show-departed` 查看参考日已发车的班次。
 
 `workspace bus-preferences set` 只修改提供的字段。未提供完整设置时，客户端先读取当前设置。读取失败就停止，不会覆盖已有偏好。用 `--raw-json` 时不要混用其他设置选项，显式传入 `null` 可清除一个站点。
 
