@@ -138,7 +138,7 @@ func checkSubscribedScheduleList(doc []byte) error {
 	}
 	// Older servers represent an empty timetable with an explicit null.
 	if fields.Schedules == nil {
-		return errors.New("incomplete timetable response. Try again")
+		return errors.New("incomplete timetable response. Retry")
 	}
 	return nil
 }
