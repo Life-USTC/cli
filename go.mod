@@ -6,7 +6,7 @@ require (
 	charm.land/bubbles/v2 v2.2.2
 	charm.land/bubbletea/v2 v2.3.0
 	charm.land/lipgloss/v2 v2.1.1
-	github.com/Life-USTC/client-core v0.12.1-0.20261214001938-8396b04dca7e
+	github.com/Life-USTC/client-core v0.12.1-0.20261215060247-b15112cf22d8
 	github.com/PuerkitoBio/goquery v1.14.0
 	github.com/charmbracelet/colorprofile v0.4.3
 	github.com/charmbracelet/x/ansi v0.12.0
