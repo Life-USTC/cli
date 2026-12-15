@@ -440,7 +440,7 @@ func runDateView(cmd *cobra.Command, view youngutil.DateView, anchor string, opt
 		output.WrappedKV([]output.KVPair{
 			{Key: "Dates", Value: dates},
 			{Key: "Time basis", Value: basis},
-		}, "Young calendar (Asia/Shanghai)")
+		}, "Young calendar")
 	}
 	return outputEventList(data, opts.timeBasis, unknownDateCommand(query))
 }

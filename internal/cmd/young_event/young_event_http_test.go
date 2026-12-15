@@ -117,7 +117,7 @@ func TestRelativeDateViewsDisplayTheirShanghaiScope(t *testing.T) {
 			if got.Err != nil {
 				t.Fatal(got.Err)
 			}
-			for _, want := range []string{"Young calendar (Asia/Shanghai)", "Dates:", "Time basis:", tc.dates, tc.label, "No results found"} {
+			for _, want := range []string{"Young calendar\n", "Dates:", "Time basis:", tc.dates, tc.label, "No results found"} {
 				if !strings.Contains(got.Output, want) {
 					t.Errorf("missing %q in %s", want, got.Output)
 				}
