@@ -179,8 +179,8 @@ func fetchExamPage(ctx context.Context, client *api.TypedClient, query url.Value
 	if paramPage != nil {
 		number = *paramPage
 	}
-	if int64(page.Pagination.Page) != number {
-		return nil, fmt.Errorf("exam page %d was not returned. Retry the request", number)
+	if !validWorkspacePage(page.Pagination, len(page.Data), number, paramPageSize) {
+		return nil, fmt.Errorf("exam page %d is incomplete or has changed. Retry the request", number)
 	}
 	return api.PresentationData(page)
 }

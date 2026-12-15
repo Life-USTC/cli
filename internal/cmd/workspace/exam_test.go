@@ -132,8 +132,12 @@ func TestExamDistinguishesIncompleteResponseFromAnEmptyPage(t *testing.T) {
 		{name: "null result list", body: `{"data":null,"pagination":{"page":1,"pageSize":100,"total":0,"totalPages":1}}`, fail: true},
 		{name: "wrong explicit page", body: empty, args: []string{"--page", "2"}, fail: true},
 		{name: "wrong page with limit only", body: `{"data":[],"pagination":{"page":2,"pageSize":5,"total":0,"totalPages":1}}`, args: []string{"--limit", "5"}, fail: true},
+		{name: "empty page with advertised results", body: `{"data":[],"pagination":{"page":1,"pageSize":5,"total":1,"totalPages":1}}`, args: []string{"--limit", "5"}, fail: true},
+		{name: "impossible total", body: `{"data":[{"id":1}],"pagination":{"page":1,"pageSize":1,"total":3,"totalPages":2}}`, args: []string{"--limit", "1"}, fail: true},
+		{name: "excess page size", body: `{"data":[],"pagination":{"page":1,"pageSize":6,"total":0,"totalPages":1}}`, args: []string{"--limit", "5"}, fail: true},
 		{name: "valid empty page", body: empty},
 		{name: "valid exhausted page", body: `{"data":[],"pagination":{"page":3,"pageSize":1,"total":2,"totalPages":2}}`, args: []string{"--page", "3", "--limit", "1"}},
+		{name: "valid short page", body: `{"data":[{"id":1}],"pagination":{"page":1,"pageSize":5,"total":2,"totalPages":2}}`, args: []string{"--limit", "5"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Setenv("LIFE_USTC_CONFIG_DIR", t.TempDir())
@@ -161,7 +165,10 @@ func TestExamDistinguishesIncompleteResponseFromAnEmptyPage(t *testing.T) {
 					t.Errorf("%s rejected a valid empty result: output=%q, error=%v", format, got.Output, got.Err)
 				}
 				if !tc.fail && format == "json" {
-					var want, actual map[string]any
+					var want, actual struct {
+						Data       []struct{ ID int }
+						Pagination map[string]int
+					}
 					if json.Unmarshal([]byte(tc.body), &want) != nil || json.Unmarshal([]byte(got.Output), &actual) != nil || !reflect.DeepEqual(want, actual) {
 						t.Errorf("valid empty response changed: got %s, want %s", got.Output, tc.body)
 					}

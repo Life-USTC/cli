@@ -155,27 +155,11 @@ func (r *calendarReader) fetch(ctx context.Context, query url.Values) (any, erro
 }
 
 func (r *calendarReader) accept(page *openapi.PersonalCalendarPageSchema, number int64, limit *int64) bool {
-	p, count := page.Pagination, len(page.Data)
-	if int64(p.Page) != number || p.PageSize > 100 || count > p.PageSize ||
-		(limit != nil && int64(p.PageSize) > *limit) || (r.pageSize != 0 && p.PageSize != r.pageSize) {
+	p := page.Pagination
+	if !validWorkspacePage(p, len(page.Data), number, limit) || (r.pageSize != 0 && p.PageSize != r.pageSize) {
 		return false
 	}
 	r.pageSize = p.PageSize
-	if p.Total == 0 {
-		return count == 0 && (p.TotalPages == 0 || p.TotalPages == 1)
-	}
-	if p.TotalPages < 1 || p.TotalPages > 100_000 || p.Total < p.TotalPages || p.Total > p.TotalPages*p.PageSize {
-		return false
-	}
-	if p.Page > p.TotalPages {
-		return count == 0
-	}
-	// The collection reader accepts short pages and verifies the final count.
-	// Each other page must still be able to hold between 1 and pageSize rows.
-	others, remaining := p.TotalPages-1, p.Total-count
-	if count == 0 || remaining < others || remaining > others*p.PageSize {
-		return false
-	}
 	for _, event := range page.Data {
 		if strings.TrimSpace(event.Id) == "" || r.seen[event.Id] {
 			return false
