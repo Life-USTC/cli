@@ -392,6 +392,7 @@ life-ustc workspace bus-preferences get
 `workspace exam` 默认遍历所有分页，包含已订阅教学班的历史、跨学期及日期未知考试；
 可用 `--semester-id`、`--date-from`、`--date-to` 筛选，或用
 `--include-date-unknown=false` 排除日期未知考试。显式传入 `--page` 或 `--limit` 只取一页。
+用 `--locale en-us` 或 `--locale zh-cn` 选择课程名称的语言。不指定时沿用服务器默认语言。
 Young 活动的 `catalog young-event date day|week|month` 会遍历该范围的所有分页。
 要订阅 iCal 日历，请使用 `life-ustc workspace calendar feed` 或 `life-ustc workspace calendar export`，将返回的私人链接导入日历应用。请勿公开该链接。
 

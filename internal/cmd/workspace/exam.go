@@ -32,7 +32,7 @@ marks an unpublished start or end. JSON retains the original dates and HHMM valu
 
 By default every page is fetched. Use --page or --limit to request one page.`,
 		Example: `  life-ustc workspace exam --date-from 2026-12-14 --date-to 2026-12-20
-  life-ustc workspace exam --include-date-unknown=false --limit 10`,
+  life-ustc workspace exam --include-date-unknown=false --limit 10 --locale en-us`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			params, err := buildExamParams(cmd, opts)
@@ -58,6 +58,7 @@ By default every page is fetched. Use --page or --limit to request one page.`,
 	cmd.Flags().BoolVar(&opts.includeDateUnknown, "include-date-unknown", true, "Include exams whose dates are unknown")
 	cmd.Flags().IntVarP(&opts.page, "page", "p", 0, "Fetch only this page (maximum 100000)")
 	cmd.Flags().IntVarP(&opts.pageSize, "limit", "L", 0, "Fetch one page with this many exams (maximum 100)")
+	cmdutil.AddLocaleFlag(cmd)
 	return cmd
 }
 
@@ -83,6 +84,13 @@ func buildExamParams(cmd *cobra.Command, opts examOpts) (url.Values, error) {
 		params.Set("dateTo", to)
 	}
 	params.Set("includeDateUnknown", strconv.FormatBool(opts.includeDateUnknown))
+	locale, err := cmdutil.SelectedLocale[openapi.WorkspaceExamListParamsLocale](cmd)
+	if err != nil {
+		return nil, err
+	}
+	if locale != nil {
+		params.Set("locale", string(*locale))
+	}
 	return params, nil
 }
 

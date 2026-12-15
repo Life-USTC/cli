@@ -2,6 +2,7 @@ package workspace
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -99,6 +100,7 @@ func TestExamFiltersUseInclusiveShanghaiDaysBeforeRequest(t *testing.T) {
 		{"--date-from", ""}, {"--date-to", " "}, {"--date-from", "2026-02-29"},
 		{"--date-to", "2026-12-14T24:00:00Z"}, {"--page", "100001"},
 		{"--date-from", "2026-12-14", "--date-to", "2026-12-13T15:59:59.999Z"},
+		{"--locale", ""}, {"--locale", "de-de"},
 	} {
 		got := run(args...)
 		if got.Err == nil || !strings.Contains(got.Err.Error(), args[0]) || got.Output != "" || requests.Load() != 0 {
@@ -114,6 +116,68 @@ func TestExamFiltersUseInclusiveShanghaiDaysBeforeRequest(t *testing.T) {
 func TestSpecExamReadsEveryPageAndPreservesTotal(t *testing.T) {
 	t.Run("exam.cli-complete-list", func(t *testing.T) { specification.Run(t, acceptanceAdapter) })
 }
+
+func TestWorkspaceExamLocaleIsPreservedAcrossPages(t *testing.T) {
+	for _, tc := range []struct {
+		name, locale, pageSize string
+		flags, pages           []string
+	}{
+		{name: "server default", pageSize: "100", pages: []string{"1", "2"}},
+		{
+			name: "normalize English across pages", locale: "en-us", pageSize: "100",
+			flags: []string{"--locale", " EN-US "}, pages: []string{"1", "2"},
+		},
+		{
+			name: "explicit Chinese page", locale: "zh-cn", pageSize: "1",
+			flags: []string{"--locale", "zh-cn", "--page", "2", "--limit", "1"}, pages: []string{"2"},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("LIFE_USTC_CONFIG_DIR", t.TempDir())
+			var requests atomic.Int32
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				callIndex := int(requests.Add(1)) - 1
+				if callIndex >= len(tc.pages) {
+					t.Errorf("unexpected exam request %s", r.URL.Path)
+					http.Error(w, "unexpected request", http.StatusBadRequest)
+					return
+				}
+				q := r.URL.Query()
+				if r.Method != http.MethodGet || r.URL.Path != "/api/workspace/exams" ||
+					r.Header.Get("Authorization") != "Bearer fixture" ||
+					q.Get("page") != tc.pages[callIndex] || q.Get("pageSize") != tc.pageSize ||
+					q.Get("locale") != tc.locale || q.Has("locale") != (tc.locale != "") ||
+					q.Get("dateFrom") != "2026-12-14" || q.Get("dateTo") != "2026-12-20" ||
+					q.Get("semesterId") != "1" || q.Get("includeDateUnknown") != "false" {
+					t.Errorf("unexpected exam request %s %s", r.Method, r.URL)
+				}
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = fmt.Fprintf(w, `{"data":[{"id":%s}],"pagination":{"page":%s,"pageSize":1,"total":2,"totalPages":2}}`,
+					tc.pages[callIndex], tc.pages[callIndex])
+			}))
+			defer server.Close()
+			if err := config.SaveCredentials(server.URL, &config.Credential{
+				AccessToken: "fixture", ExpiresAt: float64(time.Now().Add(time.Hour).Unix()),
+			}); err != nil {
+				t.Fatal(err)
+			}
+			args := append([]string{
+				"--date-from", "2026-12-14", "--date-to", "2026-12-20", "--semester-id", "1", "--include-date-unknown=false",
+			}, tc.flags...)
+			got := specification.Execute(t, newCmdExam(), specification.Input{
+				ServerURL: server.URL, Arguments: args, Format: "json",
+			})
+			var payload struct {
+				Data []json.RawMessage
+			}
+			if err := json.Unmarshal([]byte(got.Output), &payload); got.Err != nil || err != nil ||
+				len(payload.Data) != len(tc.pages) || int(requests.Load()) != len(tc.pages) {
+				t.Fatalf("got %q, %v after %d requests (JSON error %v)", got.Output, got.Err, requests.Load(), err)
+			}
+		})
+	}
+}
+
 func TestSpecExamExplicitPaginationAndFilters(t *testing.T) {
 	t.Run("exam.cli-explicit-pagination", func(t *testing.T) { specification.Run(t, acceptanceAdapter) })
 }
