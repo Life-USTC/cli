@@ -27,23 +27,19 @@ func newCmdNext() *cobra.Command {
 			if err := opts.validate(cmd); err != nil {
 				return err
 			}
-			params := &openapi.CatalogBusDepartureNextParams{
-				OriginCampusId:      int64(opts.from),
-				DestinationCampusId: int64(opts.to),
-				Limit:               new(int64(1)),
-			}
+			var at *string
 			if opts.now != "" {
 				if _, err := campusTime(opts.now, time.Now()); err != nil {
 					return err
 				}
-				params.AtTime = &opts.now
+				at = &opts.now
 			}
 			client, err := api.NewCatalogClient(cmdutil.ServerFromCmd(cmd))
 			if err != nil {
 				return err
 			}
-			data, err := api.ReadTypedResponse[openapi.BusNextDeparturesResponseSchema](
-				client.CatalogBusDepartureNext(cmd.Context(), params),
+			data, err := api.ReadTypedResponse[openapi.BusCalendarNextResponseSchema](
+				client.NextShuttle(cmd.Context(), int64(opts.from), int64(opts.to), at),
 			)
 			if err != nil {
 				return err
@@ -64,8 +60,22 @@ func newCmdNext() *cobra.Command {
 	return cmd
 }
 
-func renderNext(data *openapi.BusNextDeparturesResponseSchema) {
+func renderNext(data *openapi.BusCalendarNextResponseSchema) {
 	trip := data.NextDeparture
+	if service := data.Service; service != nil {
+		switch service.Status {
+		case "unpublished":
+			output.Dim("  " + service.Date.Format(time.DateOnly) + " · Timetable not yet published.")
+			if trip == nil {
+				return
+			}
+		case "suspended":
+			output.Dim("  " + service.Date.Format(time.DateOnly) + " · Service suspended.")
+			if trip == nil {
+				return
+			}
+		}
+	}
 	if trip == nil {
 		if data.Message != nil && *data.Message != "" {
 			output.Dim("  " + *data.Message)
@@ -103,7 +113,17 @@ func renderNext(data *openapi.BusNextDeparturesResponseSchema) {
 	if minutes := trip.MinutesUntilDeparture; minutes != nil {
 		line += fmt.Sprintf("  in %d min", *minutes)
 	}
-	fmt.Println(line)
+	fmt.Println(line + tripNotes(trip.ServiceInfo))
+	service := data.Service
+	if data.NextService != nil {
+		service = data.NextService
+	}
+	if service != nil && service.Date.Format(time.DateOnly) == serviceDate {
+		output.Dim("  " + serviceLabel(service))
+	}
+	if info := trip.ServiceInfo; info != nil {
+		renderSource(info.Title, info.Boarding, info.SourceUrl)
+	}
 	if route != "" && route != heading {
 		output.Dim("  Route: " + route)
 	}

@@ -25,6 +25,9 @@ func NewCmdBus() *cobra.Command {
   # Browse today's timetable
   life-ustc catalog bus timetable --day-type auto
 
+  # Check a travel date, including holiday changes
+  life-ustc catalog bus timetable --date 2026-12-21 --from 7 --to 1
+
   # Browse both weekend schedules, including earlier trips
   life-ustc catalog bus --day-type weekend --all`
 	timetable := timetableCommand("timetable")
@@ -75,13 +78,13 @@ func campusTime(value string, now time.Time) (time.Time, error) {
 	return instant.In(shanghai), nil
 }
 
-func loadTimetable(cmd *cobra.Command) (*openapi.BusQueryResponseSchema, error) {
+func loadTimetable(cmd *cobra.Command, serviceDate string) (*openapi.BusCalendarResponseSchema, error) {
 	client, err := api.NewCatalogClient(cmdutil.ServerFromCmd(cmd))
 	if err != nil {
 		return nil, err
 	}
-	return api.ReadTypedResponse[openapi.BusQueryResponseSchema](
-		client.CatalogBusTimetableGet(cmd.Context(), &openapi.CatalogBusTimetableGetParams{}),
+	return api.ReadTypedResponse[openapi.BusCalendarResponseSchema](
+		client.ShuttleTimetable(cmd.Context(), serviceDate),
 	)
 }
 
@@ -92,7 +95,7 @@ func newCmdCampuses() *cobra.Command {
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			// Bus stop IDs are independent of the academic campus directory.
-			data, err := loadTimetable(cmd)
+			data, err := loadTimetable(cmd, "")
 			if err != nil {
 				return err
 			}

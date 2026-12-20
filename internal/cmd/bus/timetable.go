@@ -12,12 +12,14 @@ import (
 
 	"github.com/Life-USTC/CLI/internal/output"
 	"github.com/Life-USTC/client-core/bus"
+	"github.com/Life-USTC/client-core/calendar"
 	"github.com/Life-USTC/client-core/server/openapi"
 )
 
 type timetableOptions struct {
 	routeOptions
 	day   string
+	date  string
 	all   bool
 	limit int
 }
@@ -28,8 +30,9 @@ func timetableCommand(use string) *cobra.Command {
 		Use:   use,
 		Short: "Browse full routes in the public shuttle timetable",
 		Long: "Browse the full route timetable across service days. With --from or --to, times shown are for the selected stops. Estimates are marked, and JSON keeps the original stop times.\n\n" +
-			"By default, the Shanghai clock hides departed trips on the reference service day. Other day types retain their full timetable. Use --day-type auto for the reference day, or bus next for a dated trip between stops.",
+			"Use --date for a full Shanghai service date or --day-type auto for upcoming trips at the reference time. These include published holiday and extra service. Other day types preview recurring patterns, hiding departed trips on the reference day.",
 		Example: `  life-ustc catalog bus timetable --from 1 --to 2 --day-type auto
+  life-ustc catalog bus timetable --date 2026-12-21 --from 7 --to 1
   life-ustc catalog bus timetable --day-type saturday --show-departed`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
@@ -39,19 +42,23 @@ func timetableCommand(use string) *cobra.Command {
 			if opts.limit < 0 {
 				return fmt.Errorf("--limit cannot be negative")
 			}
-			now, err := campusTime(opts.now, time.Now())
+			current := opts
+			now, day, err := current.reference(cmd)
 			if err != nil {
 				return err
 			}
-			if err := opts.resolveDay(now); err != nil {
-				return err
-			}
-			data, err := loadTimetable(cmd)
+			data, err := loadTimetable(cmd, day)
 			if err != nil {
 				return err
 			}
-			routes := opts.matchingRoutes(data)
-			times := opts.filter(data, routes, now)
+			if day != "" && data.Service != nil && data.Service.Date.Format(time.DateOnly) != day {
+				return fmt.Errorf("the server returned a timetable for a different date")
+			}
+			if current.date != "" && data.Service == nil {
+				return fmt.Errorf("the server does not support dated timetables")
+			}
+			routes := current.matchingRoutes(data)
+			times := current.filter(data, routes, now)
 			if output.IsJSON() {
 				return output.JSON(data)
 			}
@@ -60,11 +67,36 @@ func timetableCommand(use string) *cobra.Command {
 		},
 	}
 	opts.addFlags(cmd)
+	cmd.Flags().StringVar(&opts.date, "date", "", "Full Shanghai service date (YYYY-MM-DD), including temporary changes")
+	cmd.MarkFlagsMutuallyExclusive("date", "now")
 	cmd.Flags().StringVar(&opts.day, "day-type", "all", "Service day: auto, weekday, saturday, sunday, weekend, all")
 	cmd.Flags().BoolVar(&opts.all, "show-departed", false, "Include departed trips on the reference service day")
 	cmd.Flags().BoolVar(&opts.all, "all", false, "Alias for --show-departed")
 	cmd.Flags().IntVar(&opts.limit, "limit", 0, "Maximum trips in departure order (0 for all)")
 	return cmd
+}
+
+func (o *timetableOptions) reference(cmd *cobra.Command) (time.Time, string, error) {
+	if cmd.Flags().Changed("date") {
+		if cmd.Flags().Changed("day-type") && o.day != "auto" {
+			return time.Time{}, "", fmt.Errorf("--date cannot be combined with a recurring --day-type")
+		}
+		midnight, err := calendar.ParseDate(o.date)
+		if err != nil {
+			return time.Time{}, "", fmt.Errorf("invalid --date %q (use YYYY-MM-DD)", o.date)
+		}
+		o.day = string(timetableServiceDay(midnight))
+		return midnight, o.date, nil
+	}
+	now, err := campusTime(o.now, time.Now())
+	if err != nil {
+		return time.Time{}, "", err
+	}
+	date := ""
+	if o.day == "auto" {
+		date = calendar.ShanghaiDate(now)
+	}
+	return now, date, o.resolveDay(now)
 }
 
 func (o *timetableOptions) resolveDay(now time.Time) error {
@@ -78,14 +110,14 @@ func (o *timetableOptions) resolveDay(now time.Time) error {
 	return nil
 }
 
-func timetableServiceDay(now time.Time) openapi.BusQueryResponseSchemaTripsDayType {
+func timetableServiceDay(now time.Time) openapi.BusCalendarResponseSchemaTripsDayType {
 	switch now.Weekday() {
 	case time.Saturday:
-		return openapi.BusQueryResponseSchemaTripsDayTypeSaturday
+		return openapi.BusCalendarResponseSchemaTripsDayTypeSaturday
 	case time.Sunday:
-		return openapi.BusQueryResponseSchemaTripsDayTypeSunday
+		return openapi.BusCalendarResponseSchemaTripsDayTypeSunday
 	default:
-		return openapi.BusQueryResponseSchemaTripsDayTypeWeekday
+		return openapi.BusCalendarResponseSchemaTripsDayTypeWeekday
 	}
 }
 
@@ -95,7 +127,7 @@ type timetableRoute struct {
 	from, to int
 }
 
-func (o timetableOptions) matchingRoutes(data *openapi.BusQueryResponseSchema) map[int]timetableRoute {
+func (o timetableOptions) matchingRoutes(data *openapi.BusCalendarResponseSchema) map[int]timetableRoute {
 	routes := make(map[int]timetableRoute, len(data.Routes))
 	for _, route := range data.Routes {
 		name := cmp.Or(route.NameCn, route.DescriptionPrimary)
@@ -136,12 +168,15 @@ type timetableTimes struct {
 }
 
 // Keep the original route times and unpublished stop values intact for JSON.
-func (r timetableRoute) times(data *openapi.BusQueryResponseSchema, index int) timetableTimes {
+func (r timetableRoute) times(data *openapi.BusCalendarResponseSchema, index int) timetableTimes {
 	trip := data.Trips[index]
+	estimated := func(i int) bool {
+		return i >= 0 && i < len(trip.StopTimes) && trip.StopTimes[i].Estimated != nil && *trip.StopTimes[i].Estimated
+	}
 	times := timetableTimes{
 		boarding: math.MaxInt,
-		start:    stopTime(trip.DepartureTime, false),
-		end:      stopTime(trip.ArrivalTime, false),
+		start:    stopTime(trip.DepartureTime, estimated(0)),
+		end:      stopTime(trip.ArrivalTime, estimated(len(trip.StopTimes)-1)),
 	}
 	if trip.DepartureMinutes != nil {
 		times.boarding = *trip.DepartureMinutes
@@ -161,24 +196,24 @@ func (r timetableRoute) times(data *openapi.BusQueryResponseSchema, index int) t
 		}
 	}
 	if r.from != 0 {
-		times.start, times.boarding = timetableClock(minutes, from)
+		times.start, times.boarding = timetableClock(minutes, from, estimated(from))
 	}
 	if r.to != 0 {
-		times.end, _ = timetableClock(minutes, to)
+		times.end, _ = timetableClock(minutes, to, estimated(to))
 	}
 	return times
 }
 
-func timetableClock(minutes []*int, index int) (string, int) {
+func timetableClock(minutes []*int, index int, estimated bool) (string, int) {
 	clock, ok := bus.TimeAt(minutes, index)
 	if !ok {
 		return "—", math.MaxInt
 	}
 	value := fmt.Sprintf("%02d:%02d", clock.Minutes/60, clock.Minutes%60)
-	return stopTime(&value, clock.Estimated), clock.Minutes
+	return stopTime(&value, clock.Estimated || estimated), clock.Minutes
 }
 
-func (o timetableOptions) filter(data *openapi.BusQueryResponseSchema, routes map[int]timetableRoute, now time.Time) map[int]timetableTimes {
+func (o timetableOptions) filter(data *openapi.BusCalendarResponseSchema, routes map[int]timetableRoute, now time.Time) map[int]timetableTimes {
 	// The server groups timetable rows by route. Apply the limit only after
 	// sorting all matching trips by the selected boarding stop.
 	times := make(map[int]timetableTimes, len(data.Trips))
@@ -214,7 +249,19 @@ func (o timetableOptions) filter(data *openapi.BusQueryResponseSchema, routes ma
 	return times
 }
 
-func renderBus(data *openapi.BusQueryResponseSchema, routes map[int]timetableRoute, times map[int]timetableTimes) {
+func renderBus(data *openapi.BusCalendarResponseSchema, routes map[int]timetableRoute, times map[int]timetableTimes) {
+	if service := data.Service; service != nil {
+		output.Bold("  " + service.Date.Format(time.DateOnly) + " · " + serviceLabel(service))
+		if service.Status == "unpublished" {
+			output.Dim("  The timetable for this date has not been published.")
+			return
+		}
+		if service.Status == "suspended" || allRoutesSuspended(service, routes) {
+			output.Dim("  Service is suspended on this date.")
+			renderServiceSources(service, routes)
+			return
+		}
+	}
 	if len(data.Trips) == 0 {
 		output.Dim("  No bus schedules found.")
 	}
@@ -235,7 +282,7 @@ func renderBus(data *openapi.BusQueryResponseSchema, routes map[int]timetableRou
 		for _, index := range groups[id] {
 			trip := data.Trips[index]
 			segment := times[trip.Id]
-			line := fmt.Sprintf("    %-8s  %s → %s", trip.DayType, segment.start, segment.end)
+			line := fmt.Sprintf("    %-8s  %s → %s", trip.DayType, segment.start, segment.end) + tripNotes(trip.ServiceInfo)
 			if route.segment != "" {
 				fmt.Println(line)
 				continue
@@ -251,6 +298,10 @@ func renderBus(data *openapi.BusQueryResponseSchema, routes map[int]timetableRou
 			}
 			fmt.Println(line)
 		}
+	}
+	if data.Service != nil {
+		renderServiceSources(data.Service, routes)
+		return
 	}
 	if notice := data.Notice; notice != nil && notice.Message != nil && *notice.Message != "" {
 		fmt.Println()
