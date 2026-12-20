@@ -25,7 +25,7 @@ func newCmdExam() *cobra.Command {
 	opts := examOpts{includeDateUnknown: true}
 	cmd := &cobra.Command{
 		Use:   "exam",
-		Short: "List exams from your favorite sections",
+		Short: "List exams from the sections in your schedule",
 		Long: `List exams across semesters, including past exams and exams with no date.
 Dates and times use Asia/Shanghai. (+1) marks a next-day end. An ellipsis (…)
 marks an unpublished start or end. JSON retains the original dates and HHMM values.

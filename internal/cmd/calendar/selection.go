@@ -50,7 +50,7 @@ func newSelectionCommand(name, short string, action openapi.CalendarSubscription
 	}
 	if codesOnly {
 		cmd.Use = "import <code>..."
-		cmd.Long = "Import section or course codes, keeping leading zeros. Each code must match one active section. Use preview --code to review matches, or add to favorite a section by its internal ID."
+		cmd.Long = "Import section or course codes, keeping leading zeros. Each code must match one active section. Use preview --code to review matches, or add to join a section by its internal ID."
 		cmd.Example = "  life-ustc workspace subscription preview --code 022063 --semester-id 17\n  life-ustc workspace subscription import 022063 --semester-id 17"
 		cmd.Args = cobra.MinimumNArgs(1)
 	} else {
@@ -114,7 +114,7 @@ func (s subscriptionSelection) run(cmd *cobra.Command, client *api.TypedClient, 
 	if action == "" || len(s.codes) > 0 {
 		result, err := s.query(ctx, client)
 		if err != nil {
-			return fmt.Errorf("could not preview section favorites. No changes made: %w", err)
+			return fmt.Errorf("could not preview section membership. No changes made: %w", err)
 		}
 		if action == "" {
 			data, err := api.PresentationData(result)
@@ -203,7 +203,7 @@ func (s subscriptionSelection) resolvedIDs(result *openapi.CalendarSubscriptionQ
 	if result.Total != len(result.Sections) || result.Total > maxSelection || result.Semester == nil ||
 		result.Semester.Id < 1 || result.Semester.Id > math.MaxInt32 ||
 		s.semester != 0 && int(s.semester) != result.Semester.Id {
-		return nil, errors.New("incomplete or inconsistent section favorite preview")
+		return nil, errors.New("incomplete or inconsistent section membership preview")
 	}
 	requestedIDs := make(map[int]bool, len(s.ids))
 	for _, id := range s.ids {
@@ -214,7 +214,7 @@ func (s subscriptionSelection) resolvedIDs(result *openapi.CalendarSubscriptionQ
 		codeIDs[strings.ToUpper(code)] = 0
 	}
 	if len(result.MatchedSectionIds) != len(requestedIDs) || len(result.MatchedCodes) != len(codeIDs) {
-		return nil, errors.New("incomplete section favorite preview")
+		return nil, errors.New("incomplete section membership preview")
 	}
 
 	var ids []int
@@ -222,7 +222,7 @@ func (s subscriptionSelection) resolvedIDs(result *openapi.CalendarSubscriptionQ
 	for _, section := range result.Sections {
 		id := section.Id
 		if id < 1 || id > math.MaxInt32 || seen[id] || section.SemesterId == nil || *section.SemesterId != result.Semester.Id {
-			return nil, errors.New("invalid section in section favorite preview")
+			return nil, errors.New("invalid section in section membership preview")
 		}
 		matched := requestedIDs[id]
 		for _, code := range []string{section.Code, section.Course.Code} {
@@ -238,7 +238,7 @@ func (s subscriptionSelection) resolvedIDs(result *openapi.CalendarSubscriptionQ
 			matched = true
 		}
 		if !matched {
-			return nil, errors.New("unexpected section in section favorite preview")
+			return nil, errors.New("unexpected section in section membership preview")
 		}
 		seen[id] = true
 		ids = append(ids, id)
@@ -256,7 +256,7 @@ func (s subscriptionSelection) resolvedIDs(result *openapi.CalendarSubscriptionQ
 		}
 	}
 	if len(codeIDs) != 0 || len(requestedIDs) != 0 {
-		return nil, errors.New("incomplete section favorite preview")
+		return nil, errors.New("incomplete section membership preview")
 	}
 	return ids, nil
 }

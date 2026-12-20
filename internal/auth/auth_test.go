@@ -537,3 +537,18 @@ func TestOAuthAccessTokenDoesNotRequireIDToken(t *testing.T) {
 		t.Fatalf("scope = %q", cred.Scope)
 	}
 }
+
+func TestAdvertisedBookmarkScopeIsRequestedOnlyAtLogin(t *testing.T) {
+	const bookmark = "workspace.saved-item:write"
+	advertised := []any{bookmark, "unrelated:write"}
+	for _, scope := range cliOAuthScopes {
+		advertised = append(advertised, scope)
+	}
+	scopes, err := oauthScopesFromMetadata(map[string]any{"scopes_supported": advertised})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Join(scopes, " ") != strings.Join(cliOAuthScopes, " ")+" "+bookmark {
+		t.Fatalf("unexpected scopes %v", scopes)
+	}
+}

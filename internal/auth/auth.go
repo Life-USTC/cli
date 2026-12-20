@@ -78,7 +78,18 @@ var cliOAuthScopes = []string{
 }
 
 func oauthScopesFromMetadata(meta map[string]any) ([]string, error) {
-	return coreserver.OAuthScopesFromMetadata(meta, cliOAuthScopes)
+	// Older installations do not advertise bookmarks. Ask for the additional
+	// scope only during a new login on a server that implements it.
+	scopes := cliOAuthScopes
+	if supported, ok := meta["scopes_supported"].([]any); ok {
+		for _, scope := range supported {
+			if scope == "workspace.saved-item:write" {
+				scopes = append(scopes, "workspace.saved-item:write")
+				break
+			}
+		}
+	}
+	return coreserver.OAuthScopesFromMetadata(meta, scopes)
 }
 
 func registerPublicClient(ctx context.Context, endpoint string, registration coreserver.OAuthClientRegistration) (map[string]any, error) {
