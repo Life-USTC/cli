@@ -19,7 +19,7 @@ import (
 func NewCmdSubscription() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "subscription [command]",
-		Short: "Manage teaching section favorites",
+		Short: "Manage sections and roles in your schedule",
 		Long: `Use preview to find the right section. Preview, add and remove treat
 positional numbers as internal section IDs. Use --code for numeric course
 codes. Import treats every argument as a code. Kind accepts a section JW ID.
@@ -33,15 +33,15 @@ can contain this link. Choose only the fields you need when sharing output.`,
 	}
 	cmd.AddCommand(&cobra.Command{
 		Use:   "list",
-		Short: "List favorite sections and roles",
-		Long:  "List favorite sections and roles. The full JSON response can include your private iCal URL.",
+		Short: "List sections and roles in your schedule",
+		Long:  "List sections and roles in your schedule. The full JSON response can include your private iCal URL.",
 		Args:  cobra.NoArgs,
 		RunE:  cmd.RunE,
 	})
-	cmd.AddCommand(newSelectionCommand("preview", "Review sections without changing favorites", ""))
-	cmd.AddCommand(newSelectionCommand("add", "Add sections to favorites", openapi.CalendarSubscriptionBatchRequestSchemaActionAdd))
-	cmd.AddCommand(newSelectionCommand("remove", "Remove sections from favorites", openapi.CalendarSubscriptionBatchRequestSchemaActionRemove))
-	cmd.AddCommand(newSelectionCommand("import", "Favorite sections by section or course code", openapi.CalendarSubscriptionBatchRequestSchemaActionAdd))
+	cmd.AddCommand(newSelectionCommand("preview", "Review sections without changing your schedule", ""))
+	cmd.AddCommand(newSelectionCommand("add", "Add sections to your schedule", openapi.CalendarSubscriptionBatchRequestSchemaActionAdd))
+	cmd.AddCommand(newSelectionCommand("remove", "Remove sections from your schedule", openapi.CalendarSubscriptionBatchRequestSchemaActionRemove))
+	cmd.AddCommand(newSelectionCommand("import", "Add sections to your schedule by section or course code", openapi.CalendarSubscriptionBatchRequestSchemaActionAdd))
 	cmd.AddCommand(newCmdKind())
 	return cmd
 }
@@ -77,13 +77,13 @@ func runCalendarGet(cmd *cobra.Command, showFeed bool) error {
 	}
 	data, err := api.ParseResponse[openapi.CurrentCalendarSubscriptionResponseSchema](c.GetCurrentCalendarSubscription(cmd.Context()))
 	if err != nil {
-		return fmt.Errorf("could not read section favorites: %w", api.SafeResponseError(err))
+		return fmt.Errorf("could not read your scheduled sections: %w", api.SafeResponseError(err))
 	}
 	if output.IsJSON() {
 		// A jq runtime error can echo the entire input, including the feed URL.
 		if err := output.JSON(data); err != nil {
 			if output.Current.JQ != "" {
-				return errors.New("could not produce the requested section favorite output. Check the --jq filter")
+				return errors.New("could not produce the requested section membership output. Check the --jq filter")
 			}
 			return err
 		}
@@ -102,14 +102,14 @@ func runCalendarGet(cmd *cobra.Command, showFeed bool) error {
 		output.KVWithTitle(calendarSubscriptionDetails(sub), "Calendar subscription")
 	} else {
 		note, _ := sub["note"].(string)
-		output.WrappedKV([]output.KVPair{{Key: "Note", Value: output.Literal(note), SkipEmpty: true}}, "Section favorites")
+		output.WrappedKV([]output.KVPair{{Key: "Note", Value: output.Literal(note), SkipEmpty: true}}, "Sections in your schedule")
 		output.Info("For your private feed URL, run")
 		output.Info("life-ustc workspace calendar feed")
 	}
 
 	list := cmdutil.NewListResult(sub, "sections")
 	if len(list.Rows) == 0 {
-		output.Info("No favorite sections.")
+		output.Info("No sections in your schedule.")
 		return nil
 	}
 	fmt.Println()
@@ -130,7 +130,7 @@ func subscriptionSectionColumns() []output.Column {
 func newCmdKind() *cobra.Command {
 	return &cobra.Command{
 		Use:   "kind <section-jw-id> <regular|teaching_assistant|auditor>",
-		Short: "Change your role in a favorite section",
+		Short: "Change your role in a section on your schedule",
 		Long:  "Use the section JW ID shown by workspace subscription list to set your role.",
 		ValidArgsFunction: func(_ *cobra.Command, args []string, _ string) ([]string, cobra.ShellCompDirective) {
 			if len(args) == 1 {
@@ -205,7 +205,7 @@ func outputCalendarBatchResult(data any) error {
 		{Key: "Added", Value: m["addedCount"]},
 		{Key: "Removed", Value: m["removedCount"]},
 		{Key: "Unchanged", Value: m["unchangedCount"]},
-	}, "Section favorite changes")
+	}, "Section membership changes")
 	fmt.Println()
 	return outputCalendarMatchResult(data)
 }

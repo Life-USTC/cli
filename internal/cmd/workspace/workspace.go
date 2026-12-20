@@ -30,6 +30,7 @@ func NewCmdWorkspace() *cobra.Command {
 	}
 	cmd.AddCommand(
 		newCmdOverview(),
+		newCmdSavedItem(),
 		newCmdCalendar(),
 		schedule.NewCmdWorkspaceSchedule(),
 		newCmdExam(),
