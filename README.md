@@ -368,8 +368,10 @@ life-ustc community description get --target-type course --course-jw-id 139530 -
 脚本可用 `--jq '.nextDeparture'`，没有班次时结果为 `null`。
 `catalog bus timetable` 默认展示完整线路和所有运行日。指定 `--from` 或 `--to` 后，终端按所选站点显示上下车时刻，并按上车时间筛选班次。若同一班车在中途站前后有已知时刻，客户端用两者的中间时间估算，标注 `(estimated)`。无法估算的时刻显示为 `—`。JSON 保留原始线路和站点时刻。
 
-用 `--day-type auto`
-选择上海当天的班次，或用 `weekday`、`saturday`、`sunday`、`weekend` 筛选。
+用 `catalog bus timetable --date 2026-12-21 --from 7 --to 1` 查询指定上海日期的全天班次。
+用 `--day-type auto` 查看参考时刻之后的实际班次。两种查询都会应用学校已发布的假期、调休和临时安排，显示新增班次、途经站和乘车说明。
+`--date` 不能与 `--now` 或指定星期类型同时使用。`weekday`、`saturday`、`sunday`、`weekend` 用于预览常规时刻。
+日期查询的 JSON 中，`service.status` 区分已排班、全部停运、尚未公布。个别线路停运时，可通过 `service.tables[].pattern` 的 `off` 和 `routeIds` 判断。跨日查询的 `nextService` 表示实际发车日。
 `--now` 接受带时区的时间或上海日期，例如 `2026-12-12T23:50:00+08:00`。
 默认只对参考日期对应的运行日类型过滤已发车班次，其他运行日保留完整时刻表。用 `--show-departed` 查看参考日已发车的班次。
 
