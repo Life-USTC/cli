@@ -96,7 +96,7 @@ life-ustc workspace todo create --help --jq '.flags[].name'
 | 域 | 能做什么 |
 |----|----------|
 | `catalog` | 公开事实：学期、课程、教学班、教师、课表、校车、校园链接、元数据、第二课堂活动与主办方、天气、教室地图、新闻公告 |
-| `workspace` | 个人概览、完整个人日历 / iCal、课表、考试、待办 CRUD、作业完成态、加入班级、个人收藏、跟踪第二课堂活动与关注主办方、提醒通知、校车偏好、链接置顶、上传 |
+| `workspace` | 个人概览、完整个人日历 / iCal、课表、考试、待办 CRUD、作业完成态、个人收藏、班级身份、第二课堂活动提醒与主办方动态、提醒通知、校车偏好、链接置顶、上传 |
 | `workspace school` | 直连校方站点：本科/研究生学期、课表、考试、成绩、作业，并可 `sync` 回 Life@USTC 订阅 |
 | `community` | 评论（含反应）、描述、教学班作业、公开用户资料 |
 | `account` | 登录 / 登出、session、token、资料、语言、当前客户端活动 |
@@ -148,7 +148,7 @@ life-ustc catalog teacher -s 张 --limit 5 --locale zh-cn
 
 ### 查上课日期和教室
 
-在公共课表和订阅课表里，`Section JW ID` 是教学班的教务编号。用它可以打开教学班详情或查看整学期的课表。`Meeting ID` 只标识其中一次课。只知道班号时，建议加日期范围，以免查到往年同班号的课程。`--section-id` 和 `--room-id` 使用内部编号。
+在公共课表和个人课表里，`Section JW ID` 是教学班的教务编号。用它可以打开教学班详情或查看整学期的课表。`Meeting ID` 只标识其中一次课。只知道班号时，建议加日期范围，以免查到往年同班号的课程。`--section-id` 和 `--room-id` 使用内部编号。
 
 ```bash
 life-ustc catalog schedule --section-code 210710.01 --date-from 2026-09-01 --date-to 2026-09-30
@@ -159,7 +159,7 @@ life-ustc catalog section schedules 178547
 
 教学班详情按北京时间列出每次课的日期、时间和地点。临时指定的地点优先于教室名。旧版服务器若只返回 `Room ID`，可用上面的 `section schedules` 命令查教室名。`--json` 和 `--jq` 保留服务器返回的上课顺序。
 
-登录后可用 `workspace schedule` 按开课时间筛选已订阅的课程，例如查指定周内所有上午开始的课。这里也支持 `--locale`。
+登录后可用 `workspace schedule` 按开课时间筛选已收藏班级的课程，例如查指定周内所有上午开始的课。这里也支持 `--locale`。
 
 ```bash
 life-ustc workspace schedule --date-from 2026-12-14 --date-to 2026-12-20 --start-to 11:59
@@ -207,34 +207,45 @@ life-ustc community user get <username-or-id>
 
 ### 查找和管理个人收藏
 
-开发版的 `workspace saved-item` 与网页各目录的「已收藏」和全局搜索的「已收藏」共用一份个人列表。收藏仅用于稍后查看。班级身份、日程、活动提醒、主办方关注和网站置顶各自独立。
+开发版的 `workspace saved-item` 与网页各目录的「已收藏」和全局搜索的「已收藏」共用一份个人列表。也可用 `workspace saved` 或 `workspace favorites`。
+
+- 收藏班级会把课表、考试和作业加入个人日程，按默认设置提醒。原来的班级身份会保留。
+- 收藏活动后，有时间的活动会出现在日历中，默认开启报名、截止和开始提醒。再次收藏会保留已调整的提醒。
+- 收藏主办方会收到新活动和更新。需要某场活动的日程和定时提醒时，单独收藏该活动。
+- 课程、教师、文章和教室可收藏后查阅。网站置顶仍在链接目录中管理。
+
+取消收藏会一并移除该项的日程和提醒。收藏和取消收藏都不会代办校方选课、退课或活动报名。
 
 ```bash
 life-ustc workspace saved-item add room 3A204
 life-ustc workspace saved-item get room 3A204
+life-ustc workspace saved-item add section "$section_jw_id"
+life-ustc workspace saved-item add event "$young_id"
+life-ustc workspace saved-item add organizer "$organizer_id"
+life-ustc workspace saved-item list --type organizer
 life-ustc workspace saved-item list --type section --search IS3003
 life-ustc workspace saved-item list --limit 20 --json
 life-ustc workspace saved-item remove room 3A204
 ```
 
-类型可选 `section`、`course`、`teacher`、`event`、`publication`、`room`。班级和课程使用教务编号（JW ID），其余类型依次使用教师 ID、Young ID、文章 ID、教室代码。查询单条记录时直接使用原始编号，命令会处理网址转义。列表的 `path` 可以直接拼接到当前服务器地址。不指定 `--page` 和 `--limit` 时自动翻页。
+类型可选 `section`、`course`、`teacher`、`event`、`organizer`、`publication`、`room`。班级和课程使用教务编号（JW ID），其余类型依次使用教师 ID、Young ID、Organizer ID、文章 ID、教室代码。请复制完整的原始编号，保留主办方编号中的 `school:` 前缀和已有转义，命令会处理网址转义。列表的 `path` 可以直接拼接到当前服务器地址。不指定 `--page` 和 `--limit` 时自动翻页。
 
-登录支持收藏的服务器时，CLI 会申请 `workspace.saved-item:write`（含读取）。已有令牌的权限保持不变。需要新权限时请重新运行 `life-ustc account login`。
+登录支持收藏的服务器时，CLI 会申请 `workspace.saved-item:write`（含读取）。班级另需 `workspace.subscription` 权限，活动与主办方另需 `workspace.young-subscription` 权限。已有令牌的权限保持不变，混合列表只统计可读的类型。需要新权限时请重新运行 `life-ustc account login`。
 
 ### 核对活动提醒
 
-从活动列表复制 Young ID。以下命令先查看跟踪状态，再关闭报名截止提醒。若尚未跟踪，第二条命令会把活动加入跟踪列表。
+从活动列表复制 Young ID。以下命令先查看收藏状态，再关闭报名截止提醒。若尚未收藏，第二条命令会同时收藏该活动。
 
 ```bash
 life-ustc workspace young-event-subscription get "$young_id"
 life-ustc workspace young-event-subscription set "$young_id" --subscribed true --remind-deadline false
 ```
 
-新跟踪的活动默认开启报名、截止和开始提醒。修改已有跟踪时，未指定的提醒保持原设置。
+`--subscribed true` 和 `saved-item add event` 操作同一份收藏。修改已有收藏时，未指定的提醒保持原设置。
 
-取消跟踪会停用该活动的全部提醒。开发版会显示 `Inactive`。脚本请先判断 `.subscribed`，它为 `false` 时，查询返回的三个提醒值是下次跟踪的默认值。保存结果无法确认时，请在同一服务器用 `get` 核对后再决定是否重试。
+`--subscribed false` 会取消收藏并停用该活动的全部提醒。开发版会显示 `Inactive`。脚本请先判断 `.subscribed`，它为 `false` 时，查询返回的三个提醒值是下次收藏的默认值。保存结果无法确认时，请在同一服务器用 `get` 核对后再决定是否重试。
 
-在支持主办方关注的服务器上，从主办方目录复制完整的 `Organizer ID`。用 `life-ustc workspace young-organizer-subscription set "$organizer_id" --subscribed true` 关注，用同一命令传 `--subscribed false` 取消关注。现有命令和 `.subscribed` 字段照常使用。
+主办方也沿用原命令。`life-ustc workspace young-organizer-subscription set "$organizer_id" --subscribed true` 等同于收藏主办方，传 `--subscribed false` 即取消收藏。脚本仍可读取 `.subscribed`。
 
 ### 按课程号核对教学班
 
@@ -251,7 +262,7 @@ life-ustc workspace subscription preview 001101.02 --semester-id 17
 
 发布版 `v0.3.0` 没有 `--code`，其 `import` 也会把纯数字当作内部编号。请先用包含小数点后班号的完整代码预览，再按预览中的 `ID` 添加或移除。
 
-开发版的 `life-ustc workspace subscription list` 只显示已加入日程的班级和查看日历链接的命令。用列表中的 `JW ID` 修改身份，编号必须是 `1` 到 `2147483647` 之间的十进制数字。如果无法确认保存结果，请先在同一服务器上重新查看列表，核对身份后再决定是否重试。
+开发版的 `life-ustc workspace subscription list` 只显示已收藏的班级和查看日历链接的命令。用列表中的 `JW ID` 修改身份，编号必须是 `1` 到 `2147483647` 之间的十进制数字。如果无法确认保存结果，请先在同一服务器上重新查看列表，核对身份后再决定是否重试。
 
 发布版 `v0.3.0` 的普通列表和两个版本的完整 JSON 都可能含私人 iCal 链接。只想分享班号和身份时，可用 `life-ustc workspace subscription list --jq '.subscription.sections[] | {code, kind}'`。
 
@@ -410,7 +421,7 @@ life-ustc workspace bus-preferences get
 日历里的待办有完整链接时，用同一账号在浏览器打开，即可查看对应条目，即使存在同名待办。
 旧版服务未提供目标 ID 时，仍显示列表路径。`--json` 和 `--jq` 保留服务端返回的 `url` 与 `target`。
 
-`workspace exam` 默认遍历所有分页，包含已订阅教学班的历史、跨学期及日期未知考试；
+`workspace exam` 默认遍历所有分页，包含已收藏教学班的历史、跨学期及日期未知考试；
 可用 `--semester-id`、`--date-from`、`--date-to` 筛选，或用
 `--include-date-unknown=false` 排除日期未知考试。显式传入 `--page` 或 `--limit` 只取一页。
 用 `--locale en-us` 或 `--locale zh-cn` 选择课程名称的语言。不指定时沿用服务器默认语言。
