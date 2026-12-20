@@ -78,7 +78,7 @@ var cliOAuthScopes = []string{
 }
 
 func oauthScopesFromMetadata(meta map[string]any) ([]string, error) {
-	// Older installations do not advertise bookmarks. Ask for the additional
+	// Older installations do not advertise favorites. Ask for the additional
 	// scope only during a new login on a server that implements it.
 	scopes := cliOAuthScopes
 	if supported, ok := meta["scopes_supported"].([]any); ok {

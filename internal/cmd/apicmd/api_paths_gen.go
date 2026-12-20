@@ -119,6 +119,7 @@ var generatedAPIPaths = []string{
 	"/api/workspace/uploads/object",
 	"/api/workspace/uploads/{id}",
 	"/api/workspace/uploads/{id}/download",
+	"/api/workspace/weather-reminders",
 	"/api/workspace/young-event-subscriptions",
 	"/api/workspace/young-event-subscriptions/{youngId}",
 	"/api/workspace/young-notifications",

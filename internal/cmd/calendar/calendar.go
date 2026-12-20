@@ -19,8 +19,12 @@ import (
 func NewCmdSubscription() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "subscription [command]",
-		Short: "Manage sections and roles in your schedule",
-		Long: `Use preview to find the right section. Preview, add and remove treat
+		Short: "Manage saved sections and your roles",
+		Long: `Saving a section adds its timetable, exams and assignments to your personal
+schedule with default reminders. It does not enroll you at the university.
+Removing a section also removes the favorite.
+
+Use preview to find the right section. Preview, add and remove treat
 positional numbers as internal section IDs. Use --code for numeric course
 codes. Import treats every argument as a code. Kind accepts a section JW ID.
 
@@ -33,15 +37,15 @@ can contain this link. Choose only the fields you need when sharing output.`,
 	}
 	cmd.AddCommand(&cobra.Command{
 		Use:   "list",
-		Short: "List sections and roles in your schedule",
-		Long:  "List sections and roles in your schedule. The full JSON response can include your private iCal URL.",
+		Short: "List saved sections and your roles",
+		Long:  "List saved sections and your roles. The full JSON response can include your private iCal URL.",
 		Args:  cobra.NoArgs,
 		RunE:  cmd.RunE,
 	})
 	cmd.AddCommand(newSelectionCommand("preview", "Review sections without changing your schedule", ""))
-	cmd.AddCommand(newSelectionCommand("add", "Add sections to your schedule", openapi.CalendarSubscriptionBatchRequestSchemaActionAdd))
-	cmd.AddCommand(newSelectionCommand("remove", "Remove sections from your schedule", openapi.CalendarSubscriptionBatchRequestSchemaActionRemove))
-	cmd.AddCommand(newSelectionCommand("import", "Add sections to your schedule by section or course code", openapi.CalendarSubscriptionBatchRequestSchemaActionAdd))
+	cmd.AddCommand(newSelectionCommand("add", "Save sections to your schedule", openapi.CalendarSubscriptionBatchRequestSchemaActionAdd))
+	cmd.AddCommand(newSelectionCommand("remove", "Remove saved sections from your schedule", openapi.CalendarSubscriptionBatchRequestSchemaActionRemove))
+	cmd.AddCommand(newSelectionCommand("import", "Save sections by section or course code", openapi.CalendarSubscriptionBatchRequestSchemaActionAdd))
 	cmd.AddCommand(newCmdKind())
 	return cmd
 }

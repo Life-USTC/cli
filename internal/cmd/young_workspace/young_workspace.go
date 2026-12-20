@@ -22,7 +22,7 @@ func NewCmdYoungEventSubscription() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:     "young-event-subscription <command>",
 		Aliases: []string{"young-event-subscriptions"},
-		Short:   "Manage activity tracking and reminders",
+		Short:   "Manage saved activities and their reminders",
 		Args:    cobra.NoArgs,
 	}
 	cmd.AddCommand(newEventSubscriptionList(), newEventSubscriptionGet(), newEventSubscriptionSet())
@@ -34,7 +34,7 @@ func newEventSubscriptionList() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:     "list",
 		Aliases: []string{"ls"},
-		Short:   "List the Young activities you track",
+		Short:   "List your saved Young activities",
 		Args:    cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			params, err := listParams(page, limit)
@@ -83,8 +83,8 @@ func newEventSubscriptionGet() *cobra.Command {
 	return &cobra.Command{
 		Use:     "get <young-id>",
 		Aliases: []string{"show"},
-		Short:   "Check whether you track a Young activity",
-		Long:    "Check activity tracking and reminders. The JSON field subscribed reports whether you directly track this activity. Stopping tracking disables its reminders.",
+		Short:   "Check whether a Young activity is saved",
+		Long:    "Check activity reminders. The JSON field subscribed reports whether you saved this activity directly. Removing it disables its reminders.",
 		Args:    cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			youngID, err := youngutil.RequireID(args[0], "<young-id>")
@@ -105,8 +105,8 @@ func newEventSubscriptionSet() *cobra.Command {
 	var subscribed, remindSignup, remindDeadline, remindStart string
 	cmd := &cobra.Command{
 		Use:   "set <young-id>",
-		Short: "Track a Young activity or stop tracking it and manage reminders",
-		Long:  "Tracking an activity enables all reminders by default. For an activity you already track, omitted reminder flags keep their current values. Stopping tracking turns off all reminders.",
+		Short: "Save or remove a Young activity, or adjust its reminders",
+		Long:  "Saving an activity adds it to your calendar when timed and enables all reminders by default. On a saved activity, omitted reminder flags keep their current values. Removing it turns off all reminders.",
 		Example: "  life-ustc workspace young-event-subscription set \"$young_id\" --subscribed true --remind-deadline false\n" +
 			"  life-ustc workspace young-event-subscription get \"$young_id\"",
 		Args: cobra.ExactArgs(1),
@@ -152,19 +152,19 @@ func newEventSubscriptionSet() *cobra.Command {
 			return showEventSubscription(state, err, youngID, &body)
 		},
 	}
-	cmd.Flags().StringVar(&subscribed, "subscribed", "", "Track the activity (true) or stop tracking it (false)")
+	cmd.Flags().StringVar(&subscribed, "subscribed", "", "Save the activity (true) or remove it (false)")
 	cmd.Flags().StringVar(&remindSignup, "remind-signup", "", "Notify when signup opens (true or false)")
 	cmd.Flags().StringVar(&remindDeadline, "remind-deadline", "", "Notify 24 hours before signup closes (true or false)")
 	cmd.Flags().StringVar(&remindStart, "remind-start", "", "Notify one hour before the event starts (true or false)")
 	return cmd
 }
 
-// NewCmdYoungOrganizerSubscription manages personal Young organizer follows.
+// NewCmdYoungOrganizerSubscription manages saved Young organizers.
 func NewCmdYoungOrganizerSubscription() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:     "young-organizer-subscription <command>",
 		Aliases: []string{"young-organizer-subscriptions"},
-		Short:   "Manage Young organizer follows",
+		Short:   "Manage saved Young organizers",
 		Args:    cobra.NoArgs,
 	}
 	cmd.AddCommand(newOrganizerSubscriptionList(), newOrganizerSubscriptionGet(), newOrganizerSubscriptionSet())
@@ -176,7 +176,7 @@ func newOrganizerSubscriptionList() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:     "list",
 		Aliases: []string{"ls"},
-		Short:   "List the Young organizers you follow",
+		Short:   "List your saved Young organizers",
 		Args:    cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			params, err := listParams(page, limit)
@@ -203,12 +203,12 @@ func newOrganizerSubscriptionList() *cobra.Command {
 			}
 			list := subscriptionListWithTimeZone(data)
 			return youngutil.OutputNamedList(list, "Organizer ID", []output.Column{
-				{Header: "Followed", Key: "followed"},
+				{Header: "Saved", Key: "saved"},
 			}, func(row map[string]any) map[string]any {
 				return map[string]any{
-					"name":     output.Resolve(row, "organizer.name"),
-					"id":       row["organizerId"],
-					"followed": campusTime(row["createdAt"]),
+					"name":  output.Resolve(row, "organizer.name"),
+					"id":    row["organizerId"],
+					"saved": campusTime(row["createdAt"]),
 				}
 			})
 		},
@@ -222,7 +222,7 @@ func newOrganizerSubscriptionGet() *cobra.Command {
 	return &cobra.Command{
 		Use:     "get <organizer-id>",
 		Aliases: []string{"show"},
-		Short:   "Check whether you follow a Young organizer",
+		Short:   "Check whether a Young organizer is saved",
 		Args:    cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			organizerID, err := youngutil.RequireID(args[0], "<organizer-id>")
@@ -243,7 +243,8 @@ func newOrganizerSubscriptionSet() *cobra.Command {
 	var subscribed string
 	cmd := &cobra.Command{
 		Use:   "set <organizer-id>",
-		Short: "Follow or unfollow a Young organizer",
+		Short: "Save or remove a Young organizer",
+		Long:  "Save an organizer for new activities and updates. Save individual activities to add them to your calendar and enable their reminders.",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			organizerID, err := youngutil.RequireID(args[0], "<organizer-id>")
@@ -266,7 +267,7 @@ func newOrganizerSubscriptionSet() *cobra.Command {
 			return showOrganizerSubscription(state, err, organizerID, &body)
 		},
 	}
-	cmd.Flags().StringVar(&subscribed, "subscribed", "", "Follow the organizer (true) or unfollow it (false)")
+	cmd.Flags().StringVar(&subscribed, "subscribed", "", "Save the organizer (true) or remove it (false)")
 	return cmd
 }
 

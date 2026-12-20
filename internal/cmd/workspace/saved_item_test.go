@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/Life-USTC/CLI/internal/config"
+	"github.com/Life-USTC/client-core/server/openapi"
 	"github.com/spf13/cobra"
 )
 
@@ -21,6 +22,9 @@ func savedCommand(t *testing.T, handler http.HandlerFunc) func(...string) error 
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Authorization") != "Bearer access-token" {
 			t.Error("missing access token")
+		}
+		if got := r.Header.Get("Accept"); got != openapi.FavoritesMediaType+", application/json;q=0.9" {
+			t.Errorf("unexpected Accept header %q", got)
 		}
 		w.Header().Set("Content-Type", "application/json")
 		handler(w, r)
@@ -47,6 +51,9 @@ func TestSavedItemMethodsAndPublicIDs(t *testing.T) {
 		{"add", "course", "9901002", "9901002", "PUT", true},
 		{"remove", "teacher", "2", "2", "DELETE", false},
 		{"add", "event", "01讲座%20", "01讲座%20", "PUT", true},
+		{"get", "organizer", "club-2", "club-2", "GET", false},
+		{"add", "organizer", "school:fixture-%25", "school:fixture-%25", "PUT", true},
+		{"remove", "organizer", "school:%E6%A0%A1%2F1", "school:%E6%A0%A1%2F1", "DELETE", false},
 		{"get", "publication", "007", "007", "GET", true},
 		{"add", "room", "３a204", "3A204", "PUT", true},
 	} {
@@ -57,6 +64,9 @@ func TestSavedItemMethodsAndPublicIDs(t *testing.T) {
 				expected := "/api/workspace/saved-items/" + tc.kind + "/" + url.PathEscape(tc.canonical)
 				if r.Method != tc.method || r.URL.RequestURI() != expected || r.ContentLength != 0 {
 					t.Errorf("request %s %s", r.Method, r.URL)
+				}
+				if tc.kind == "organizer" {
+					w.Header().Set("Content-Type", openapi.FavoritesMediaType)
 				}
 				_ = json.NewEncoder(w).Encode(map[string]any{"id": tc.canonical, "type": tc.kind, "saved": tc.saved})
 			})
@@ -112,9 +122,22 @@ func TestSavedItemSearchPaginationUsesTheWholeRecordPath(t *testing.T) {
 	}
 }
 
+func TestSavedOrganizerFilter(t *testing.T) {
+	run := savedCommand(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("type") != "organizer" || r.Method != "GET" || r.URL.Path != "/api/workspace/saved-items" {
+			t.Errorf("request %s %s", r.Method, r.URL)
+		}
+		w.Header().Set("Content-Type", openapi.FavoritesMediaType)
+		_, _ = fmt.Fprint(w, `{"data":[{"id":"school:fixture-%25","type":"organizer","title":"学生会","path":"/catalog/young-organizers/school%3Afixture-%2525","subtitle":null,"savedAt":"2026-12-20T09:10:11Z"}],"pagination":{"page":1,"pageSize":10,"total":1,"totalPages":1}}`)
+	})
+	if err := run("list", "--type", "organizer", "--limit", "10"); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestSavedItemRejectsInvalidQueriesBeforeSending(t *testing.T) {
 	run := savedCommand(t, func(http.ResponseWriter, *http.Request) { t.Error("invalid request was sent") })
-	for _, args := range [][]string{{"list", "--page", "101"}, {"list", "--limit", "101"}, {"list", "--search", strings.Repeat("校", 201)}, {"list", "--type", "organizer"}, {"add", "section", "001"}, {"remove", "teacher", "-1"}, {"get", "course", "2147483648"}, {"get", "unknown", "1"}, {"add", "room", "A--B"}, {"add", "event", "a/b"}, {"get", "publication", ".."}} {
+	for _, args := range [][]string{{"list", "--page", "101"}, {"list", "--limit", "101"}, {"list", "--search", strings.Repeat("校", 201)}, {"list", "--type", "unknown"}, {"get", "organizer", "school:"}, {"add", "organizer", "school:%"}, {"remove", "organizer", "school:%FF"}, {"add", "section", "001"}, {"remove", "teacher", "-1"}, {"get", "course", "2147483648"}, {"get", "unknown", "1"}, {"add", "room", "A--B"}, {"add", "event", "a/b"}, {"get", "publication", ".."}} {
 		if run(args...) == nil {
 			t.Errorf("accepted invalid %q", args)
 		}
@@ -130,14 +153,19 @@ func TestSavedItemNeverConfirmsUnrelatedOrUnverifiedReplies(t *testing.T) {
 		{200, `{"id":"2","type":"course","saved":true}`},
 		{200, `{"id":"1","type":"course","saved":false}`},
 		{200, `{"id":"1","type":"course"}`},
-		{403, `{"error":"private-details"}`}, {500, `{"error":"private-details"}`},
+		{401, `{"error":"private-details"}`}, {403, `{"error":"private-details"}`}, {500, `{"error":"private-details"}`},
 	} {
 		run := savedCommand(t, func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(tc.code); _, _ = fmt.Fprint(w, tc.body) })
+		if tc.code == 200 && tc.body == `{"id":"1","type":"course"}` {
+			if err := run("remove", "course", "1"); err == nil {
+				t.Error("missing saved field must not confirm removal")
+			}
+		}
 		err := run("add", "course", "1")
 		if err == nil || strings.Contains(err.Error(), "private-details") {
 			t.Fatalf("unexpected reply %v", err)
 		}
-		if tc.code == 403 && !strings.Contains(err.Error(), "account login") {
+		if (tc.code == 401 || tc.code == 403) && !strings.Contains(err.Error(), "account login") {
 			t.Error("no permissions recovery")
 		}
 	}

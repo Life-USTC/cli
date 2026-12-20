@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/spf13/cobra"
 	"golang.org/x/text/unicode/norm"
@@ -21,11 +22,22 @@ import (
 	"github.com/Life-USTC/client-core/server/openapi"
 )
 
-const savedTypes = "section, course, teacher, event, publication, room"
+const savedTypes = "section, course, teacher, event, organizer, publication, room"
 
 func newCmdSavedItem() *cobra.Command {
-	cmd := &cobra.Command{Use: "saved-item <command>", Aliases: []string{"saved"}, Short: "Find and manage private bookmarks", Long: "Save records for later without joining a class, tracking an event, following an organizer or changing reminders. Use a section or course JW ID, teacher ID, Young event ID, publication ID or room code."}
-	cmd.AddCommand(newSavedList(), savedRecordCommand("get", "Check bookmark status"), savedRecordCommand("add", "Save a record for later"), savedRecordCommand("remove", "Remove a bookmark"))
+	cmd := &cobra.Command{
+		Use: "saved-item <command>", Aliases: []string{"saved", "favorite", "favorites"},
+		Short: "Find and manage your favorites",
+		Long: `Save a section to add its timetable, exams and assignments to your schedule.
+Save an activity to add it to your calendar and enable its reminders. Save
+an organizer for updates about their activities. Saving again preserves
+your role and reminder settings. Removing a favorite ends those effects.
+Saving does not register you with the university.
+
+Use a section or course JW ID, teacher ID, Young ID, organizer ID,
+publication ID or room code. Copy the full ID from its directory.`,
+	}
+	cmd.AddCommand(newSavedList(), savedRecordCommand("get", "Check whether a record is saved"), savedRecordCommand("add", "Add a favorite"), savedRecordCommand("remove", "Remove a favorite and its associated reminders"))
 	return cmd
 }
 
@@ -40,7 +52,7 @@ func newSavedList() *cobra.Command {
 			if err := cmdutil.ValidateCatalogPage(cmd, page, limit); err != nil {
 				return err
 			}
-			if cmd.Flags().Changed("type") && !openapi.SavedItemType(kind).Valid() {
+			if cmd.Flags().Changed("type") && !openapi.FavoriteType(kind).Valid() {
 				return fmt.Errorf("--type must be one of %s", savedTypes)
 			}
 			if cmdutil.UTF16Length(search) > 200 || strings.ContainsRune(search, 0) {
@@ -76,7 +88,7 @@ func newSavedList() *cobra.Command {
 					}
 					p.PageSize = &n
 				}
-				return api.ParseResponse[openapi.SavedItemPage](client.ListSavedItems(ctx, &p))
+				return api.ParseResponse[openapi.FavoritePage](client.ListSavedItems(ctx, &p, openapi.AcceptFavorites))
 			}, "/api/workspace/saved-items", params, "data", cmdutil.CatalogMaxPageSize, "path")
 			if err != nil {
 				return savedError(err)
@@ -93,7 +105,7 @@ func newSavedList() *cobra.Command {
 
 var savedRoom = regexp.MustCompile("^[A-Z0-9]+(-[A-Z0-9]+)*$")
 
-func savedID(kind openapi.SavedItemType, id string) (string, error) {
+func savedID(kind openapi.FavoriteType, id string) (string, error) {
 	if !kind.Valid() {
 		return "", fmt.Errorf("type must be one of %s", savedTypes)
 	}
@@ -101,14 +113,23 @@ func savedID(kind openapi.SavedItemType, id string) (string, error) {
 		return "", errors.New("expected one public record ID, without URL components")
 	}
 	switch kind {
-	case openapi.SavedItemTypeSection, openapi.SavedItemTypeCourse, openapi.SavedItemTypeTeacher:
+	case openapi.FavoriteTypeSection, openapi.FavoriteTypeCourse, openapi.FavoriteTypeTeacher:
 		if _, err := cmdutil.ParseCatalogID(string(kind), id); err != nil {
 			return "", err
 		}
 		if strings.HasPrefix(id, "0") {
 			return "", errors.New("expected a canonical numeric ID without leading zeros")
 		}
-	case openapi.SavedItemTypeRoom:
+	case openapi.FavoriteTypeOrganizer:
+		// School IDs already contain an encoded source ID. Keep it intact for
+		// the API path and let the server enforce its canonical spelling.
+		if source, ok := strings.CutPrefix(id, "school:"); ok {
+			decoded, err := url.PathUnescape(source)
+			if err != nil || decoded == "" || !utf8.ValidString(decoded) {
+				return "", errors.New("expected the full organizer ID from the directory")
+			}
+		}
+	case openapi.FavoriteTypeRoom:
 		if cmdutil.UTF16Length(id) > 64 {
 			return "", errors.New("invalid room code")
 		}
@@ -125,7 +146,7 @@ func savedRecordCommand(action, help string) *cobra.Command {
 		Use: action + " <type> <id>", Short: help, Args: cobra.ExactArgs(2),
 		Example: "  life-ustc workspace saved-item " + action + " room 3A204",
 		RunE: func(cmd *cobra.Command, args []string) error {
-			kind := openapi.SavedItemType(args[0])
+			kind := openapi.FavoriteType(args[0])
 			id, err := savedID(kind, args[1])
 			if err != nil {
 				return err
@@ -134,22 +155,22 @@ func savedRecordCommand(action, help string) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			var state *openapi.SavedItemState
+			var state *openapi.FavoriteState
 			switch action {
 			case "get":
-				state, err = api.ReadTypedResponse[openapi.SavedItemState](client.GetSavedItem(cmd.Context(), openapi.GetSavedItemParamsType(kind), id))
+				state, err = api.ReadTypedResponse[openapi.FavoriteState](client.GetSavedItem(cmd.Context(), openapi.GetSavedItemParamsType(kind), id, openapi.AcceptFavorites))
 			case "add":
-				state, err = api.ReadTypedResponse[openapi.SavedItemState](client.SaveItem(cmd.Context(), openapi.SaveItemParamsType(kind), id))
+				state, err = api.ReadTypedResponse[openapi.FavoriteState](client.SaveItem(cmd.Context(), openapi.SaveItemParamsType(kind), id, openapi.AcceptFavorites))
 			case "remove":
-				state, err = api.ReadTypedResponse[openapi.SavedItemState](client.RemoveSavedItem(cmd.Context(), openapi.RemoveSavedItemParamsType(kind), id))
+				state, err = api.ReadTypedResponse[openapi.FavoriteState](client.RemoveSavedItem(cmd.Context(), openapi.RemoveSavedItemParamsType(kind), id, openapi.AcceptFavorites))
 			default:
-				return errors.New("unknown bookmark action")
+				return errors.New("unknown favorite action")
 			}
 			if err != nil {
 				return savedError(err)
 			}
-			if state.Id != id || openapi.SavedItemType(state.Type) != kind || action != "get" && state.Saved != (action == "add") {
-				return errors.New("could not confirm bookmark state for the requested record. Check with saved-item get before retrying")
+			if state.Id != id || openapi.FavoriteType(state.Type) != kind || action != "get" && state.Saved != (action == "add") {
+				return errors.New("could not confirm favorite state for the requested record. Check with saved-item get before retrying")
 			}
 			data, err := api.PresentationData(state)
 			if err != nil {
@@ -166,8 +187,8 @@ func savedRecordCommand(action, help string) *cobra.Command {
 
 func savedError(err error) error {
 	var response *api.ResponseStatusError
-	if errors.As(err, &response) && response.StatusCode == http.StatusForbidden {
-		return errors.New("bookmark access denied. Use life-ustc account login to review the requested permissions")
+	if errors.As(err, &response) && (response.StatusCode == http.StatusUnauthorized || response.StatusCode == http.StatusForbidden) {
+		return errors.New("favorite access denied. Use life-ustc account login to review the requested permissions")
 	}
 	return api.SafeResponseError(err)
 }

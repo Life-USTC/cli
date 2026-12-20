@@ -48,6 +48,27 @@ func TestHelpJSONDescribesCommandsWithoutRunningThem(t *testing.T) {
 	}
 }
 
+func TestFavoriteAliasesShareSavedItemHelp(t *testing.T) {
+	t.Setenv("LIFE_USTC_CONFIG_DIR", t.TempDir())
+	for _, name := range []string{"saved-item", "saved", "favorite", "favorites"} {
+		got := helpResult(t, "help", "workspace", name, "--json")
+		if got.Err != nil {
+			t.Fatalf("%s help: %v", name, got.Err)
+		}
+		var doc helpTopic
+		if err := json.Unmarshal([]byte(got.Output), &doc); err != nil {
+			t.Fatal(err)
+		}
+		if doc.Command != "life-ustc workspace saved-item" || (name != "saved-item" && !slices.Contains(doc.Aliases, name)) {
+			t.Errorf("%s resolved to %q with aliases %v", name, doc.Command, doc.Aliases)
+		}
+		list := helpResult(t, "workspace", name, "ls", "--help", "--jq", `.flags[] | select(.name == "type") | .usage`)
+		if list.Err != nil || !strings.Contains(list.Output, "organizer") {
+			t.Errorf("%s list help is missing the organizer filter: %+v", name, list)
+		}
+	}
+}
+
 func TestCatalogPageHelpLeavesPagingToServer(t *testing.T) {
 	for _, topic := range []string{"semester", "course", "section", "teacher"} {
 		got := helpResult(t, "help", "catalog", topic, "list", "--json")
