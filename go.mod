@@ -14,7 +14,7 @@ require (
 	github.com/fatih/color v1.19.0
 	github.com/getkin/kin-openapi v0.154.0
 	github.com/go-openapi/jsonpointer v1.0.3
-	github.com/itchyny/gojq v0.12.20
+	github.com/itchyny/gojq v0.12.21
 	github.com/joho/godotenv v1.5.1
 	github.com/mattn/go-runewidth v0.0.32
 	github.com/santhosh-tekuri/jsonschema/v6 v6.0.3
