@@ -4,7 +4,7 @@ go 1.26.0
 
 require (
 	charm.land/bubbles/v2 v2.2.2
-	charm.land/bubbletea/v2 v2.3.0
+	charm.land/bubbletea/v2 v2.4.1
 	charm.land/lipgloss/v2 v2.1.1
 	github.com/Life-USTC/client-core v0.12.1-0.20261220224303-aa6d66c274c7
 	github.com/PuerkitoBio/goquery v1.14.0
