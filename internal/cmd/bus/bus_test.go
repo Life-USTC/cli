@@ -57,7 +57,7 @@ func executeBus(t *testing.T, response string, opts output.Opts, args ...string)
 		}
 		if len(args) != 0 && args[0] == "next" {
 			query := r.URL.Query()
-			if r.URL.Path != "/api/catalog/bus/next" || query.Get("originCampusId") != "1" ||
+			if r.URL.Path != "/api/catalog/bus/calendar/next" || query.Get("originCampusId") != "1" ||
 				query.Get("destinationCampusId") != "2" || query.Get("limit") != "1" {
 				t.Errorf("unexpected next request %s", r.URL)
 			}
@@ -68,8 +68,27 @@ func executeBus(t *testing.T, response string, opts output.Opts, args ...string)
 			if query.Get("atTime") != wantTime || query.Has("atTime") != (wantTime != "") {
 				t.Errorf("unexpected atTime in %s", r.URL)
 			}
-		} else if r.URL.Path != "/api/catalog/bus" {
-			t.Errorf("unexpected timetable request %s", r.URL)
+		} else {
+			expected := ""
+			if i := slices.Index(args, "--date"); i >= 0 {
+				expected = args[i+1]
+			} else if i := slices.Index(args, "--day-type"); i >= 0 && args[i+1] == "auto" {
+				ref := time.Now()
+				if j := slices.Index(args, "--now"); j >= 0 {
+					var err error
+					ref, err = time.Parse(time.RFC3339, args[j+1])
+					if err != nil {
+						ref, err = time.Parse(time.DateOnly, args[j+1])
+					}
+					if err != nil {
+						t.Errorf("invalid test time: %v", err)
+					}
+				}
+				expected = ref.In(time.FixedZone("Shanghai", 8*3600)).Format(time.DateOnly)
+			}
+			if r.URL.Path != "/api/catalog/bus/calendar" || r.URL.Query().Get("serviceDate") != expected || r.URL.Query().Has("serviceDate") != (expected != "") {
+				t.Errorf("unexpected timetable request %s, want date %q", r.URL, expected)
+			}
 		}
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = io.WriteString(w, response)
@@ -256,9 +275,65 @@ func TestInvalidBusInputNeverCallsServer(t *testing.T) {
 		{"next", "--from", "1"}, {"next", "--from", "0", "--to", "1"}, {"next", "--from", "1", "--to", "1"},
 		{"next", "--from", "1", "--to", "2", "--now", "yesterday"}, {"timetable", "--day-type", "holiday"},
 		{"timetable", "--limit", "-1"}, {"timetable", "--to", "-2"}, {"--now", "2026-02-30"},
+		{"timetable", "--date", "2026-02-30"}, {"timetable", "--date", ""},
+		{"timetable", "--date", "2026-12-21T00:00:00Z"}, {"timetable", "--date", "2026-12-21", "--now", "2026-12-20"},
+		{"timetable", "--date", "2026-12-21", "--day-type", "saturday"},
 	} {
 		if _, err := executeBus(t, "", output.Opts{}, args...); err == nil {
 			t.Errorf("accepted invalid arguments %v", args)
+		}
+	}
+}
+
+func TestDatedTimetable(t *testing.T) {
+	const actual = `{
+      "service":{"date":"2026-10-10","dayType":"saturday","season":"term","kind":"makeup","status":"scheduled","tables":[{"routeIds":[1],"title":"East Express","pattern":"weekday","boarding":"South Gate","url":"https://www.ustc.edu.cn/info/1029/26296.htm"}]},
+      "routes":[{"id":1,"nameCn":"East -> West","stops":[{"campus":{"id":1}},{"campus":{"id":2}}]}],
+      "trips":[{"id":1,"routeId":1,"dayType":"saturday","departureTime":"07:20","departureMinutes":440,"arrivalTime":"07:40","stopTimes":[{"campusId":1},{"campusId":2,"estimated":true}],"serviceInfo":{"added":true,"via":"Via North Gate"}}]
+    }`
+	args := []string{"timetable", "--date", "2026-10-10", "--from", "1", "--to", "2"}
+	out, err := executeBus(t, actual, output.Opts{}, args...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"2026-10-10", "In term", "Makeup workday", "07:20", "07:40 (estimated)", "New departure", "Via North Gate", "South Gate", "26296.htm"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("missing %q in %s", want, out)
+		}
+	}
+	jsonOut, err := executeBus(t, actual, output.Opts{JQ: "[.service.date, .trips[0].stopTimes[1].estimated, .trips[0].serviceInfo.via]"}, args...)
+	if err != nil || strings.TrimSpace(jsonOut) != `["2026-10-10",true,"Via North Gate"]` {
+		t.Fatalf("date JSON %q %v", jsonOut, err)
+	}
+	for _, bad := range []string{timetable, strings.Replace(actual, "2026-10-10", "2026-10-11", 1)} {
+		if _, err := executeBus(t, bad, output.Opts{}, args...); err == nil {
+			t.Error("accepted an unconfirmed or wrong service date")
+		}
+	}
+}
+
+func TestHolidayAndUnpublishedTimetables(t *testing.T) {
+	suspended := `{"service":{"date":"2026-10-01","kind":"holiday","season":"term","dayType":"weekday","status":"scheduled","tables":[{"routeIds":[16],"title":"Finance Institute","pattern":"off"}]},"routes":[{"id":16,"stops":[{"campus":{"id":1}},{"campus":{"id":8}}]}],"trips":[]}`
+	out, err := executeBus(t, suspended, output.Opts{}, "timetable", "--date", "2026-10-01", "--from", "1", "--to", "8")
+	if err != nil || !strings.Contains(out, "Holiday") || !strings.Contains(out, "suspended") || strings.Contains(out, "No bus schedules") {
+		t.Fatalf("%s %v", out, err)
+	}
+	unpublished := `{"service":{"date":"2027-01-16","dayType":"saturday","status":"unpublished","tables":[]},"routes":[],"trips":[]}`
+	out, err = executeBus(t, unpublished, output.Opts{}, "timetable", "--date", "2027-01-16")
+	if err != nil || !strings.Contains(out, "not been published") || strings.Contains(out, "suspended") {
+		t.Fatalf("%s %v", out, err)
+	}
+}
+
+func TestNextShuttleExplainsServiceChange(t *testing.T) {
+	reply := `{"timeZone":"Asia/Shanghai","service":{"date":"2026-12-20","status":"suspended"},"nextService":{"date":"2026-12-21","dayType":"weekday","season":"term","status":"scheduled"},"nextDeparture":{"serviceDate":"2026-12-21","departureTime":"07:10","serviceInfo":{"extra":true,"boarding":"North Gate","sourceUrl":"https://www.ustc.edu.cn/info/1029/26295.htm"}}}`
+	out, err := executeBus(t, reply, output.Opts{}, "next", "--from", "1", "--to", "2", "--now", "2026-12-20T23:59:00+08:00")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"suspended", "2026-12-21", "07:10", "Extra service", "In term", "North Gate", "26295.htm"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("missing %q in %s", want, out)
 		}
 	}
 }

@@ -23,7 +23,7 @@ func showEventSubscription(state *openapi.YoungEventSubscriptionStateSchema, err
 	}
 	fields := []output.KVPair{
 		{Key: "Young ID", Value: output.Literal(id)},
-		{Key: "Favorited", Value: state.Subscribed},
+		{Key: "Saved", Value: state.Subscribed},
 	}
 	if state.Subscribed {
 		fields = append(fields,
@@ -35,7 +35,7 @@ func showEventSubscription(state *openapi.YoungEventSubscriptionStateSchema, err
 		// GET supplies defaults for a future subscription. Nothing is scheduled.
 		fields = append(fields, output.KVPair{Key: "Reminders", Value: "Inactive"})
 	}
-	output.KVWithTitle(fields, "Young activity favorite")
+	output.KVWithTitle(fields, "Young activity reminders")
 	return nil
 }
 
@@ -59,8 +59,8 @@ func showOrganizerSubscription(state *openapi.YoungOrganizerSubscriptionStateSch
 	}
 	output.KVWithTitle([]output.KVPair{
 		{Key: "Organizer ID", Value: output.Literal(id)},
-		{Key: "Favorited", Value: state.Subscribed},
-	}, "Young organizer favorite")
+		{Key: "Saved", Value: state.Subscribed},
+	}, "Young organizer")
 	return nil
 }
 
@@ -76,7 +76,7 @@ func checkSubscription(err error, matches, saving bool, lookup string) error {
 		reason = api.SafeResponseError(err)
 	}
 	if !saving {
-		return fmt.Errorf("could not read this favorite (%w)", reason)
+		return fmt.Errorf("could not read favorite status (%w)", reason)
 	}
 	return fmt.Errorf("could not confirm the change\n  %w\nCheck on the same server before retrying\n  life-ustc workspace %s", reason, lookup)
 }

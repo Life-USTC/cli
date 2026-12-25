@@ -4,9 +4,9 @@ go 1.26.0
 
 require (
 	charm.land/bubbles/v2 v2.2.2
-	charm.land/bubbletea/v2 v2.3.0
+	charm.land/bubbletea/v2 v2.4.1
 	charm.land/lipgloss/v2 v2.1.1
-	github.com/Life-USTC/client-core v0.12.1-0.20261215060247-b15112cf22d8
+	github.com/Life-USTC/client-core v0.12.1-0.20261220224303-aa6d66c274c7
 	github.com/PuerkitoBio/goquery v1.14.0
 	github.com/charmbracelet/colorprofile v0.4.3
 	github.com/charmbracelet/x/ansi v0.12.0
@@ -14,14 +14,15 @@ require (
 	github.com/fatih/color v1.19.0
 	github.com/getkin/kin-openapi v0.154.0
 	github.com/go-openapi/jsonpointer v1.0.3
-	github.com/itchyny/gojq v0.12.20
+	github.com/itchyny/gojq v0.12.21
 	github.com/joho/godotenv v1.5.1
 	github.com/mattn/go-runewidth v0.0.32
 	github.com/santhosh-tekuri/jsonschema/v6 v6.0.3
 	github.com/spf13/cobra v1.10.2
 	github.com/spf13/pflag v1.1.0
 	golang.org/x/oauth2 v0.38.0
-	golang.org/x/term v0.48.0
+	golang.org/x/term v0.49.0
+	golang.org/x/text v0.43.0
 )
 
 require (
@@ -51,6 +52,5 @@ require (
 	go.yaml.in/yaml/v4 v4.0.0 // indirect
 	golang.org/x/net v0.62.0 // indirect
 	golang.org/x/sync v0.24.0 // indirect
-	golang.org/x/sys v0.50.0 // indirect
-	golang.org/x/text v0.43.0 // indirect
+	golang.org/x/sys v0.51.0 // indirect
 )

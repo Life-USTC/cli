@@ -98,7 +98,8 @@ func readModel[T any](resp *http.Response, err error, raw *json.RawMessage) (*T,
 		validate = coreserver.RequireBusPreferenceFields
 	case *openapi.SubscribedSchedulesResponseSchema:
 		validate = checkSubscribedScheduleList
-	case *openapi.SubscribedExamsResponseSchema,
+	case *openapi.SavedItemPage, *openapi.FavoritePage,
+		*openapi.SubscribedExamsResponseSchema,
 		*openapi.PersonalCalendarPageSchema,
 		*openapi.HomeworksListResponseSchema,
 		*openapi.SubscribedHomeworksResponseSchema,
@@ -116,6 +117,8 @@ func readModel[T any](resp *http.Response, err error, raw *json.RawMessage) (*T,
 		validate = checkLinkPinStatus
 	case *openapi.YoungEventSubscriptionStateSchema:
 		validate = requiredBooleans("subscribed", "remindSignup", "remindDeadline", "remindStart")
+	case *openapi.SavedItemState, *openapi.FavoriteState:
+		validate = requiredBooleans("saved")
 	case *openapi.YoungOrganizerSubscriptionStateSchema:
 		validate = requiredBooleans("subscribed")
 	}

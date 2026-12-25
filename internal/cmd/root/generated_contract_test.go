@@ -29,6 +29,7 @@ func auditGeneratedBusinessCalls() (int, []string) {
 		return 0, []string{err.Error()}
 	}
 	models := map[string]map[string]bool{}
+	favorites := map[string]map[string]bool{}
 	ast.Inspect(generated, func(node ast.Node) bool {
 		spec, ok := node.(*ast.TypeSpec)
 		if !ok || !strings.HasSuffix(spec.Name.Name, "Response") {
@@ -41,10 +42,19 @@ func auditGeneratedBusinessCalls() (int, []string) {
 		op := strings.TrimSuffix(spec.Name.Name, "Response")
 		models[op] = map[string]bool{}
 		for _, field := range st.Fields.List {
-			if len(field.Names) == 1 && strings.HasPrefix(field.Names[0].Name, "JSON2") {
-				if ptr, ok := field.Type.(*ast.StarExpr); ok {
-					models[op][typeText(fset, ptr.X)] = true
+			ptr, ok := field.Type.(*ast.StarExpr)
+			if !ok || len(field.Names) != 1 {
+				continue
+			}
+			name := field.Names[0].Name
+			switch {
+			case strings.HasPrefix(name, "JSON2"):
+				models[op][typeText(fset, ptr.X)] = true
+			case strings.HasPrefix(name, "ApplicationvndLifeUstcFavoritesJSON2"):
+				if favorites[op] == nil {
+					favorites[op] = map[string]bool{}
 				}
+				favorites[op][typeText(fset, ptr.X)] = true
 			}
 		}
 		return true
@@ -104,6 +114,15 @@ func auditGeneratedBusinessCalls() (int, []string) {
 				return true
 			}
 			calls++
+			// Only the explicit request editor selects the expanded success model.
+			for _, arg := range call.Args {
+				if typeText(fset, arg) == "openapi.AcceptFavorites" {
+					allowed = favorites[op]
+					if len(allowed) == 0 {
+						issues = append(issues, fmt.Sprintf("%s has no favorites response", op))
+					}
+				}
+			}
 			// Binary downloads have no generated JSON success model.
 			if len(allowed) == 0 {
 				return true

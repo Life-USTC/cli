@@ -86,7 +86,7 @@ func TestEventSubscriptionSeparatesInactiveRemindersFromDefaults(t *testing.T) {
 			}
 			out := run("table")
 			active := tc.response == updated
-			if !strings.Contains(out, "event-7") || strings.Contains(out, "Inactive") == active || strings.Contains(out, "Signup reminder") != active {
+			if !strings.Contains(out, "event-7") || !strings.Contains(out, "Saved") || strings.Contains(out, "Inactive") == active || strings.Contains(out, "Signup reminder") != active {
 				t.Fatalf("unexpected reminder display %q", out)
 			}
 			var actual, expected map[string]any
@@ -159,7 +159,7 @@ func TestSubscriptionListKeepsTheLookupIDAndShanghaiTime(t *testing.T) {
 		{"event", `{"youngId":"` + eventID + `","event":{"name":"` + name + `","startAt":"2026-12-14T17:15:00Z"},"remindSignup":true,"remindDeadline":false,"remindStart":true}`,
 			eventID, "2026-12-15 01:15", []string{"Young ID", "Reminders", "Signup ✓", "Deadline ✗", "Start ✓"}},
 		{"organizer", `{"organizerId":"` + organizerID + `","organizer":{"name":"` + name + `"},"createdAt":"2026-12-14T01:20:00Z"}`,
-			organizerID, "2026-12-14 09:20", []string{"Organizer ID", "Favorited"}},
+			organizerID, "2026-12-14 09:20", []string{"Organizer ID", "Saved"}},
 	} {
 		t.Run(tc.kind, func(t *testing.T) {
 			t.Setenv("LIFE_USTC_CONFIG_DIR", t.TempDir())
