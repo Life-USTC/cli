@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/http/cookiejar"
 	"os"
+	"runtime"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -102,8 +103,13 @@ func (s authSession) savedGrant(ctx context.Context) (portalGrant, error) {
 func readGrant(in io.Reader) (portalGrant, error) {
 	if f, ok := in.(*os.File); ok {
 		info, err := f.Stat()
-		if err != nil || info.Mode()&os.ModeCharDevice != 0 ||
-			(info.Mode().IsRegular() && info.Mode().Perm()&0077 != 0) {
+		if err != nil {
+			return portalGrant{}, errors.New("login --stdin requires a private pipe or a private file")
+		}
+		if info.Mode().IsRegular() && runtime.GOOS == "windows" {
+			return portalGrant{}, errors.New("login --stdin cannot verify private file access on Windows. Use a private pipe or USTC_PORTAL_TOKEN")
+		}
+		if info.Mode()&os.ModeNamedPipe == 0 && (!info.Mode().IsRegular() || info.Mode().Perm()&0077 != 0) {
 			return portalGrant{}, errors.New("login --stdin requires a private pipe or a private file")
 		}
 	}
@@ -206,12 +212,15 @@ func authOutputFields(fields string) map[string]string {
 
 func (s authSession) newLoginCmd() *cobra.Command {
 	var fromStdin bool
+	example := "  life-ustc portal auth login"
+	if runtime.GOOS != "windows" {
+		example += "\n  life-ustc portal auth login --stdin < private-grant.json"
+	}
 	cmd := &cobra.Command{
-		Use:   "login",
-		Short: "Verify and save an issued campus portal token",
-		Long:  "Save an issued token using USTC_PORTAL_TOKEN and optional USTC_IDENTITY, or pass JSON through --stdin. If identity is omitted, the current academic identity is used.",
-		Example: `  life-ustc portal auth login
-  life-ustc portal auth login --stdin < private-grant.json`,
+		Use:         "login",
+		Short:       "Verify and save an issued campus portal token",
+		Long:        "Save an issued token using USTC_PORTAL_TOKEN and optional USTC_IDENTITY, or pass JSON on a private pipe through --stdin. If identity is omitted, the current academic identity is used.",
+		Example:     example,
 		Annotations: authOutputFields("saved,identity"),
 		Args:        cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {

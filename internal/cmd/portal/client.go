@@ -86,9 +86,9 @@ var errSessionFile = errors.New("invalid USTC_PORTAL_SESSION_FILE: expected a pr
 // Each cookie is scoped to an exact service host and is never sent over HTTP.
 // No host in the supplied file becomes a request target.
 func readSession(file string) (http.CookieJar, error) {
-	f, err := os.Open(file)
+	f, err := openSessionFile(file)
 	if err != nil {
-		return nil, errSessionFile
+		return nil, err
 	}
 	defer func() { _ = f.Close() }()
 	info, err := f.Stat()

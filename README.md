@@ -114,6 +114,8 @@ life-ustc workspace todo create --help --jq '.flags[].name'
 
 用 `help search` 搜索中文或英文关键词。输入旧命令（如 `life-ustc bus`）会提示当前入口。用别名保存常用命令和参数，调用时可以追加选项。别名保存在本地，请勿放入凭据。
 
+保存别名时，带值的选项需同时给出参数。要临时覆盖已保存的 `--server` 等选项，请把新值写在别名后面。前置选项与保存的参数冲突时命令会停止。
+
 ```bash
 life-ustc alias set buses catalog bus
 life-ustc buses --json
@@ -174,6 +176,7 @@ life-ustc portal list --jq '.[] | select(.requiresLogin == false) | .command'
 勿把令牌放进命令行参数、历史或日志。
 
 Linux 使用 `systemd-creds --user` 加密保存，macOS 和 Windows 使用系统凭据存储。
+只在 Unix 系统上支持私有文件输入和 `USTC_PORTAL_SESSION_FILE`。在 Windows 上可用私有管道传给 `--stdin`，或使用上述环境变量登录。
 后续查询可以清空上述环境变量，使用已保存的记录。`portal auth logout` 仅删除本机这份授权。
 `account login` 和 `account logout` 只管理 Life@USTC 服务器会话。
 

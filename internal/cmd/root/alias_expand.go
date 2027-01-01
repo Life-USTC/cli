@@ -3,6 +3,7 @@ package root
 import (
 	"errors"
 	"fmt"
+	"io"
 	"net/url"
 	"slices"
 	"strings"
@@ -114,6 +115,12 @@ func aliasTarget(root *cobra.Command, args []string) (*cobra.Command, error) {
 	if err := validateAliasHeaders(target, args); err != nil {
 		return nil, err
 	}
+	// A saved option without a value can consume the user's next flag.
+	// In particular, a dangling --title would turn --help into a write.
+	flags := aliasFlags(target)
+	if err := flags.ParseAll(args, func(*pflag.Flag, string) error { return nil }); err != nil || flags.ArgsLenAtDash() >= 0 {
+		return nil, errors.New("save complete options in an alias and omit the -- terminator")
+	}
 	return target, nil
 }
 
@@ -193,6 +200,35 @@ func firstCommandIndex(flags *pflag.FlagSet, args []string) int {
 	return -1
 }
 
+func aliasFlags(target *cobra.Command) *pflag.FlagSet {
+	target.InitDefaultHelpFlag()
+	target.InitDefaultVersionFlag()
+	flags := pflag.NewFlagSet("alias", pflag.ContinueOnError)
+	flags.SetOutput(io.Discard)
+	flags.AddFlagSet(target.Flags())
+	flags.AddFlagSet(target.InheritedFlags())
+	return flags
+}
+
+// A flag given before the alias must never be overridden silently by a
+// saved argument, especially for server selection and --help.
+func conflictingAliasFlag(target *cobra.Command, prefix, saved []string) string {
+	flags := aliasFlags(target)
+	provided := make(map[string]bool)
+	_ = flags.ParseAll(prefix, func(flag *pflag.Flag, _ string) error {
+		provided[flag.Name] = true
+		return nil
+	})
+	var conflict string
+	_ = flags.ParseAll(saved, func(flag *pflag.Flag, _ string) error {
+		if conflict == "" && provided[flag.Name] {
+			conflict = flag.Name
+		}
+		return nil
+	})
+	return conflict
+}
+
 func expandAlias(root *cobra.Command, args []string) ([]string, error) {
 	if len(args) == 0 {
 		return args, nil
@@ -238,6 +274,15 @@ func expandAlias(root *cobra.Command, args []string) ([]string, error) {
 	}
 	if help {
 		alias = strings.Fields(strings.TrimPrefix(target.CommandPath(), root.CommandPath()+" "))
+	} else if index > start {
+		// Appended arguments may select a child command with different
+		// short flags. Resolve it before reading the saved settings.
+		if invoked, _, err := root.Find(slices.Concat(alias, args[index+1:end])); err == nil {
+			target = invoked
+		}
+		if conflict := conflictingAliasFlag(target, args[start:index], alias); conflict != "" {
+			return nil, fmt.Errorf("alias %s already includes --%s. Put the option after the alias name to override it", name, conflict)
+		}
 	}
 	return slices.Concat(args[:index], alias, args[index+1:]), nil
 }

@@ -97,6 +97,61 @@ func TestAliasHelpAndCompletion(t *testing.T) {
 	}
 }
 
+func TestAliasCannotConsumeFollowingHelpFlag(t *testing.T) {
+	t.Setenv("LIFE_USTC_CONFIG_DIR", t.TempDir())
+	for _, args := range [][]string{
+		{"workspace", "todo", "create", "--title"},
+		{"workspace", "todo", "create", "--title", "example", "--"},
+		{"api", "catalog/bus", "-X"},
+	} {
+		got := helpResult(t, append([]string{"alias", "set", "unsafe"}, args...)...)
+		if got.Err == nil || !strings.Contains(got.Err.Error(), "complete options") {
+			t.Fatalf("accepted an incomplete alias: %#v", got)
+		}
+		if err := config.SaveAlias("unsafe", args); err != nil {
+			t.Fatal(err)
+		}
+		if got = helpResult(t, "unsafe", "--help"); got.Err == nil || !strings.Contains(got.Err.Error(), "complete options") {
+			t.Fatalf("did not reject an invalid stored alias: %#v", got)
+		}
+	}
+}
+
+func TestAliasCannotOverrideOptionsBeforeItsName(t *testing.T) {
+	t.Setenv("LIFE_USTC_CONFIG_DIR", t.TempDir())
+	t.Setenv("USTC_PORTAL_SESSION_FILE", "unused-fixture")
+	if got := helpResult(t, "alias", "set", "on-server", "doctor", "--server", "https://saved.example"); got.Err != nil {
+		t.Fatal(got.Err)
+	}
+	for _, args := range [][]string{
+		{"--server", "https://requested.example", "on-server"},
+		{"--server=https://requested.example", "on-server"},
+	} {
+		got := helpResult(t, args...)
+		if got.Err == nil || !strings.Contains(got.Err.Error(), "--server") || got.Output != "" {
+			t.Fatalf("expected the server conflict to stop the alias: %#v", got)
+		}
+	}
+	got := helpResult(t, "on-server", "--server", "https://requested.example", "--jq", ".platform.server")
+	if got.Err != nil || got.Output != "https://requested.example\n" {
+		t.Fatalf("the option after the alias must win: %#v", got)
+	}
+
+	if got := helpResult(t, "alias", "set", "sign-out", "account", "logout", "--help=false", "--no-input=false"); got.Err != nil {
+		t.Fatal(got.Err)
+	}
+	for _, flag := range []string{"--help", "--help=true", "-h", "--no-input"} {
+		got := helpResult(t, flag, "sign-out")
+		if got.Err == nil || !strings.Contains(got.Err.Error(), "already includes") || got.Output != "" {
+			t.Fatalf("expected %s to prevent the saved command from running: %#v", flag, got)
+		}
+	}
+	got = helpResult(t, "sign-out", "--help", "--jq", ".command")
+	if got.Err != nil || got.Output != "life-ustc account logout\n" {
+		t.Fatalf("help after the alias must win: %#v", got)
+	}
+}
+
 func TestAliasRejectsBuiltinsRecursionAndSensitiveArguments(t *testing.T) {
 	t.Setenv("LIFE_USTC_CONFIG_DIR", t.TempDir())
 	if got := helpResult(t, "alias", "set", "buses", "catalog", "bus"); got.Err != nil {
