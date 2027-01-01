@@ -21,6 +21,8 @@ type commandMatch struct {
 var searchKeywords = map[string]string{
 	"account":                                "账号 登录 授权 权限",
 	"auth":                                   "登录 会话 授权",
+	"completion":                             "补全 自动补全",
+	"portal auth":                            "门户登录 校方登录 门户授权 身份",
 	"catalog bus":                            "班车 校车 时刻表 班车时刻 校车时刻",
 	"catalog course":                         "课程 公开课程",
 	"catalog section":                        "教学班 开课 班号 教室",
@@ -48,6 +50,8 @@ var searchKeywords = map[string]string{
 	"workspace link-pin":                     "网站 链接 置顶",
 	"workspace upload":                       "上传 下载 附件 文件",
 	"workspace school curriculum":            "学校 本科 研究生 课表 教务",
+	"workspace school sync":                  "同步 课表 教务",
+	"workspace school homework sync":         "同步 作业 教务",
 	"workspace school score":                 "成绩 分数 教务",
 	"workspace school exam":                  "考试 教务",
 	"workspace school homework":              "作业 教务",

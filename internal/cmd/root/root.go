@@ -137,40 +137,16 @@ func newCmdRoot(onHelpError func(error)) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "life-ustc <command> [flags]",
 		Short: "Life@USTC in your terminal",
-		Long: `Find commands offline with 'life-ustc help search <keyword>' or 'life-ustc help tree'.
-Browse public campus information with 'life-ustc catalog'.
-Query USTC directly with 'life-ustc portal'. Try 'life-ustc portal list'.
-Run 'life-ustc account login' to see your schedule, homework and todos.
-Check your installation with 'life-ustc doctor' and access with 'life-ustc auth status --check'.
-Use --json, --jq or --template for scripts, including 'life-ustc help <command> --json'.`,
-		Example: `  # Discover commands without signing in
-  life-ustc help search 班车
-  life-ustc help tree workspace
-
-  # Check the current semester without signing in
+		Long: `Find commands with 'life-ustc help search <keyword>' or 'life-ustc help tree'.
+Public catalog queries need no login. Use 'account login' for your workspace.
+Save an existing USTC grant with 'portal auth login' for campus services.`,
+		Example: `  life-ustc help search 班车
   life-ustc catalog semester current
-
-  # Find a direct USTC query and inspect its output fields offline
-  life-ustc portal list 班车
-  life-ustc help portal bus schedule
-
-  # Find the next shuttle between two campuses
-  life-ustc catalog bus campuses
-  life-ustc catalog bus next --from 1 --to 2
-
-  # Extract section codes or the current semester ID
-  life-ustc catalog section list --limit 5 --jq '.data[].code'
   life-ustc api catalog/semesters/current --jq '.id'
-
-  # Sign in and check pending todos
   life-ustc account login
   life-ustc workspace todo --pending
-
-  # Discover required flags without running a command
-  life-ustc help catalog bus next --jq '.flags[] | select(.required) | .name'
-
-  # Install completion for your shell
-  life-ustc completion install`,
+  life-ustc portal list 课表
+  life-ustc auth status --check`,
 		PersistentPreRunE: func(cmd *cobra.Command, _ []string) error {
 			if err := prepareOutput(cmd); err != nil {
 				return err

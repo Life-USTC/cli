@@ -25,6 +25,9 @@ func TestHelpSearchFindsChineseEnglishAndPreviousCommands(t *testing.T) {
 		want  []string
 	}{
 		{"班车", []string{"catalog bus", "portal bus schedule", "workspace bus-preferences"}},
+		{"补全", []string{"completion install"}},
+		{"门户登录", []string{"portal auth login"}},
+		{"同步", []string{"sync curriculum", "sync homework", "workspace school sync", "workspace school homework sync"}},
 		{"SHUTTLE", []string{"catalog bus", "workspace bus-preferences"}},
 		{"bus set-preferences", []string{"workspace bus-preferences set"}},
 		{"life-ustc calendar import-codes", []string{"workspace subscription import"}},

@@ -34,11 +34,12 @@ func (m syncMode) preview() bool { return m.dryRun || !m.apply }
 
 func (m *syncMode) addFlags(cmd *cobra.Command, defaultApply bool, previewHelp string) {
 	cmd.Flags().BoolVar(&m.dryRun, "dry-run", false, previewHelp)
-	modeHelp := "Preview by default. Add --apply to write changes."
+	mode, hint := "preview by default", "Add --apply to write changes."
 	if defaultApply {
-		modeHelp = "This command writes by default. Use --dry-run or --apply=false to preview."
+		mode, hint = "writes by default", "Use --dry-run or --apply=false to preview."
 	}
-	cmd.Long = cmd.Short + ". " + modeHelp
+	cmd.Short += ", " + mode
+	cmd.Long = cmd.Short + ". " + hint
 	cmd.Flags().BoolVar(&m.apply, "apply", defaultApply, "Apply changes to Life@USTC")
 	cmd.MarkFlagsMutuallyExclusive("apply", "dry-run")
 }
@@ -53,9 +54,9 @@ func newCmdSync(resolveSources syncSources) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "sync <command>",
 		Short: "Preview or apply school imports to Life@USTC",
-		Long:  "Sync your school curriculum or homework to Life@USTC. First sign in to Life@USTC with account login. Choose --auth portal to use a campus portal login, or --auth passport for Passport credentials. Add --apply on the chosen subcommand to write changes.",
+		Long:  "Preview school imports after 'account login'. Use --auth portal for a campus portal grant or --auth passport for Passport credentials. Add --apply to write changes.",
 		Example: `  life-ustc sync curriculum --auth portal
-  life-ustc sync homework --auth portal --apply`,
+  life-ustc sync homework --auth portal`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error { return cmd.Help() },
 	}
