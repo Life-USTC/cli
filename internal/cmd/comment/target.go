@@ -10,7 +10,16 @@ import (
 	openapi "github.com/Life-USTC/client-core/server/openapi"
 )
 
-var targetTypes = []string{"section", "course", "teacher", "section-teacher", "homework", "young-event"}
+var targetTypeChoices = []string{
+	cobra.CompletionWithDesc(string(openapi.CommentCreateRequestSchemaTargetTypeSection), "Section comments"),
+	cobra.CompletionWithDesc(string(openapi.CommentCreateRequestSchemaTargetTypeCourse), "Course comments"),
+	cobra.CompletionWithDesc(string(openapi.CommentCreateRequestSchemaTargetTypeTeacher), "Teacher comments"),
+	cobra.CompletionWithDesc(string(openapi.CommentCreateRequestSchemaTargetTypeSectionTeacher), "Section-teacher comments"),
+	cobra.CompletionWithDesc(string(openapi.CommentCreateRequestSchemaTargetTypeHomework), "Homework comments"),
+	cobra.CompletionWithDesc(string(openapi.CommentCreateRequestSchemaTargetTypeYoungEvent), "Young event comments"),
+}
+
+var targetTypes = cmdutil.CompletionValues(targetTypeChoices)
 
 type commentTarget struct {
 	targetType, targetID, youngID string
@@ -21,6 +30,7 @@ type commentTarget struct {
 func (t *commentTarget) addFlags(cmd *cobra.Command) {
 	f := cmd.Flags()
 	f.StringVar(&t.targetType, "target-type", "", "Comment target ("+strings.Join(targetTypes, ", ")+")")
+	_ = cmd.RegisterFlagCompletionFunc("target-type", cmdutil.CompleteChoices(targetTypeChoices))
 	f.StringVar(&t.targetID, "target-id", "", "Internal target ID, homework ID, or Young event ID")
 	f.StringVar(&t.youngID, "young-id", "", "Young event ID")
 	f.Var(&t.sectionJWID, "section-jw-id", "Public section JW ID for section or section-teacher")

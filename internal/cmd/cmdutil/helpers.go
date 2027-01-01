@@ -553,3 +553,19 @@ func FilterCompletions(completions []string, toComplete, noMatchHelp string) []s
 	}
 	return filtered
 }
+
+// CompleteChoices completes static flag values, with optional Cobra descriptions.
+func CompleteChoices(choices []string) cobra.CompletionFunc {
+	return func(_ *cobra.Command, _ []string, prefix string) ([]string, cobra.ShellCompDirective) {
+		return FilterCompletions(choices, prefix, ""), cobra.ShellCompDirectiveNoFileComp
+	}
+}
+
+// CompletionValues returns the bare values from Cobra's described choices.
+func CompletionValues(choices []string) []string {
+	values := make([]string, len(choices))
+	for i, choice := range choices {
+		values[i], _, _ = strings.Cut(choice, "\t")
+	}
+	return values
+}

@@ -4,17 +4,30 @@ import (
 	"cmp"
 	"fmt"
 	"math"
+	"slices"
 	"sort"
 	"strings"
 	"time"
 
 	"github.com/spf13/cobra"
 
+	"github.com/Life-USTC/CLI/internal/cmd/cmdutil"
 	"github.com/Life-USTC/CLI/internal/output"
 	"github.com/Life-USTC/client-core/bus"
 	"github.com/Life-USTC/client-core/calendar"
 	"github.com/Life-USTC/client-core/server/openapi"
 )
+
+const (
+	dayAuto     = "auto"
+	dayWeekday  = string(openapi.BusCalendarResponseSchemaTripsDayTypeWeekday)
+	daySaturday = string(openapi.BusCalendarResponseSchemaTripsDayTypeSaturday)
+	daySunday   = string(openapi.BusCalendarResponseSchemaTripsDayTypeSunday)
+	dayWeekend  = "weekend"
+	dayAll      = "all"
+)
+
+var dayTypes = []string{dayAuto, dayWeekday, daySaturday, daySunday, dayWeekend, dayAll}
 
 type timetableOptions struct {
 	routeOptions
@@ -69,7 +82,8 @@ func timetableCommand(use string) *cobra.Command {
 	opts.addFlags(cmd)
 	cmd.Flags().StringVar(&opts.date, "date", "", "Full Shanghai service date (YYYY-MM-DD), including temporary changes")
 	cmd.MarkFlagsMutuallyExclusive("date", "now")
-	cmd.Flags().StringVar(&opts.day, "day-type", "all", "Service day: auto, weekday, saturday, sunday, weekend, all")
+	cmd.Flags().StringVar(&opts.day, "day-type", dayAll, "Service day: "+strings.Join(dayTypes, ", "))
+	_ = cmd.RegisterFlagCompletionFunc("day-type", cmdutil.CompleteChoices(dayTypes))
 	cmd.Flags().BoolVar(&opts.all, "show-departed", false, "Include departed trips on the reference service day")
 	cmd.Flags().BoolVar(&opts.all, "all", false, "Alias for --show-departed")
 	cmd.Flags().IntVar(&opts.limit, "limit", 0, "Maximum trips in departure order (0 for all)")
@@ -78,7 +92,7 @@ func timetableCommand(use string) *cobra.Command {
 
 func (o *timetableOptions) reference(cmd *cobra.Command) (time.Time, string, error) {
 	if cmd.Flags().Changed("date") {
-		if cmd.Flags().Changed("day-type") && o.day != "auto" {
+		if cmd.Flags().Changed("day-type") && o.day != dayAuto {
 			return time.Time{}, "", fmt.Errorf("--date cannot be combined with a recurring --day-type")
 		}
 		midnight, err := calendar.ParseDate(o.date)
@@ -93,19 +107,18 @@ func (o *timetableOptions) reference(cmd *cobra.Command) (time.Time, string, err
 		return time.Time{}, "", err
 	}
 	date := ""
-	if o.day == "auto" {
+	if o.day == dayAuto {
 		date = calendar.ShanghaiDate(now)
 	}
 	return now, date, o.resolveDay(now)
 }
 
 func (o *timetableOptions) resolveDay(now time.Time) error {
-	switch o.day {
-	case "auto":
+	if !slices.Contains(dayTypes, o.day) {
+		return fmt.Errorf("invalid --day-type %q (choose from %s)", o.day, strings.Join(dayTypes, ", "))
+	}
+	if o.day == dayAuto {
 		o.day = string(timetableServiceDay(now))
-	case "all", "weekday", "saturday", "sunday", "weekend":
-	default:
-		return fmt.Errorf("invalid --day-type %q (use auto, weekday, saturday, sunday, weekend or all)", o.day)
 	}
 	return nil
 }
@@ -225,9 +238,9 @@ func (o timetableOptions) filter(data *openapi.BusCalendarResponseSchema, routes
 	}
 	for i, trip := range data.Trips {
 		day := string(trip.DayType)
-		weekend := o.day == "weekend" && (day == "saturday" || day == "sunday")
+		weekend := o.day == dayWeekend && (day == daySaturday || day == daySunday)
 		route, ok := routes[trip.RouteId]
-		if !ok || (o.day != "all" && day != o.day && !weekend) {
+		if !ok || (o.day != dayAll && day != o.day && !weekend) {
 			continue
 		}
 		segment := route.times(data, i)

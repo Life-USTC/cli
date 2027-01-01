@@ -15,9 +15,7 @@ func TestMain(m *testing.M) {
 	os.Exit(m.Run())
 }
 
-// --- validTodoPriority ---
-
-func TestValidTodoPriority(t *testing.T) {
+func TestValidateTodoPriority(t *testing.T) {
 	cases := []struct {
 		input string
 		want  bool
@@ -34,9 +32,16 @@ func TestValidTodoPriority(t *testing.T) {
 		{"low ", false},   // trailing space is invalid
 	}
 	for _, tc := range cases {
-		if got := validTodoPriority(tc.input); got != tc.want {
-			t.Errorf("validTodoPriority(%q) = %v, want %v", tc.input, got, tc.want)
+		cmd := NewCmdTodo()
+		if err := cmd.Flags().Set("priority", tc.input); err != nil {
+			t.Fatal(err)
 		}
+		if err := validateTodoPriority(cmd, tc.input); (err == nil) != tc.want {
+			t.Errorf("validateTodoPriority(%q) = %v, want accepted: %v", tc.input, err, tc.want)
+		}
+	}
+	if err := validateTodoPriority(NewCmdTodo(), ""); err != nil {
+		t.Fatalf("omitted priority should be accepted: %v", err)
 	}
 }
 

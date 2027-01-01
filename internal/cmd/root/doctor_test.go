@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"runtime/debug"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -79,15 +80,19 @@ func TestAuthStatusOnlyChecksOnlineWhenRequested(t *testing.T) {
 	}
 	for _, tc := range []struct {
 		online      bool
-		command     []string
+		path        []string
 		wantState   string
 		wantCheck   string
 		wantRequest int32
 	}{
-		{false, []string{"auth", "status", "--json"}, "expired", "not_checked", 0},
-		{true, []string{"doctor", "--check", "--json"}, "active", "available", 4},
+		{false, []string{"auth", "status"}, "expired", "not_checked", 0},
+		{true, []string{"doctor"}, "active", "available", 4},
 	} {
-		got := specification.Execute(t, NewCmdRoot(), specification.Input{Arguments: tc.command})
+		args := append(slices.Clone(tc.path), "--json")
+		if tc.online {
+			args = append(args, "--check")
+		}
+		got := specification.Execute(t, NewCmdRoot(), specification.Input{Arguments: args})
 		var report authorizationStatus
 		if got.Err != nil || json.Unmarshal([]byte(got.Output), &report) != nil {
 			t.Fatalf("failed to get diagnostic: %v", got.Err)
@@ -95,6 +100,7 @@ func TestAuthStatusOnlyChecksOnlineWhenRequested(t *testing.T) {
 		if strings.Contains(got.Output, "private-") {
 			t.Fatal("diagnostics included private authorization data")
 		}
+		validateCommandOutput(t, tc.path, got.Output)
 		if report.Platform.State != tc.wantState || report.Platform.Check != tc.wantCheck || requests.Load() != tc.wantRequest {
 			t.Errorf("online=%v: platform state=%s check=%s requests=%d", tc.online, report.Platform.State, report.Platform.Check, requests.Load())
 		}

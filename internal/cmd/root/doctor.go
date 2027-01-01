@@ -24,8 +24,6 @@ import (
 	"github.com/spf13/cobra"
 )
 
-const statusFields = "platform,portal"
-
 type platformStatus struct {
 	Server             string     `json:"server,omitempty"`
 	State              string     `json:"state"`
@@ -70,8 +68,7 @@ func newCmdAuthStatus() *cobra.Command {
 		Long:  "Check stored authorization without going online. Use --check to verify the platform and selected campus identity against the services.",
 		Example: `  life-ustc auth status
   life-ustc auth status --check --json`,
-		Annotations: map[string]string{"jsonFields": statusFields},
-		Args:        cobra.NoArgs,
+		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			state := collectAuthorization(cmd, check)
 			if err := cmd.Context().Err(); err != nil {
@@ -99,8 +96,7 @@ func newCmdDoctor() *cobra.Command {
 		Example: `  life-ustc doctor
   life-ustc doctor --json
   life-ustc doctor --check --jq '.platform.check'`,
-		Annotations: map[string]string{"jsonFields": "installation,completion," + statusFields},
-		Args:        cobra.NoArgs,
+		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			path, _ := os.Executable()
 			info, _ := debug.ReadBuildInfo()

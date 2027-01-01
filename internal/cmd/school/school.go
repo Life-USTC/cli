@@ -16,6 +16,7 @@ import (
 	"github.com/Life-USTC/CLI/internal/cmd/portal"
 	"github.com/Life-USTC/CLI/internal/output"
 	ustcschool "github.com/Life-USTC/CLI/internal/school"
+	coreschool "github.com/Life-USTC/client-core/school"
 	schoolsync "github.com/Life-USTC/client-core/school/sync"
 )
 
@@ -33,11 +34,12 @@ func (m syncMode) preview() bool { return m.dryRun || !m.apply }
 
 func (m *syncMode) addFlags(cmd *cobra.Command, defaultApply bool, previewHelp string) {
 	cmd.Flags().BoolVar(&m.dryRun, "dry-run", false, previewHelp)
-	applyHelp := "Apply changes. The default previews changes"
+	modeHelp := "Preview by default. Add --apply to write changes."
 	if defaultApply {
-		applyHelp = "Apply changes. Set --apply=false to preview"
+		modeHelp = "This command writes by default. Use --dry-run or --apply=false to preview."
 	}
-	cmd.Flags().BoolVar(&m.apply, "apply", defaultApply, applyHelp)
+	cmd.Long = cmd.Short + ". " + modeHelp
+	cmd.Flags().BoolVar(&m.apply, "apply", defaultApply, "Apply changes to Life@USTC")
 	cmd.MarkFlagsMutuallyExclusive("apply", "dry-run")
 }
 
@@ -179,7 +181,7 @@ func newCmdSchoolCurriculum() *cobra.Command {
 			}
 
 			return output.OutputList(
-				map[string]any{"semester": semester, "items": items},
+				coreschool.Curriculum{Semester: semester, Items: items},
 				rows,
 				[]output.Column{
 					{Key: "lessonCode", Header: "Lesson Code"},
@@ -423,6 +425,7 @@ func newHomeworkSyncCommand(resolveSources syncSources, name string, legacy bool
 	cmd.Flags().BoolVar(&allPrograms, "all-programs", false, "Sync undergraduate and graduate homework using Passport credentials")
 	cmd.Flags().IntVar(&semesterID, "semester-id", 0, "School semester ID for course-name fallback matches only")
 	mode.addFlags(cmd, legacy, "Preview without creating homework or updating completion")
+	cmd.Long += "\nOther members of the section may see newly created homework."
 	return cmd
 }
 

@@ -12,6 +12,13 @@ import (
 	openapi "github.com/Life-USTC/client-core/server/openapi"
 )
 
+var targetTypeChoices = []string{
+	cobra.CompletionWithDesc(string(openapi.GetDescriptionParamsTargetTypeSection), "Section descriptions"),
+	cobra.CompletionWithDesc(string(openapi.GetDescriptionParamsTargetTypeCourse), "Course descriptions"),
+	cobra.CompletionWithDesc(string(openapi.GetDescriptionParamsTargetTypeTeacher), "Teacher descriptions"),
+	cobra.CompletionWithDesc(string(openapi.GetDescriptionParamsTargetTypeHomework), "Homework descriptions"),
+}
+
 type targetFlags struct {
 	kind, id, homeworkID               string
 	sectionJWID, courseJWID, teacherID cmdutil.CatalogID
@@ -19,7 +26,8 @@ type targetFlags struct {
 
 func (t *targetFlags) bind(cmd *cobra.Command) {
 	flags := cmd.Flags()
-	flags.StringVar(&t.kind, "target-type", "", "Resource (section, course, teacher, homework)")
+	flags.StringVar(&t.kind, "target-type", "", "Resource ("+strings.Join(cmdutil.CompletionValues(targetTypeChoices), ", ")+")")
+	_ = cmd.RegisterFlagCompletionFunc("target-type", cmdutil.CompleteChoices(targetTypeChoices))
 	flags.StringVar(&t.id, "target-id", "", "Internal resource ID")
 	flags.Var(&t.sectionJWID, "section-jw-id", "Section JW ID from the catalog")
 	flags.Var(&t.courseJWID, "course-jw-id", "Course JW ID from the catalog")

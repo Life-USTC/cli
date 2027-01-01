@@ -22,7 +22,17 @@ import (
 	"github.com/Life-USTC/client-core/server/openapi"
 )
 
-const savedTypes = "section, course, teacher, event, organizer, publication, room"
+var savedTypes = []string{
+	string(openapi.FavoriteTypeSection),
+	string(openapi.FavoriteTypeCourse),
+	string(openapi.FavoriteTypeTeacher),
+	string(openapi.FavoriteTypeEvent),
+	string(openapi.FavoriteTypeOrganizer),
+	string(openapi.FavoriteTypePublication),
+	string(openapi.FavoriteTypeRoom),
+}
+
+var savedTypeNames = strings.Join(savedTypes, ", ")
 
 func newCmdSavedItem() *cobra.Command {
 	cmd := &cobra.Command{
@@ -53,7 +63,7 @@ func newSavedList() *cobra.Command {
 				return err
 			}
 			if cmd.Flags().Changed("type") && !openapi.FavoriteType(kind).Valid() {
-				return fmt.Errorf("--type must be one of %s", savedTypes)
+				return fmt.Errorf("--type must be one of %s", savedTypeNames)
 			}
 			if cmdutil.UTF16Length(search) > 200 || strings.ContainsRune(search, 0) {
 				return errors.New("--search must be at most 200 characters and cannot contain NUL")
@@ -100,7 +110,8 @@ func newSavedList() *cobra.Command {
 			return output.OutputList(list.Raw, list.Rows, []output.Column{{Header: "Type", Key: "type"}, {Header: "ID", Key: "id"}, {Header: "Title", Key: "title"}, {Header: "Details", Key: "subtitle"}, {Header: "Path", Key: "path"}}, list.Total, list.Page)
 		},
 	}
-	cmd.Flags().StringVar(&kind, "type", "", "Filter by "+savedTypes)
+	cmd.Flags().StringVar(&kind, "type", "", "Filter by "+savedTypeNames)
+	_ = cmd.RegisterFlagCompletionFunc("type", cmdutil.CompleteChoices(savedTypes))
 	cmd.Flags().StringVar(&search, "search", "", "Match titles, codes or related names")
 	cmdutil.AddCatalogPageFlags(cmd, &page, &limit)
 	cmdutil.AddPaginateFlag(cmd)
@@ -111,7 +122,7 @@ var savedRoom = regexp.MustCompile("^[A-Z0-9]+(-[A-Z0-9]+)*$")
 
 func savedID(kind openapi.FavoriteType, id string) (string, error) {
 	if !kind.Valid() {
-		return "", fmt.Errorf("type must be one of %s", savedTypes)
+		return "", fmt.Errorf("type must be one of %s", savedTypeNames)
 	}
 	if id == "" || id != strings.TrimSpace(id) || id == "." || id == ".." || strings.IndexFunc(id, unicode.IsControl) >= 0 || strings.ContainsAny(id, "/\\?#") || cmdutil.UTF16Length(id) > 200 {
 		return "", errors.New("expected one public record ID, without URL components")

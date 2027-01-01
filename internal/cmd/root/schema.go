@@ -122,15 +122,17 @@ func eachJSONProperty(model reflect.Type, visit func(string, reflect.Type)) {
 		return
 	}
 	for field := range model.Fields() {
-		if !field.IsExported() {
-			continue
-		}
 		name, _, _ := strings.Cut(field.Tag.Get("json"), ",")
 		if name == "-" {
 			continue
 		}
-		if name == "" && field.Anonymous {
+		// JSON promotes exported fields from embedded structs, including
+		// an unexported embedded type.
+		if name == "" && field.Anonymous && dereference(field.Type).Kind() == reflect.Struct {
 			eachJSONProperty(field.Type, visit)
+			continue
+		}
+		if !field.IsExported() {
 			continue
 		}
 		if name == "" {
@@ -168,7 +170,7 @@ func newCmdSchema() *cobra.Command {
 	return &cobra.Command{
 		Use:     "schema <command> [subcommand...]",
 		Short:   "Show the JSON output schema for a command",
-		Long:    "Show the unfiltered JSON output shape offline. Use command help for flags and examples.",
+		Long:    "Show the unfiltered output shape of a supported command offline. Use command help for flags and examples.",
 		Example: "  life-ustc schema workspace todo list --jq '.properties.todos.items.properties'",
 		Args:    cobra.MinimumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
