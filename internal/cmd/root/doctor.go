@@ -249,6 +249,9 @@ func classifyPlatformCheck(err error) (state, hint string) {
 		case http.StatusForbidden:
 			return "permission_denied", "Review the account.profile:read permission"
 		case http.StatusUnauthorized:
+			if reason, ok := errors.AsType[auth.SessionError](status); ok {
+				return "permission_denied", reason.Error()
+			}
 			return "session_rejected", string(auth.ErrLoginRequired)
 		case http.StatusTooManyRequests:
 			return "rate_limited", "Retry the platform check later"

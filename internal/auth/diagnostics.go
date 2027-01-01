@@ -2,6 +2,7 @@ package auth
 
 import (
 	"context"
+	"slices"
 	"strings"
 )
 
@@ -10,23 +11,27 @@ const favoritesScope = "workspace.saved-item:write"
 // MissingScopes lists the permissions that this CLI normally requests and the
 // session lacks. Favorites are required only on servers that advertise them.
 func MissingScopes(granted string, requireFavorites bool) []string {
-	have := make(map[string]bool)
-	for _, scope := range strings.Fields(granted) {
-		have[scope] = true
-		if base, write := strings.CutSuffix(scope, ":write"); write {
-			have[base+":read"] = true
-		}
-	}
+	have := strings.Fields(granted)
 	missing := []string{}
 	for _, scope := range cliOAuthScopes {
-		if !have[scope] {
+		if !GrantsScope(have, scope) {
 			missing = append(missing, scope)
 		}
 	}
-	if requireFavorites && !have[favoritesScope] {
+	if requireFavorites && !GrantsScope(have, favoritesScope) {
 		missing = append(missing, favoritesScope)
 	}
 	return missing
+}
+
+// GrantsScope applies the server's rule that a write grant includes reads
+// of the same feature.
+func GrantsScope(granted []string, scope string) bool {
+	if slices.Contains(granted, scope) {
+		return true
+	}
+	feature, read := strings.CutSuffix(scope, ":read")
+	return read && slices.Contains(granted, feature+":write")
 }
 
 // FavoritesSupported reads OAuth discovery without making an authenticated
@@ -49,10 +54,5 @@ func FavoritesSupported(ctx context.Context, server string) (supported, known bo
 }
 
 func HasFavoritesScope(granted string) bool {
-	for _, scope := range strings.Fields(granted) {
-		if scope == favoritesScope {
-			return true
-		}
-	}
-	return false
+	return GrantsScope(strings.Fields(granted), favoritesScope)
 }

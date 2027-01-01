@@ -2,9 +2,20 @@ package portal
 
 import (
 	"encoding/json"
+	"errors"
 	"strings"
 	"testing"
+
+	"github.com/Life-USTC/client-core/school"
+	campus "github.com/Life-USTC/client-core/school/portal"
 )
+
+func TestDiagnosticsRetainSchoolIdentityError(t *testing.T) {
+	err := errors.Join(campus.ErrSession, school.ErrIdentityRequired)
+	if state, hint := serviceOutcome(err); state != "identity_required" || hint == "" {
+		t.Fatalf("unexpected identity diagnosis: %s %s", state, hint)
+	}
+}
 
 func TestDiagnosticsSelectsOnePortalIdentity(t *testing.T) {
 	ctx := t.Context()

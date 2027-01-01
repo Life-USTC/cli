@@ -28,6 +28,9 @@ type refreshTokenFunc func(context.Context, string, *config.Credential) (*config
 
 // net/http adds the request URL even when login failed before sending it.
 func requestError(err error) error {
+	if status, ok := errors.AsType[*ResponseStatusError](err); ok {
+		return status
+	}
 	if session, ok := errors.AsType[auth.SessionError](err); ok {
 		return session
 	}
@@ -97,7 +100,8 @@ func newAuthTransport(server string, cred *config.Credential, refresh refreshTok
 			ExpiresAt: time.Unix(int64(cred.ExpiresAt), 0),
 		}
 	}
-	client, err := coreserver.NewBearerTransport(server, base, token(cred), func(ctx context.Context) (*coreserver.BearerToken, error) {
+	checked := newScopeTransport(server, base, cred)
+	client, err := coreserver.NewBearerTransport(server, checked, token(cred), func(ctx context.Context) (*coreserver.BearerToken, error) {
 		newCred, err := auth.RefreshSavedCredential(ctx, server, cred, refresh)
 		if errors.Is(err, auth.ErrSaveLogin) || errors.Is(err, auth.ErrSavedLoginChanged) {
 			// Do not fall back to a credential that could not be saved or
@@ -108,6 +112,7 @@ func newAuthTransport(server string, cred *config.Credential, refresh refreshTok
 			return nil, err
 		}
 		cred = newCred
+		checked.credential.Store(newCred)
 		return token(newCred), nil
 	})
 	if err != nil {

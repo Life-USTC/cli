@@ -11,10 +11,36 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/Life-USTC/CLI/internal/config"
 	"github.com/Life-USTC/CLI/internal/specification"
 )
+
+func TestAuthStatusReportsMissingProfileGrant(t *testing.T) {
+	t.Setenv("LIFE_USTC_CONFIG_DIR", t.TempDir())
+	t.Setenv("USTC_PORTAL_SESSION_FILE", "unused-fixture")
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet || r.URL.Path != "/api/account/profile" {
+			t.Error("unexpected attempt to renew a missing grant")
+		}
+		http.Error(w, "provider-detail", http.StatusUnauthorized)
+	}))
+	defer srv.Close()
+	t.Setenv("LIFE_USTC_SERVER", srv.URL)
+	if err := config.SaveCredentials(srv.URL, &config.Credential{
+		AccessToken: "synthetic", ExpiresAt: float64(time.Now().Add(time.Hour).Unix()), Scope: "email",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	got := specification.Execute(t, NewCmdRoot(), specification.Input{Arguments: []string{"auth", "status", "--check", "--json"}})
+	var report authorizationStatus
+	if got.Err != nil || json.Unmarshal([]byte(got.Output), &report) != nil ||
+		report.Platform.Check != "permission_denied" || !strings.Contains(report.Platform.Hint, "account.profile:read") ||
+		strings.Contains(got.Output, "provider-detail") {
+		t.Fatalf("expected a safe missing permission diagnosis, got %s (%v)", got.Output, got.Err)
+	}
+}
 
 func TestAuthStatusOnlyChecksOnlineWhenRequested(t *testing.T) {
 	t.Setenv("LIFE_USTC_CONFIG_DIR", t.TempDir())

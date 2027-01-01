@@ -34,6 +34,8 @@ life-ustc auth status --check
 
 `doctor` 和 `auth status` 默认离线，添加 `--check` 后联网核验授权，必要时续期。多个进程共用同一份平台登录时会协调续期。平台登录使用 `account login`，校方授权见[直接查询校方系统](#直接查询校方系统)。若提示单个校方服务拒绝访问或账号不可用，请核对教学身份和该站点的访问权限。
 
+旧版 CLI 的登录可能仍能查询个人资料，却缺少收藏或第二课堂等权限。续期只延续原有授权。若 `life-ustc auth status --check` 显示缺失的权限，运行 `life-ustc account login --device` 核对并重新授权。每项校方检查最多等待一分钟，Blackboard 只检查日历目录访问权限。
+
 ### 安装命令补全
 
 用 `life-ustc completion zsh` 查看补全脚本。只想为自己启用补全时，开发版支持 `life-ustc completion install --user -s zsh`。将 `zsh` 换成 `bash`、`fish` 或 `powershell` 即可指定其他终端。安装后重启对应的 shell，输入 `life-ustc cat`，按 Tab 补全为 `catalog`。

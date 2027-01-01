@@ -92,7 +92,9 @@ type serviceProbe struct {
 }
 
 func (s authSession) checkServices(ctx context.Context, grant portalGrant, youngToken string, status Diagnostics) Diagnostics {
-	const probeTimeout = 12 * time.Second
+	// A probe covers the full CAS redirect chain and a service read. Match
+	// the identity check's deadline, including on slow campus links.
+	const probeTimeout = time.Minute
 	c, err := campus.NewAuthenticatedClient(&http.Client{Transport: s.transport, Timeout: probeTimeout}, grant.Token, grant.Identity)
 	if err != nil {
 		status.Check, status.Hint = serviceOutcome(err)
@@ -113,10 +115,7 @@ func (s authSession) checkServices(ctx context.Context, grant portalGrant, young
 	}
 	academic := func(ctx context.Context) error { _, err := c.Exams(ctx, campus.ExamQuery{}); return err }
 	if grant.Identity == "undergraduate" {
-		probes = append(probes, serviceProbe{"jw", academic}, serviceProbe{"blackboard", func(ctx context.Context) error {
-			_, err := c.Homework(ctx, campus.Empty{})
-			return err
-		}})
+		probes = append(probes, serviceProbe{"jw", academic}, serviceProbe{"blackboard", c.CheckBlackboard})
 	} else {
 		probes = append(probes, serviceProbe{"yjs1", academic})
 	}
@@ -166,7 +165,7 @@ func serviceOutcome(err error) (state, hint string) {
 		return "no_lesson_data", ""
 	case errors.Is(err, school.ErrUpstreamUnavailable), errors.Is(err, login.ErrUpstream):
 		return "upstream_unavailable", "Retry the service check later"
-	case errors.Is(err, login.ErrIdentity):
+	case errors.Is(err, login.ErrIdentity), errors.Is(err, school.ErrIdentityRequired):
 		return "identity_required", "Select an available school identity"
 	case errors.Is(err, school.ErrSchemaChanged), errors.Is(err, campus.ErrResponse):
 		return "unexpected_response", "Check the service and CLI version"
