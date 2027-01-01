@@ -8,9 +8,9 @@ import (
 	"sync"
 	"time"
 
-	login "github.com/Life-USTC/client-core/passport/portal"
-	"github.com/Life-USTC/client-core/school"
-	campus "github.com/Life-USTC/client-core/school/portal"
+	login "github.com/Life-USTC/core-sdk/passport/portal"
+	"github.com/Life-USTC/core-sdk/school"
+	campus "github.com/Life-USTC/core-sdk/school/portal"
 )
 
 // Diagnostics contains only the source, selected role and check outcomes.

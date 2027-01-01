@@ -136,7 +136,7 @@ func TestDoctorCountsPATHAliasesAndDistinctCopies(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := describeInstallation(current, []string{paths[1], paths[0], paths[2], paths[0]}, &debug.BuildInfo{
-		Deps: []*debug.Module{{Path: coreModulePath, Version: "v1.2.3"}},
+		Deps: []*debug.Module{{Path: coreSDKModulePath, Version: "v1.2.3"}},
 	}, "dev-fixture")
 	if !got.PathConflict || got.PATHExecutable != alias || len(got.Copies) != 2 {
 		t.Fatalf("wrong PATH analysis: %+v", got)
@@ -144,7 +144,7 @@ func TestDoctorCountsPATHAliasesAndDistinctCopies(t *testing.T) {
 	if !got.Copies[0].Current || len(got.Copies[0].Alternatives) != 1 || got.Copies[0].Alternatives[0] != current {
 		t.Fatalf("wrong alias analysis: %+v", got.Copies[0])
 	}
-	if got.Copies[0].Build.ClientCoreVersion != "v1.2.3" || got.Copies[1].Build != nil {
+	if got.Copies[0].Build.CoreSDKVersion != "v1.2.3" || got.Copies[1].Build != nil {
 		t.Fatalf("wrong PATH build analysis: %+v", got.Copies)
 	}
 }

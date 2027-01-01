@@ -13,7 +13,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/Life-USTC/CLI/internal/output"
-	coreportal "github.com/Life-USTC/client-core/school/portal"
+	coreportal "github.com/Life-USTC/core-sdk/school/portal"
 )
 
 // outputSpec describes the unfiltered JSON emitted by a command. items marks

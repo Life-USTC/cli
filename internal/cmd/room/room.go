@@ -6,7 +6,7 @@ import (
 	"net/url"
 	"strings"
 
-	"github.com/Life-USTC/client-core/server/openapi"
+	"github.com/Life-USTC/core-sdk/server/openapi"
 	"github.com/spf13/cobra"
 
 	"github.com/Life-USTC/CLI/internal/api"

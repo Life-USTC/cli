@@ -7,7 +7,7 @@ import (
 	"github.com/Life-USTC/CLI/internal/cmd/cmdutil"
 	"github.com/Life-USTC/CLI/internal/output"
 	ustcschool "github.com/Life-USTC/CLI/internal/school"
-	schoolsync "github.com/Life-USTC/client-core/school/sync"
+	schoolsync "github.com/Life-USTC/core-sdk/school/sync"
 )
 
 func printCurriculumSync(result schoolsync.CurriculumResult) error {

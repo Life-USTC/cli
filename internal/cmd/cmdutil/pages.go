@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"strings"
 
-	corepagination "github.com/Life-USTC/client-core/pagination"
+	corepagination "github.com/Life-USTC/core-sdk/pagination"
 )
 
 // CollectPages continues a paginated read after a caller has checked the first

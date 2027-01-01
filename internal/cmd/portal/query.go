@@ -10,7 +10,7 @@ import (
 	"time"
 
 	"github.com/Life-USTC/CLI/internal/output"
-	api "github.com/Life-USTC/client-core/school/portal"
+	api "github.com/Life-USTC/core-sdk/school/portal"
 	"github.com/spf13/cobra"
 )
 

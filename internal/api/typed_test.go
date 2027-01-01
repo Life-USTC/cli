@@ -14,7 +14,7 @@ import (
 
 	"github.com/Life-USTC/CLI/internal/auth"
 	"github.com/Life-USTC/CLI/internal/config"
-	"github.com/Life-USTC/client-core/server/openapi"
+	"github.com/Life-USTC/core-sdk/server/openapi"
 )
 
 type roundTripFunc func(*http.Request) (*http.Response, error)

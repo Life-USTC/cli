@@ -8,7 +8,7 @@ import (
 	"os"
 	"sort"
 
-	"github.com/Life-USTC/client-core/server/openapi"
+	"github.com/Life-USTC/core-sdk/server/openapi"
 )
 
 func main() {

@@ -11,8 +11,8 @@ import (
 	"net/http"
 
 	"github.com/Life-USTC/CLI/internal/config"
-	coreserver "github.com/Life-USTC/client-core/server"
-	"github.com/Life-USTC/client-core/server/openapi"
+	coreserver "github.com/Life-USTC/core-sdk/server"
+	"github.com/Life-USTC/core-sdk/server/openapi"
 )
 
 // TypedClient wraps the generated OpenAPI client with auth support.

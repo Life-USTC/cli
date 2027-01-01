@@ -14,7 +14,7 @@ import (
 	"testing"
 
 	"github.com/Life-USTC/CLI/internal/specification"
-	openapi "github.com/Life-USTC/client-core/server/openapi"
+	openapi "github.com/Life-USTC/core-sdk/server/openapi"
 	"github.com/spf13/cobra"
 )
 

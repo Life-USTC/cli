@@ -16,8 +16,8 @@ import (
 	"github.com/Life-USTC/CLI/internal/cmd/portal"
 	"github.com/Life-USTC/CLI/internal/output"
 	ustcschool "github.com/Life-USTC/CLI/internal/school"
-	coreschool "github.com/Life-USTC/client-core/school"
-	schoolsync "github.com/Life-USTC/client-core/school/sync"
+	coreschool "github.com/Life-USTC/core-sdk/school"
+	schoolsync "github.com/Life-USTC/core-sdk/school/sync"
 )
 
 var schoolDebug bool

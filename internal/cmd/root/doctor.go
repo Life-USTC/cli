@@ -20,7 +20,7 @@ import (
 	"github.com/Life-USTC/CLI/internal/cmd/portal"
 	"github.com/Life-USTC/CLI/internal/config"
 	"github.com/Life-USTC/CLI/internal/output"
-	"github.com/Life-USTC/client-core/server/openapi"
+	"github.com/Life-USTC/core-sdk/server/openapi"
 	"github.com/spf13/cobra"
 )
 
@@ -307,8 +307,8 @@ func reportInstallation(w *strings.Builder, s installationStatus, completions []
 	if s.ResolvedExecutable != "" && s.ResolvedExecutable != s.Executable {
 		fmt.Fprintf(w, "  Resolved executable: %q\n", s.ResolvedExecutable)
 	}
-	if s.Build.ClientCoreVersion != "" {
-		fmt.Fprintf(w, "  Client Core version: %s\n", s.Build.ClientCoreVersion)
+	if s.Build.CoreSDKVersion != "" {
+		fmt.Fprintf(w, "  Core SDK version: %s\n", s.Build.CoreSDKVersion)
 	}
 	if s.PATHExecutable == "" {
 		fmt.Fprintln(w, "  No life-ustc found in PATH.")

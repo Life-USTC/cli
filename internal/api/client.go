@@ -14,7 +14,7 @@ import (
 	"github.com/Life-USTC/CLI/internal/auth"
 	"github.com/Life-USTC/CLI/internal/config"
 	"github.com/Life-USTC/CLI/internal/output"
-	coreserver "github.com/Life-USTC/client-core/server"
+	coreserver "github.com/Life-USTC/core-sdk/server"
 )
 
 // Client wraps net/http with automatic auth header injection and token refresh.

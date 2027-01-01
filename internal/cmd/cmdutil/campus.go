@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/Life-USTC/client-core/calendar"
+	"github.com/Life-USTC/core-sdk/calendar"
 	"github.com/spf13/cobra"
 
 	"github.com/Life-USTC/CLI/internal/timeutil"

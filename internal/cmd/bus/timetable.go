@@ -13,9 +13,9 @@ import (
 
 	"github.com/Life-USTC/CLI/internal/cmd/cmdutil"
 	"github.com/Life-USTC/CLI/internal/output"
-	"github.com/Life-USTC/client-core/bus"
-	"github.com/Life-USTC/client-core/calendar"
-	"github.com/Life-USTC/client-core/server/openapi"
+	"github.com/Life-USTC/core-sdk/bus"
+	"github.com/Life-USTC/core-sdk/calendar"
+	"github.com/Life-USTC/core-sdk/server/openapi"
 )
 
 const (

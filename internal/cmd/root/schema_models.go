@@ -7,9 +7,9 @@ import (
 
 	"github.com/Life-USTC/CLI/internal/cmd/authcmd"
 	"github.com/Life-USTC/CLI/internal/cmd/cmdutil"
-	"github.com/Life-USTC/client-core/school"
-	schoolsync "github.com/Life-USTC/client-core/school/sync"
-	"github.com/Life-USTC/client-core/server/openapi"
+	"github.com/Life-USTC/core-sdk/school"
+	schoolsync "github.com/Life-USTC/core-sdk/school/sync"
+	"github.com/Life-USTC/core-sdk/server/openapi"
 )
 
 // The CLI normalizes both Todo server response versions to a single envelope.

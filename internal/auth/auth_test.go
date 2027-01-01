@@ -13,7 +13,7 @@ import (
 	"time"
 
 	"github.com/Life-USTC/CLI/internal/config"
-	coreserver "github.com/Life-USTC/client-core/server"
+	coreserver "github.com/Life-USTC/core-sdk/server"
 	"golang.org/x/oauth2"
 )
 

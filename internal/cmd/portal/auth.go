@@ -16,7 +16,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/Life-USTC/CLI/internal/output"
-	login "github.com/Life-USTC/client-core/passport/portal"
+	login "github.com/Life-USTC/core-sdk/passport/portal"
 	"github.com/spf13/cobra"
 	"golang.org/x/net/publicsuffix"
 )

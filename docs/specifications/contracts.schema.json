@@ -17,10 +17,10 @@
       "type": "object",
       "properties": {
         "openapi": {
-          "const": "github.com/Life-USTC/client-core/server/openapi/openapi.json"
+          "const": "github.com/Life-USTC/core-sdk/server/openapi/openapi.json"
         },
         "provenance": {
-          "const": "github.com/Life-USTC/client-core/server/openapi/provenance.json"
+          "const": "github.com/Life-USTC/core-sdk/server/openapi/provenance.json"
         }
       },
       "required": [

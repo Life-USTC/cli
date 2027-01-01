@@ -8,8 +8,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Life-USTC/client-core/calendar"
-	"github.com/Life-USTC/client-core/server/openapi"
+	"github.com/Life-USTC/core-sdk/calendar"
+	"github.com/Life-USTC/core-sdk/server/openapi"
 	"github.com/spf13/cobra"
 
 	"github.com/Life-USTC/CLI/internal/api"
