@@ -1,7 +1,6 @@
 package root
 
 import (
-	"bytes"
 	"strings"
 	"testing"
 
@@ -31,7 +30,10 @@ func TestCommandsUseUnifiedDomainHierarchy(t *testing.T) {
 	if findCommand(homework, "reopen") == nil {
 		t.Fatal("homework reopen command missing")
 	}
-	for _, stale := range []string{"me", "auth", "todo", "homework", "calendar", "upload", "course", "section", "bus", "comment"} {
+	if findCommand(cmd, "auth", "status") == nil || findCommand(cmd, "auth", "login") != nil {
+		t.Fatal("auth should expose cross-service status, with sign-in under account")
+	}
+	for _, stale := range []string{"me", "todo", "homework", "calendar", "upload", "course", "section", "bus", "comment"} {
 		if findCommand(cmd, stale) != nil {
 			t.Fatalf("stale top-level %q command still registered", stale)
 		}
@@ -122,30 +124,12 @@ func TestCompleteShellsNoMatchActiveHelp(t *testing.T) {
 	}
 }
 
-func TestBashCompletionIncludesDescriptionPatch(t *testing.T) {
-	var buf bytes.Buffer
-	if err := writeCompletion(NewCmdRoot(), "bash", &buf); err != nil {
-		t.Fatal(err)
-	}
-	script := buf.String()
-	for _, want := range []string{
-		"# bash completion for life-ustc",
-		"__life-ustc_request_completion()",
-		"__life-ustc_print_completion_descriptions()",
-		"__life-ustc_handle_go_custom_completion()",
-	} {
-		if !strings.Contains(script, want) {
-			t.Fatalf("bash completion missing %q", want)
-		}
-	}
-}
-
 // TestAllExpectedCommandsPresent checks every documented top-level command exists.
 func TestAllExpectedCommandsPresent(t *testing.T) {
 	cmd := NewCmdRoot()
 	for _, name := range []string{
 		"catalog", "workspace", "community", "account",
-		"config", "completion", "api",
+		"config", "completion", "api", "sync", "doctor", "auth", "schema", "alias",
 	} {
 		if findCommand(cmd, name) == nil {
 			t.Errorf("expected top-level command %q is missing", name)
@@ -219,7 +203,7 @@ func TestVersionFlag(t *testing.T) {
 // TestGlobalFlagsExist verifies that all expected persistent flags are registered.
 func TestGlobalFlagsExist(t *testing.T) {
 	cmd := NewCmdRoot()
-	for _, flag := range []string{"server", "format", "no-color", "jq", "verbose", "json"} {
+	for _, flag := range []string{"server", "format", "no-color", "jq", "verbose", "json", "template", "no-input"} {
 		if cmd.PersistentFlags().Lookup(flag) == nil {
 			t.Errorf("persistent flag --%s is missing", flag)
 		}

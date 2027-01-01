@@ -24,6 +24,28 @@ var (
 	}
 )
 
+// HasPassportEnvironment reports whether the caller configured a Passport
+// login using environment variables.
+func HasPassportEnvironment() bool {
+	return hasPassportSettings(firstEnv)
+}
+
+// HasPassportFile reports whether the legacy Passport .env configuration is
+// present. Partial entries count so they never select a different account.
+func HasPassportFile() bool {
+	file := readDotEnv()
+	return hasPassportSettings(func(keys ...string) string { return firstEnvOrFileValues(file, keys...) })
+}
+
+func hasPassportSettings(lookup func(...string) string) bool {
+	for _, keys := range [][]string{usernameEnvKeys, graduateUsernameEnvKeys, passwordEnvKeys, totpEnvKeys} {
+		if lookup(keys...) != "" {
+			return true
+		}
+	}
+	return false
+}
+
 func ResolveCredentials(username, password, totp string) (Credentials, error) {
 	return ResolveCredentialsForProgram(ProgramUndergraduate, username, password, totp)
 }
@@ -84,6 +106,10 @@ func firstEnvOrFile(fileEnv map[string]string, keys ...string) string {
 	if value := firstEnv(keys...); value != "" {
 		return value
 	}
+	return firstEnvOrFileValues(fileEnv, keys...)
+}
+
+func firstEnvOrFileValues(fileEnv map[string]string, keys ...string) string {
 	for _, key := range keys {
 		if value := strings.TrimSpace(fileEnv[key]); value != "" {
 			return value

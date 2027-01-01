@@ -72,7 +72,7 @@ func newSavedList() *cobra.Command {
 				filter = &value
 			}
 			// Use the complete path as identity. Distinct types may share the same ID.
-			data, err := youngutil.FetchAllIfUnpaged(cmd.Context(), func(ctx context.Context, query url.Values) (any, error) {
+			data, err := youngutil.FetchList(cmd, func(ctx context.Context, query url.Values) (any, error) {
 				p := openapi.ListSavedItemsParams{Type: filter, Search: cmdutil.StringPtrIfSet(strings.TrimSpace(search))}
 				if query.Has("page") {
 					n, err := strconv.Atoi(query.Get("page"))
@@ -89,7 +89,10 @@ func newSavedList() *cobra.Command {
 					p.PageSize = &n
 				}
 				return api.ParseResponse[openapi.FavoritePage](client.ListSavedItems(ctx, &p, openapi.AcceptFavorites))
-			}, "/api/workspace/saved-items", params, "data", cmdutil.CatalogMaxPageSize, "path")
+			}, params, cmdutil.PageOptions{
+				Path: "/api/workspace/saved-items", Key: "data", IdentityKey: "path",
+				PageSize: cmdutil.CatalogMaxPageSize, MaxPage: cmdutil.CatalogMaxPage, Limit: limit,
+			})
 			if err != nil {
 				return savedError(err)
 			}
@@ -100,6 +103,7 @@ func newSavedList() *cobra.Command {
 	cmd.Flags().StringVar(&kind, "type", "", "Filter by "+savedTypes)
 	cmd.Flags().StringVar(&search, "search", "", "Match titles, codes or related names")
 	cmdutil.AddCatalogPageFlags(cmd, &page, &limit)
+	cmdutil.AddPaginateFlag(cmd)
 	return cmd
 }
 

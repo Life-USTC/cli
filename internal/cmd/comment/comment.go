@@ -41,7 +41,10 @@ func runCommentList(cmd *cobra.Command, target commentTarget, page, limit int) e
 	if err := target.resolve(cmd); err != nil {
 		return err
 	}
-	if (cmd.Flags().Changed("page") && page < 1) || (cmd.Flags().Changed("limit") && limit < 1) || limit > 100 {
+	if err := cmdutil.ValidatePaginate(cmd, limit); err != nil {
+		return err
+	}
+	if !cmdutil.Paginating(cmd) && ((cmd.Flags().Changed("page") && page < 1) || (cmd.Flags().Changed("limit") && limit < 1) || limit > 100) {
 		return fmt.Errorf("--page must be positive and --limit must be between 1 and 100")
 	}
 	params, err := youngutil.PageParams(page, limit)
@@ -65,7 +68,9 @@ func runCommentList(cmd *cobra.Command, target commentTarget, page, limit int) e
 		input.Page, input.PageSize = page, size
 		return api.ParseResponse[openapi.CommentsListResponseSchema](client.ListComments(ctx, &input))
 	}
-	data, err := youngutil.FetchAllIfUnpaged(cmd.Context(), fetch, commentsPath, params, "data", 100, "id")
+	data, err := youngutil.FetchList(cmd, fetch, params, cmdutil.PageOptions{
+		Path: commentsPath, Key: "data", IdentityKey: "id", PageSize: 100, MaxPage: 10000, Limit: limit,
+	})
 	if err != nil {
 		return err
 	}
@@ -106,6 +111,7 @@ func newCmdList() *cobra.Command {
 	_ = cmd.MarkFlagRequired("target-type")
 	cmd.Flags().IntVarP(&page, "page", "p", 0, "Page number (starts at 1)")
 	cmd.Flags().IntVarP(&limit, "limit", "L", 0, "Comments per page (1-100)")
+	cmdutil.AddPaginateFlag(cmd)
 	return cmd
 }
 

@@ -93,6 +93,12 @@ func getOverview(cmd *cobra.Command) (any, error) {
 // The exam and personal calendar endpoints both use bounded server paging.
 // Zero means "fetch all pages" only when the user omitted both flags.
 func workspacePageParams(cmd *cobra.Command, page, limit int) (url.Values, error) {
+	if cmdutil.Paginating(cmd) {
+		if err := cmdutil.ValidatePaginate(cmd, limit); err != nil {
+			return nil, err
+		}
+		return url.Values{}, nil
+	}
 	if cmd.Flags().Changed("page") && page <= 0 {
 		return nil, fmt.Errorf("--page must be positive")
 	}

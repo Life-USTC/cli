@@ -31,15 +31,46 @@ func initBranchHelp(cmd *cobra.Command) {
 }
 
 func configureHelp(root *cobra.Command) {
-	// Keep Cobra's help completion and resolve the full path before rendering.
+	// Resolve documentation paths without executing their commands.
 	help := findCommand(root, "help")
 	help.Run = nil
 	help.RunE = runHelp
+	help.ValidArgsFunction = completeHelpPath
+	help.AddCommand(newHelpSearch(), newHelpTree())
 	help.Short = "Show help for a command, with optional JSON or jq output"
 	help.Long = "Explore commands, aliases, flags and examples without making a request."
-	help.Example = `  life-ustc help catalog bus next
+	help.Example = `  life-ustc help search 班车
+  life-ustc help tree catalog bus
+  life-ustc help catalog bus next
   life-ustc help workspace todo create --json
   life-ustc help catalog bus next --jq '.flags[] | select(.required) | .name'`
+}
+
+func formattingTopic() *cobra.Command {
+	return &cobra.Command{
+		Use: "formatting", Short: "Choose JSON fields, jq filters, and Go templates",
+		Long: `Use --json for a full document, or --json=id,name to select fields.
+--fields id,name is equivalent. For a list, each object is projected.
+Page commands with JSON ITEM FIELDS also accept a selection of fields
+from each item. Selecting item fields returns an array of those items.
+Use jq to combine fields from the page and its items in one result.
+Use 'life-ustc schema <command>' to inspect a supported command's JSON Schema.
+Commands that declare fields list them in their help.
+
+--jq runs a built-in jq filter after field selection. Strings print without
+quotes. Each result gets its own line. Use --jq where -q means --query.
+--template renders the selected JSON fields with a Go text template.
+Choose at most one of --jq and --template.
+Syntax errors stop the command before it runs. Output errors after a
+successful request do not undo a write.`,
+		Example: `  life-ustc portal list --json=name,command
+  life-ustc help portal activity list --jq '.jsonFields[]'
+  life-ustc portal activity list --json items --jq '.items[].name'
+  life-ustc workspace todo list --json=id,title,completed
+  life-ustc workspace todo list --json=title --template '{{range .}}{{println .title}}{{end}}'
+  life-ustc catalog section list --limit 5 --jq '.data[] | {code,jwId}'`,
+		Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error { return cmd.Help() },
+	}
 }
 
 func writeHelp(w io.Writer, target *cobra.Command) error {
@@ -94,6 +125,19 @@ func (w helpWriter) render(cmd *cobra.Command) {
 		_, _ = fmt.Fprintln(w)
 		w.title("GLOBAL FLAGS")
 		w.flags(persistent)
+	}
+
+	if fields := jsonFields(cmd); len(fields) != 0 {
+		_, _ = fmt.Fprintln(w)
+		w.title("JSON FIELDS")
+		w.prose("  ", strings.Join(fields, ", "))
+	}
+
+	if fields := jsonItemFields(cmd); len(fields) != 0 {
+		_, _ = fmt.Fprintln(w)
+		w.title("JSON ITEM FIELDS")
+		w.prose("  ", cmd.Annotations["jsonItems"]+"[]")
+		w.prose("  ", strings.Join(fields, ", "))
 	}
 
 	if examples := strings.TrimSpace(cmd.Example); examples != "" {
@@ -313,6 +357,9 @@ func (w helpWriter) flags(flags []*pflag.Flag) {
 	rows := make([]helpRow, len(flags))
 	for i, flag := range flags {
 		description := flag.Usage
+		if _, required := flag.Annotations[cobra.BashCompOneRequiredFlag]; required {
+			description += " (required)"
+		}
 		if w.width <= 0 {
 			description = parenthesize(description)
 		}

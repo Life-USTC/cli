@@ -136,12 +136,7 @@ func printCompletionPaths(target completionInstall) {
 func writeCompletion(root *cobra.Command, shell string, w io.Writer) error {
 	switch shell {
 	case "bash":
-		var buf bytes.Buffer
-		if err := root.GenBashCompletion(&buf); err != nil {
-			return err
-		}
-		_, err := io.WriteString(w, patchBashCompletion(buf.String()))
-		return err
+		return writeBashCompletion(root, w)
 	case "zsh":
 		return root.GenZshCompletion(w)
 	case "fish":
@@ -153,157 +148,46 @@ func writeCompletion(root *cobra.Command, shell string, w io.Writer) error {
 	}
 }
 
-func patchBashCompletion(script string) string {
-	return script + bashCompletionDescriptionPatch
+func writeBashCompletion(root *cobra.Command, w io.Writer) error {
+	var script strings.Builder
+	if err := root.GenBashCompletionV2(&script, true); err != nil {
+		return err
+	}
+	// Keep Cobra's result rendering and pass the command line through an
+	// argument array. The generated script otherwise reinterprets the words
+	// with eval, which changes the meaning of JSON and jq expressions.
+	const start = "    local requestComp lastParam lastChar args\n"
+	prefix, suffix, foundStart := strings.Cut(script.String(), start)
+	directiveDebug := "    __" + root.Name() + "_debug \"The completion directive"
+	_, suffix, foundEnd := strings.Cut(suffix, directiveDebug)
+	if !foundStart || !foundEnd {
+		return fmt.Errorf("cobra Bash completion request template has changed")
+	}
+
+	_, err := fmt.Fprint(w, prefix, bashCompletionRequest, directiveDebug, suffix)
+	return err
 }
 
-const bashCompletionDescriptionPatch = `
-
-# life-ustc enhancement: keep completion descriptions and print them in bash.
-
-__life-ustc_request_completion()
-{
-    local requestComp lastParam lastChar args
-
+const bashCompletionRequest = `    local completionCommand=__complete lastParam lastLine
+    local -a args
+    if [[ "${LIFE_USTC_BASH_COMP_DESCRIPTIONS:-1}" == 0 ]]; then
+        completionCommand=__completeNoDesc
+    fi
     args=("${words[@]:1}")
-    requestComp="LIFE_USTC_ACTIVE_HELP=0 ${words[0]} __complete ${args[*]}"
-
-    lastParam=${words[$((${#words[@]}-1))]}
-    lastChar=${lastParam:$((${#lastParam}-1)):1}
-    if [ -z "${cur}" ] && [ "${lastChar}" != "=" ]; then
-        requestComp="${requestComp} \"\""
+    lastParam=${words[${#words[@]}-1]}
+    if [[ -z $cur && -n $lastParam && $lastParam != *= ]]; then
+        args+=("")
     fi
-
-    __life_ustc_completion_out=$(eval "${requestComp}" 2>/dev/null)
-    __life_ustc_completion_directive=${__life_ustc_completion_out##*:}
-    __life_ustc_completion_out=${__life_ustc_completion_out%:*}
-    if [ "${__life_ustc_completion_directive}" = "${__life_ustc_completion_out}" ]; then
-        __life_ustc_completion_directive=0
+    if [[ $cur == -*=* ]]; then
+        cur="${cur#*=}"
     fi
-}
-
-__life-ustc_print_completion_descriptions()
-{
-    if [[ "${LIFE_USTC_BASH_COMP_DESCRIPTIONS:-1}" = "0" ]] || [[ ! -t 2 ]] || [[ "${cur}" = -* ]] || [[ ${#COMPREPLY[@]} -eq 0 ]]; then
-        return
+    out=$(LIFE_USTC_ACTIVE_HELP=0 "${words[0]}" "$completionCommand" "${args[@]}" 2>/dev/null)
+    lastLine=${out##*$'\n'}
+    directive=0
+    if [[ $lastLine == :* && ${#lastLine} -gt 1 && ${lastLine:1} != *[!0-9]* ]]; then
+        directive=${lastLine:1}
+        out=${out%"$lastLine"}
     fi
-
-    local out directive line choice desc
-    local -a shownChoices shownDescs
-
-    __life-ustc_request_completion
-    out=${__life_ustc_completion_out}
-    directive=${__life_ustc_completion_directive}
-    if [ $((directive & 1)) -ne 0 ]; then
-        return
-    fi
-
-    while IFS='' read -r line; do
-        [ -z "$line" ] && continue
-        choice=${line%%$'\t'*}
-        desc=""
-        if [[ "$line" == *$'\t'* ]]; then
-            desc=${line#*$'\t'}
-        fi
-        [ -z "$desc" ] && continue
-        for comp in "${COMPREPLY[@]}"; do
-            if [ "$comp" = "$choice" ]; then
-                shownChoices+=("$choice")
-                shownDescs+=("$desc")
-                break
-            fi
-        done
-    done <<< "${out}"
-
-    if [ ${#shownChoices[@]} -eq 0 ]; then
-        return
-    fi
-
-    local maxWidth=0 i
-    for choice in "${shownChoices[@]}"; do
-        if [ ${#choice} -gt $maxWidth ]; then
-            maxWidth=${#choice}
-        fi
-    done
-
-    printf '\n' >&2
-    for i in "${!shownChoices[@]}"; do
-        choice=${shownChoices[$i]}
-        desc=${shownDescs[$i]}
-        printf '  \033[1m%s\033[0m%*s  \033[2m%s\033[0m\n' "$choice" "$((maxWidth-${#choice}))" "" "$desc" >&2
-    done
-}
-
-__life-ustc_handle_go_custom_completion()
-{
-    __life-ustc_debug "${FUNCNAME[0]}: cur is ${cur}, words[*] is ${words[*]}, #words[@] is ${#words[@]}"
-
-    local shellCompDirectiveError=1
-    local shellCompDirectiveNoSpace=2
-    local shellCompDirectiveNoFileComp=4
-    local shellCompDirectiveFilterFileExt=8
-    local shellCompDirectiveFilterDirs=16
-
-    local out directive line comp
-    local -a completions
-
-    __life-ustc_request_completion
-    out=${__life_ustc_completion_out}
-    directive=${__life_ustc_completion_directive}
-
-    if [ $((directive & shellCompDirectiveError)) -ne 0 ]; then
-        return
-    fi
-
-    if [ $((directive & shellCompDirectiveNoSpace)) -ne 0 ] && [[ $(type -t compopt) = "builtin" ]]; then
-        compopt -o nospace
-    fi
-    if [ $((directive & shellCompDirectiveNoFileComp)) -ne 0 ] && [[ $(type -t compopt) = "builtin" ]]; then
-        compopt +o default
-    fi
-
-    if [ $((directive & shellCompDirectiveFilterFileExt)) -ne 0 ]; then
-        local fullFilter filter
-        for filter in ${out}; do
-            fullFilter+="$filter|"
-        done
-        _filedir "$fullFilter"
-        return
-    fi
-    if [ $((directive & shellCompDirectiveFilterDirs)) -ne 0 ]; then
-        local subdir
-        subdir=$(printf "%s" "${out}")
-        if [ -n "$subdir" ]; then
-            __life-ustc_handle_subdirs_in_dir_flag "$subdir"
-        else
-            _filedir -d
-        fi
-        return
-    fi
-
-    while IFS='' read -r line; do
-        [ -z "$line" ] && continue
-        comp=${line%%$'\t'*}
-        completions+=("$comp")
-    done <<< "${out}"
-
-    COMPREPLY=()
-    for comp in "${completions[@]}"; do
-        if [[ "$comp" == "$cur"* ]]; then
-            COMPREPLY+=("$comp")
-        fi
-    done
-
-}
-
-if declare -F __life-ustc_handle_reply >/dev/null; then
-    eval "$(declare -f __life-ustc_handle_reply | sed '1s/__life-ustc_handle_reply/__life-ustc_handle_reply_original/')"
-    __life-ustc_handle_reply()
-    {
-        __life-ustc_handle_reply_original "$@"
-        __life-ustc_print_completion_descriptions
-    }
-fi
 `
 
 func resolveShell(cmd *cobra.Command, args []string) (string, error) {

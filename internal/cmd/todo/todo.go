@@ -66,12 +66,17 @@ type todoListOpts struct {
 	sort     string
 	page     int
 	limit    int
+	paginate bool
 }
 
 func runTodoList(cmd *cobra.Command, opts todoListOpts) error {
+	if err := cmdutil.ValidatePaginate(cmd, opts.limit); err != nil {
+		return err
+	}
 	if err := cmdutil.ValidateClientPage(opts.page, opts.limit); err != nil {
 		return err
 	}
+	opts.paginate = cmdutil.Paginating(cmd)
 	if _, err := todoOrder(opts.sort); err != nil {
 		return err
 	}
@@ -284,6 +289,7 @@ func addTodoListFlags(cmd *cobra.Command, opts *todoListOpts) {
 	cmdutil.AddDeadlineFlags(cmd)
 	cmd.Flags().StringVar(&opts.sort, "sort", "", "Sort by field (created, due, priority)")
 	cmdutil.AddListFlags(cmd, &opts.page, &opts.limit)
+	cmdutil.AddPaginateFlag(cmd)
 }
 
 // todoPickColumns returns the columns shown when picking a todo interactively.

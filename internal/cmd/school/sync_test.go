@@ -112,7 +112,7 @@ func TestSchoolSyncPreviewAndApply(t *testing.T) {
 	if err := config.SaveCredentials(server.URL, &config.Credential{AccessToken: "fixture", ExpiresAt: float64(time.Now().Add(time.Hour).Unix())}); err != nil {
 		t.Fatal(err)
 	}
-	resolver := func(authFlags, bool) ([]schoolSyncSource, error) {
+	resolver := func(context.Context, authFlags, bool) ([]schoolSyncSource, error) {
 		return []schoolSyncSource{{Program: ustcschool.ProgramUndergraduate, Client: syncFixtureSchool{}}}, nil
 	}
 	for _, tc := range []struct {
@@ -178,6 +178,18 @@ func TestSchoolSyncPreviewAndApply(t *testing.T) {
 			explicit := run("json", "--apply")
 			if legacy.Err != nil || explicit.Err != nil || legacy.Output != explicit.Output || writes.Swap(0) != 2*tc.writes {
 				t.Fatalf("default/explicit apply changed: %+v %+v", legacy, explicit)
+			}
+			newSync := func(args ...string) specification.Observation {
+				return specification.Execute(t, newCmdSync(resolver), specification.Input{
+					ServerURL: server.URL, Arguments: append([]string{tc.name}, args...), Format: "json",
+				})
+			}
+			current := newSync()
+			if current.Err != nil || current.Output != previewJSON.Output || writes.Load() != 0 {
+				t.Fatalf("top-level default failed to preview: %+v, writes=%d", current, writes.Load())
+			}
+			if applied := newSync("--apply"); applied.Err != nil || applied.Output != explicit.Output || writes.Swap(0) != tc.writes {
+				t.Fatalf("top-level explicit apply changed: %+v, writes=%d", applied, writes.Load())
 			}
 		})
 	}

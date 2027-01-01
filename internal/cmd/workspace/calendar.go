@@ -52,6 +52,7 @@ By default every page is fetched. Use --page or --limit for a single page.`,
 	events.Flags().StringVar(&opts.dateTo, "date-to", "", "Inclusive end (YYYY-MM-DD or ISO date/time)")
 	events.Flags().IntVarP(&opts.page, "page", "p", 0, "Fetch only this page (maximum 100000)")
 	events.Flags().IntVarP(&opts.pageSize, "limit", "L", 0, "Fetch one page with this many events (maximum 100)")
+	cmdutil.AddPaginateFlag(events)
 	cmd.AddCommand(events)
 	return cmd
 }
@@ -67,7 +68,10 @@ func runCalendarEvents(cmd *cobra.Command, opts calendarEventOpts) error {
 	}
 	// Check IDs here for both explicit pages and full reads, without printing private IDs in errors.
 	reader := calendarReader{client: client, seen: make(map[string]bool)}
-	data, err := youngutil.FetchAllIfUnpaged(cmd.Context(), reader.fetch, youngutil.PersonalCalendarEventsPath, params, "data", 100, "")
+	data, err := youngutil.FetchList(cmd, reader.fetch, params, cmdutil.PageOptions{
+		Path: youngutil.PersonalCalendarEventsPath, Key: "data",
+		PageSize: 100, MaxPage: 100000, Limit: opts.pageSize,
+	})
 	if err != nil {
 		return err
 	}

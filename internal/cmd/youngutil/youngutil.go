@@ -10,6 +10,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/spf13/cobra"
+
 	"github.com/Life-USTC/CLI/internal/cmd/cmdutil"
 	"github.com/Life-USTC/client-core/calendar"
 )
@@ -65,6 +67,27 @@ func FetchAllIfUnpaged(
 		return FetchAllPages(ctx, fetch, path, params, key, pageSize, identityKey)
 	}
 	return fetch(ctx, params)
+}
+
+// FetchList honors an explicit --paginate with a total limit. Other requests
+// preserve each command's default or single-page behavior.
+func FetchList(
+	cmd *cobra.Command,
+	fetch func(context.Context, url.Values) (any, error),
+	params url.Values,
+	opts cmdutil.PageOptions,
+) (any, error) {
+	if !cmdutil.Paginating(cmd) {
+		return FetchAllIfUnpaged(cmd.Context(), fetch, opts.Path, params, opts.Key, opts.PageSize, opts.IdentityKey)
+	}
+	read := func(ctx context.Context, page, size int) (any, error) {
+		query := cloneValues(params)
+		query.Set("page", strconv.Itoa(page))
+		query.Set("pageSize", strconv.Itoa(size))
+		return fetch(ctx, query)
+	}
+	list, err := cmdutil.ReadPaginatedList(cmd.Context(), read, opts)
+	return list.Raw, err
 }
 
 // RequireID trims a positional or path identifier and rejects an empty value.

@@ -19,10 +19,14 @@ const (
 // Server silently caps legacy Todo lists. Request one page for a bounded
 // read, or collect the entire filtered set before sorting and picking.
 func fetchTodoList(ctx context.Context, client *api.TypedClient, params openapi.ListTodosParams, opts todoListOpts) (cmdutil.ListResult, error) {
-	single := opts.sort == "" && opts.limit > 0 && opts.limit <= todoPageSize && opts.page <= todoMaxPage
+	single := !opts.paginate && opts.sort == "" && opts.limit > 0 && opts.limit <= todoPageSize && opts.page <= todoMaxPage
 	page, size := 1, todoPageSize
 	if single {
 		page, size = max(opts.page, 1), opts.limit
+	}
+	capped := opts.paginate && opts.sort == "" && opts.limit > 0
+	if capped {
+		size = min(size, opts.limit)
 	}
 
 	seen := make(map[string]bool)
@@ -56,6 +60,9 @@ func fetchTodoList(ctx context.Context, client *api.TypedClient, params openapi.
 	}
 	doc := cmdutil.AsMap(first)
 	if _, legacy := doc["todos"]; legacy {
+		if opts.paginate {
+			return cmdutil.ListResult{}, errors.New("this server does not report Todo pagination")
+		}
 		// Older servers ignore pagination. Keep their original envelope.
 		return applyTodoListOptions(cmdutil.NewListResult(doc, "todos"), opts)
 	}
@@ -67,9 +74,18 @@ func fetchTodoList(ctx context.Context, client *api.TypedClient, params openapi.
 	if single {
 		return list.FinalizeServerSide(size), nil
 	}
-	list.Rows, err = cmdutil.CollectPages(first, read, "/api/workspace/todos", "data", size, "")
+	if capped {
+		list.Rows, err = cmdutil.CollectPagedRows(first, read, cmdutil.PageOptions{
+			Path: "/api/workspace/todos", Key: "data", PageSize: size, MaxPage: todoMaxPage, Limit: opts.limit,
+		})
+	} else {
+		list.Rows, err = cmdutil.CollectPages(first, read, "/api/workspace/todos", "data", size, "")
+	}
 	if err != nil {
 		return cmdutil.ListResult{}, err
+	}
+	if capped {
+		return list.FinalizeServerSide(opts.limit), nil
 	}
 	list.Page = 0
 	return applyTodoListOptions(list, opts)

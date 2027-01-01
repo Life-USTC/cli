@@ -43,9 +43,12 @@ By default every page is fetched. Use --page or --limit to request one page.`,
 			if err != nil {
 				return err
 			}
-			data, err := youngutil.FetchAllIfUnpaged(cmd.Context(), func(ctx context.Context, query url.Values) (any, error) {
+			data, err := youngutil.FetchList(cmd, func(ctx context.Context, query url.Values) (any, error) {
 				return fetchExamPage(ctx, client, query)
-			}, "/api/workspace/exams", params, "data", 100, "id")
+			}, params, cmdutil.PageOptions{
+				Path: "/api/workspace/exams", Key: "data", IdentityKey: "id",
+				PageSize: 100, MaxPage: 100000, Limit: opts.pageSize,
+			})
 			if err != nil {
 				return err
 			}
@@ -59,6 +62,7 @@ By default every page is fetched. Use --page or --limit to request one page.`,
 	cmd.Flags().IntVarP(&opts.page, "page", "p", 0, "Fetch only this page (maximum 100000)")
 	cmd.Flags().IntVarP(&opts.pageSize, "limit", "L", 0, "Fetch one page with this many exams (maximum 100)")
 	cmdutil.AddLocaleFlag(cmd)
+	cmdutil.AddPaginateFlag(cmd)
 	return cmd
 }
 

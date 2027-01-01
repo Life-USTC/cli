@@ -57,12 +57,26 @@ func TestRedirectedHelpKeepsPlainColumns(t *testing.T) {
 	if got.Err != nil || strings.Contains(got.Output, "\x1b") {
 		t.Fatalf("unexpected output: %+v", got)
 	}
-	for _, line := range []string{
-		`  --format <string>  (Output format: table, json Default: "table")`,
-		`  --server <string>  (Server URL (default: life-ustc.tiankaima.dev, env: LIFE_USTC_SERVER))`,
+	column := -1
+	for _, flag := range []struct{ label, description string }{
+		{"  --format <string>", `(Output format: table, json Default: "table")`},
+		{"  --server <string>", `(Server URL (default: life-ustc.tiankaima.dev, env: LIFE_USTC_SERVER))`},
+		{"  --template <string>", `(Render the JSON result with a Go text template)`},
 	} {
-		if !strings.Contains(got.Output, line+"\n") {
-			t.Errorf("missing plain text line %q in:\n%s", line, got.Output)
+		line := ""
+		for _, candidate := range strings.Split(got.Output, "\n") {
+			if strings.HasPrefix(candidate, flag.label+"  ") {
+				line = candidate
+				break
+			}
 		}
+		start := strings.Index(line, "(")
+		if start < 0 || line[start:] != flag.description {
+			t.Fatalf("missing plain text flag %q in:\n%s", flag.label, got.Output)
+		}
+		if column >= 0 && column != start {
+			t.Errorf("description for %s starts at column %d, want %d", flag.label, start, column)
+		}
+		column = start
 	}
 }

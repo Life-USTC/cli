@@ -81,7 +81,7 @@ func NewCmdLogin() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			if err := config.SaveCredentials(server, cred); err != nil {
+			if err := config.SaveSignIn(ctx, server, cred); err != nil {
 				return err
 			}
 			output.Success(fmt.Sprintf("Logged in to %s", server))
@@ -105,8 +105,8 @@ func NewCmdLogout() *cobra.Command {
 
   # Remove only the login for a different server
   life-ustc account logout --server https://example.com --json`,
-		RunE: withServer(func(_ context.Context, server string) error {
-			removed, err := config.RemoveCredentials(server)
+		RunE: withServer(func(ctx context.Context, server string) error {
+			removed, err := config.RemoveCredentialsContext(ctx, server)
 			if err != nil {
 				return err
 			}
@@ -144,13 +144,9 @@ func NewCmdToken() *cobra.Command {
 				return fmt.Errorf("not logged in. Run `life-ustc account login` first")
 			}
 			if config.TokenRefreshDue(cred) {
-				newCred, err := auth.RefreshToken(ctx, server, cred)
+				cred, err = auth.RefreshSavedCredential(ctx, server, cred, nil)
 				if err != nil {
 					return err
-				}
-				cred = newCred
-				if err := config.SaveCredentials(server, cred); err != nil {
-					return auth.ErrSaveLogin
 				}
 			}
 			if output.IsJSON() {

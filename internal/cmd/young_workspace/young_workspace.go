@@ -37,6 +37,9 @@ func newEventSubscriptionList() *cobra.Command {
 		Short:   "List your saved Young activities",
 		Args:    cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if err := cmdutil.ValidatePaginate(cmd, limit); err != nil {
+				return err
+			}
 			params, err := listParams(page, limit)
 			if err != nil {
 				return err
@@ -45,16 +48,16 @@ func newEventSubscriptionList() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			data, err := youngutil.FetchAllIfUnpaged(
-				cmd.Context(),
+			data, err := youngutil.FetchList(
+				cmd,
 				func(ctx context.Context, query url.Values) (any, error) {
 					return fetchEventSubscriptionPage(ctx, client, query)
 				},
-				youngutil.YoungEventSubscriptionsPath,
 				params,
-				"data",
-				100,
-				"youngId",
+				cmdutil.PageOptions{
+					Path: youngutil.YoungEventSubscriptionsPath, Key: "data", IdentityKey: "youngId",
+					PageSize: 100, MaxPage: 100000, Limit: limit,
+				},
 			)
 			if err != nil {
 				return err
@@ -76,6 +79,7 @@ func newEventSubscriptionList() *cobra.Command {
 	}
 	cmd.Flags().IntVarP(&page, "page", "p", 0, "Page number")
 	cmd.Flags().IntVarP(&limit, "limit", "L", 0, "Number of activities per page")
+	cmdutil.AddPaginateFlag(cmd)
 	return cmd
 }
 
@@ -179,6 +183,9 @@ func newOrganizerSubscriptionList() *cobra.Command {
 		Short:   "List your saved Young organizers",
 		Args:    cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if err := cmdutil.ValidatePaginate(cmd, limit); err != nil {
+				return err
+			}
 			params, err := listParams(page, limit)
 			if err != nil {
 				return err
@@ -187,16 +194,16 @@ func newOrganizerSubscriptionList() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			data, err := youngutil.FetchAllIfUnpaged(
-				cmd.Context(),
+			data, err := youngutil.FetchList(
+				cmd,
 				func(ctx context.Context, query url.Values) (any, error) {
 					return fetchOrganizerSubscriptionPage(ctx, client, query)
 				},
-				youngutil.YoungOrganizerSubscriptionsPath,
 				params,
-				"data",
-				100,
-				"organizerId",
+				cmdutil.PageOptions{
+					Path: youngutil.YoungOrganizerSubscriptionsPath, Key: "data", IdentityKey: "organizerId",
+					PageSize: 100, MaxPage: 100000, Limit: limit,
+				},
 			)
 			if err != nil {
 				return err
@@ -215,6 +222,7 @@ func newOrganizerSubscriptionList() *cobra.Command {
 	}
 	cmd.Flags().IntVarP(&page, "page", "p", 0, "Page number")
 	cmd.Flags().IntVarP(&limit, "limit", "L", 0, "Number of organizers per page")
+	cmdutil.AddPaginateFlag(cmd)
 	return cmd
 }
 
@@ -293,6 +301,9 @@ func newNotificationList() *cobra.Command {
 		Example: "  life-ustc workspace young-notification list --unread --limit 10",
 		Args:    cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if err := cmdutil.ValidatePaginate(cmd, limit); err != nil {
+				return err
+			}
 			params, err := listParams(page, limit)
 			if err != nil {
 				return err
@@ -304,16 +315,16 @@ func newNotificationList() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			data, err := youngutil.FetchAllIfUnpaged(
-				cmd.Context(),
+			data, err := youngutil.FetchList(
+				cmd,
 				func(ctx context.Context, query url.Values) (any, error) {
 					return fetchNotificationPage(ctx, client, query)
 				},
-				youngutil.YoungNotificationsPath,
 				params,
-				"data",
-				100,
-				"id",
+				cmdutil.PageOptions{
+					Path: youngutil.YoungNotificationsPath, Key: "data", IdentityKey: "id",
+					PageSize: 100, MaxPage: 100000, Limit: limit,
+				},
 			)
 			if err != nil {
 				return err
@@ -324,6 +335,7 @@ func newNotificationList() *cobra.Command {
 	cmd.Flags().BoolVar(&unread, "unread", false, "Show unread notifications only (default: all notifications)")
 	cmd.Flags().IntVarP(&page, "page", "p", 0, "Page number")
 	cmd.Flags().IntVarP(&limit, "limit", "L", 0, "Number of notifications per page")
+	cmdutil.AddPaginateFlag(cmd)
 	return cmd
 }
 

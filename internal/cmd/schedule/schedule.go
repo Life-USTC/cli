@@ -1,6 +1,7 @@
 package schedule
 
 import (
+	"context"
 	"fmt"
 	"strings"
 	"time"
@@ -58,7 +59,7 @@ func newCatalogSchedule(use string) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   use,
 		Short: "List schedules",
-		Long:  "List one page of class meetings. A Meeting ID refers to one session.\nSection codes can repeat across terms, so pair them with a date range.\n" + scheduleHelp,
+		Long:  "List class meetings. A Meeting ID refers to one session.\nSection codes can repeat across terms, so pair them with a date range.\n" + scheduleHelp,
 		Example: `  life-ustc catalog schedule --section-jw-id 178547 --limit 5
   life-ustc catalog schedule list --section-code 210710.01 --date-from 2026-09-01 --date-to 2026-09-30
   life-ustc catalog schedule --date-from 2026-09-04 --date-to 2026-09-04 --room-id 4570`,
@@ -94,18 +95,21 @@ func newCatalogSchedule(use string) *cobra.Command {
 				DateFrom:    from,
 				DateTo:      to,
 				Weekday:     cmdutil.Int64PtrIfPositive(filters.weekday),
-				Page:        cmdutil.Int64PtrIfPositive(page),
-				PageSize:    cmdutil.Int64PtrIfPositive(filters.limit),
 			}
 			c, err := api.NewCatalogClient(cmdutil.ServerFromCmd(cmd))
 			if err != nil {
 				return err
 			}
-			data, err := api.ParseResponse[openapi.PaginatedScheduleResponseSchema](c.ListSchedules(cmd.Context(), params))
+			read := func(ctx context.Context, page, limit int) (any, error) {
+				params.Page = cmdutil.Int64PtrIfPositive(page)
+				params.PageSize = cmdutil.Int64PtrIfPositive(limit)
+				return api.ParseResponse[openapi.PaginatedScheduleResponseSchema](c.ListSchedules(ctx, params))
+			}
+			list, err := cmdutil.ReadCatalogList(cmd.Context(), read, "/api/catalog/schedules", cmdutil.Paginating(cmd), page, filters.limit)
 			if err != nil {
 				return err
 			}
-			return outputScheduleList(cmdutil.NewListResult(data, "data").FinalizeServerSide(filters.limit), true)
+			return outputScheduleList(list, true)
 		},
 	}
 	filters.addFlags(cmd)
@@ -117,6 +121,7 @@ func newCatalogSchedule(use string) *cobra.Command {
 	flags.StringVar(&teacherCode, "teacher-code", "", "Teacher code")
 	flags.Var(&roomID, "room-id", "Internal room ID")
 	flags.Var(&roomJWID, "room-jw-id", "Room JW ID")
+	cmdutil.AddPaginateFlag(cmd)
 	optionalInt(cmd, &page, "page", "p", fmt.Sprintf("Page number (1-%d)", cmdutil.CatalogMaxPage))
 	optionalInt(cmd, &filters.limit, "limit", "L", fmt.Sprintf("Results per page (1-%d)", cmdutil.CatalogMaxPageSize))
 	return cmd

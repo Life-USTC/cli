@@ -39,11 +39,21 @@ func newCmdClientActivity() *cobra.Command {
 			if limit < 0 {
 				return fmt.Errorf("--limit must be zero or greater")
 			}
+			if err := cmdutil.ValidatePaginate(cmd, limit); err != nil {
+				return err
+			}
 			client, err := api.NewTypedClient(cmdutil.ServerFromCmd(cmd), true)
 			if err != nil {
 				return err
 			}
-			data, err := fetchActivity(cmd.Context(), client, cursor, limit)
+			var data any
+			if cmdutil.Paginating(cmd) {
+				data, err = cmdutil.ReadCursorList(cmd.Context(), func(ctx context.Context, next string, size int) (any, error) {
+					return fetchActivity(ctx, client, next, size)
+				}, "items", cursor, 50, limit)
+			} else {
+				data, err = fetchActivity(cmd.Context(), client, cursor, limit)
+			}
 			if err != nil {
 				return err
 			}
@@ -68,7 +78,8 @@ func newCmdClientActivity() *cobra.Command {
 		},
 	}
 	cmd.Flags().StringVar(&cursor, "cursor", "", "Continue from a previous nextCursor")
-	cmd.Flags().IntVarP(&limit, "limit", "L", 0, "Maximum activity entries (1-50)")
+	cmd.Flags().IntVarP(&limit, "limit", "L", 0, "Maximum activity entries (1-50 without --paginate)")
+	cmd.Flags().Bool("paginate", false, "Follow continuation cursors. With --limit, stop after that many results")
 	return cmd
 }
 
