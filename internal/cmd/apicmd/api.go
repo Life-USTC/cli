@@ -146,9 +146,13 @@ append to the query string already in the path.`,
 			}
 
 			if api.IsJSONContentType(contentType) {
-				decoded, err := api.DecodeResponseBody(bodyBytes, contentType, true)
-				if err != nil {
-					return err
+				// Keep integers intact for field selection and jq. Other API
+				// callers depend on their existing decoded response types.
+				var decoded any
+				decoder := json.NewDecoder(bytes.NewReader(bodyBytes))
+				decoder.UseNumber()
+				if decoder.Decode(&decoded) != nil || decoder.Decode(new(any)) != io.EOF {
+					decoded = string(bodyBytes)
 				}
 				return output.JSON(decoded)
 			}

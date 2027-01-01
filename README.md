@@ -1,9 +1,10 @@
 # Life@USTC CLI
 
-终端里使用 [Life@USTC](https://life-ustc.tiankaima.dev) 的命令行客户端
-（`life-ustc`）。数据与权限来自
-[server](https://github.com/Life-USTC/server)；域与能力名与 Web / Bot / MCP 同一棵树
-（[interface hierarchy](https://github.com/Life-USTC/server/blob/main/docs/policies/interface-hierarchy.yaml)）。
+`life-ustc` 是 [Life@USTC](https://life-ustc.tiankaima.dev) 的命令行客户端。
+查询公开目录用 `catalog`，管理自己的日程和待办用 `workspace`，直接查询中国科大各站点用
+[`portal`](#直接查询校方系统)。前两者使用 [Life@USTC Server](https://github.com/Life-USTC/server)
+的[接口和权限](https://github.com/Life-USTC/server/blob/main/docs/policies/interface-hierarchy.yaml)，
+校方直连使用单独的门户授权。
 
 ## 安装与版本
 
@@ -15,11 +16,25 @@ life-ustc --version
 life-ustc catalog bus --help
 ```
 
-本文介绍 `main` 分支。若版本为 `0.3.0`，校车帮助中只有 `timetable`，可用下方的[兼容查询](#兼容查询)。要使用 `catalog bus next`、`catalog bus campuses`、教务元数据的 `--locale` 或 JSON 帮助，可用 Go 1.26 或更高版本安装开发版。
+本文介绍当前源码。若版本为 `0.3.0`，校车帮助中只有 `timetable`，可用下方的[兼容查询](#兼容查询)。使用 Go 1.26 或更高版本可安装主分支。要复现某次开发构建，把 `@main` 换成 `@` 和该次提交的完整 SHA。尚未合并的功能需指定相应分支或提交。
 
 ```bash
 go install github.com/Life-USTC/CLI/cmd/life-ustc@main
 ```
+
+### 诊断版本与登录
+
+命令找不到或登录后仍然无法查询时，先检查终端实际调用的版本。开发构建会显示提交号，本地有未提交改动时带 `-dirty` 后缀。`doctor` 汇总 PATH 中的副本、Client Core 版本、补全与两套授权。同一文件的符号链接只计为一份。
+
+```bash
+type -a life-ustc
+life-ustc doctor
+life-ustc auth status --check
+```
+
+`doctor` 和 `auth status` 默认离线，添加 `--check` 后联网核验授权，必要时续期。多个进程共用同一份平台登录时会协调续期。平台登录使用 `account login`，校方授权见[直接查询校方系统](#直接查询校方系统)。若提示单个校方服务拒绝访问或账号不可用，请核对教学身份和该站点的访问权限。
+
+旧版 CLI 的登录可能仍能查询个人资料，却缺少收藏或第二课堂等权限。续期只延续原有授权。若 `life-ustc auth status --check` 显示缺失的权限，运行 `life-ustc account login --device` 核对并重新授权。每项校方检查最多等待一分钟，Blackboard 只检查日历目录访问权限。
 
 ### 安装命令补全
 
@@ -51,7 +66,7 @@ life-ustc workspace todo --pending
 
 `account token` 会输出访问令牌。加 `--json` 时仅返回 `accessToken` 字段。请勿把令牌写到日志或聊天记录。
 
-客户端会在执行命令前检查 `--format` 和 `--jq` 的语法及函数名。依赖返回值的筛选错误仍可能发生在请求完成后，重试写入前请先核对结果。
+客户端会在执行命令前检查 `--format`、`--jq` 和 `--template` 的语法。依赖返回值的筛选错误仍可能发生在请求完成后，重试写入前请先核对结果。
 
 ## 兼容查询
 
@@ -83,6 +98,10 @@ life-ustc catalog weather --location-key ustc-gaoxin --json
 `help` 可逐级查看子命令、别名、选项和示例。查询帮助无需登录，不会执行目标命令。`help <命令>` 和 `<命令> --help` 都支持 `--json` 和 `--jq`。
 
 ```bash
+life-ustc help tree
+life-ustc help tree workspace
+life-ustc help search 班车
+life-ustc schema workspace todo list
 life-ustc help --jq '.commands[].name'
 life-ustc help catalog bus next --jq '.flags[] | select(.required) | .name'
 life-ustc workspace todo create --help --json
@@ -91,6 +110,31 @@ life-ustc workspace todo create --help --jq '.flags[].name'
 
 `flags[].default` 是命令声明的默认值，`inherited` 标记继承的全局选项。未识别的帮助主题会返回非零退出码，并提示在哪一级查看可用命令。
 
+### 常用查询与脚本
+
+用 `help search` 搜索中文或英文关键词。输入旧命令（如 `life-ustc bus`）会提示当前入口。用别名保存常用命令和参数，调用时可以追加选项。别名保存在本地，请勿放入凭据。
+
+保存别名时，带值的选项需同时给出参数。要临时覆盖已保存的 `--server` 等选项，请把新值写在别名后面。前置选项与保存的参数冲突时命令会停止。
+
+```bash
+life-ustc alias set buses catalog bus
+life-ustc buses --json
+life-ustc alias list
+life-ustc alias delete buses
+life-ustc catalog bus --web
+```
+
+带 `--web` 的查询可打开对应网页。脚本可用 `--no-input` 关闭交互，仍需显式提供写操作要求的确认选项。支持 `--paginate` 的列表从第一页连续读取，配合 `--limit` 限制总条数，不能同时指定 `--page`。
+
+```bash
+life-ustc catalog course list --paginate --limit 120 --no-input --jq '.data | length'
+life-ustc help workspace todo list --jq '.jsonItemFields'
+life-ustc workspace todo list --json id,title,completed
+life-ustc workspace todo list --json id,title --template '{{range .}}{{println .title}}{{end}}'
+```
+
+`schema` 说明完整 JSON 的结构。帮助中的 `jsonFields` 表示顶层字段，`jsonItemFields` 表示列表中每条记录的字段。选取记录字段时输出数组，保留完整响应时仍可使用 `--jq '.todos[].title'`。字段选择后可以使用内置 jq 或 Go 文本模板，二者互斥。输入 `--json=` 或 `--jq` 后可按 Tab 查看候选字段。
+
 ## 命令域
 
 | 域 | 能做什么 |
@@ -98,6 +142,11 @@ life-ustc workspace todo create --help --jq '.flags[].name'
 | `catalog` | 公开事实：学期、课程、教学班、教师、课表、校车、校园链接、元数据、第二课堂活动与主办方、天气、教室地图、新闻公告 |
 | `workspace` | 个人概览、完整个人日历 / iCal、课表、考试、待办 CRUD、作业完成态、个人收藏、班级身份、第二课堂活动提醒与主办方动态、提醒通知、校车偏好、链接置顶、上传 |
 | `workspace school` | 直连校方站点：本科/研究生学期、课表、考试、成绩、作业，并可 `sync` 回 Life@USTC 订阅 |
+| `portal` | 使用本机门户会话直接查校方数据，按主题提供只读查询、功能目录和 JSON Schema |
+| `sync` | 预览课表和作业同步，加 `--apply` 应用变更 |
+| `auth status` / `doctor` | 核验平台和门户授权、安装路径与补全 |
+| `help` / `schema` / `alias` | 查看命令树、搜索主题、查询字段、管理本地别名 |
+| `data collector` | 供采集程序通过标准输入输出生成校方请求描述、验证响应 |
 | `community` | 评论（含反应）、描述、教学班作业、公开用户资料 |
 | `account` | 登录 / 登出、session、token、资料、语言、当前客户端活动 |
 | `api` | 对任意 REST 路径的逃生舱（适合脚本） |
@@ -106,7 +155,81 @@ life-ustc workspace todo create --help --jq '.flags[].name'
 交互终端下，裸的 `course` / `section` / `teacher` 列表会打开 TUI；加过滤或
 `--no-interactive` 则输出表格。机器可读输出：`--json` / `--format json`，可用 `--jq`。
 
-### 从公开目录打开教学班
+## 直接查询校方系统
+
+先按用途定位命令。以下命令只读取本地定义，无需登录。
+
+```bash
+life-ustc portal --help
+life-ustc portal list 班车
+life-ustc portal features 教室
+life-ustc help portal teaching rooms
+life-ustc portal list --jq '.[] | select(.requiresLogin == false) | .command'
+```
+
+`list` 列出可执行的查询。`features` 还包括只有入口信息的服务，见 `coverage` 字段。
+用 `portal auth status` 查看本机保存的授权，`portal auth whoami` 联网确认当前身份和可选身份。
+旧版 `ustc-portal` 保存的授权可以直接使用。已有校方签发的门户令牌时，
+运行 `life-ustc portal auth login` 从环境变量 `USTC_PORTAL_TOKEN` 验证并保存，
+默认识别当前教学身份，也可用 `USTC_IDENTITY` 指定。授权工具可通过私有管道给
+`portal auth login --stdin` 传入 JSON，必填 `token`，可选 `identity`。
+勿把令牌放进命令行参数、历史或日志。
+
+Linux 使用 `systemd-creds --user` 加密保存，macOS 和 Windows 使用系统凭据存储。
+只在 Unix 系统上支持私有文件输入和 `USTC_PORTAL_SESSION_FILE`。在 Windows 上可用私有管道传给 `--stdin`，或使用上述环境变量登录。
+后续查询可以清空上述环境变量，使用已保存的记录。`portal auth logout` 仅删除本机这份授权。
+`account login` 和 `account logout` 只管理 Life@USTC 服务器会话。
+
+| 想查什么 | 命令示例 |
+| --- | --- |
+| 办事服务、专题、常见问题 | `life-ustc portal service search --keyword 班车`、`portal topic list`、`portal faq categories` |
+| 个人摘要 | `life-ustc portal me todos`、`portal me card`、`portal me messages` |
+| 校园与园区班车 | `life-ustc portal bus schedule`、`portal bus gaoxin` |
+| 全校开课与教室 | `life-ustc portal teaching semesters`、`portal teaching rooms --date 2027-03-15` |
+| 个人教务与研究生服务 | `life-ustc portal academic semesters --identity graduate`、`portal graduate guide` |
+| 第二课堂、资讯与周会 | `life-ustc portal activity list --limit 5`、`portal news notices`、`portal office meetings` |
+| 其他资源 | `life-ustc portal library hours`、`portal faculty search --name 张`、`portal learn courses`、`portal journal topics`、`portal ai list` |
+
+本研关联账号可用 `--identity graduate` 或 `--identity undergraduate` 仅指定一次查询的教学身份。
+先用 `academic semesters` 查个人学期，再把对应的 `id` 用作 `academic schedule --semester-id`。
+全校开课的 `teaching lessons` 使用 `teaching semesters` 返回的学期 ID。
+显式配置的 `USTC_PORTAL_SESSION_FILE`、`USTC_IDENTITY` 或适用的 `USTC_YOUNG_TOKEN`
+不会与保存的授权拼接，使用单次身份选项前请清除冲突配置。
+
+### 字段、筛选与脚本
+
+运行 `life-ustc help formatting` 查看输出说明。`--json` 返回完整结果，`--json=id,name` 或
+`--fields id,name` 选择顶层字段。数组会逐项选取，分页对象保留选中的外层字段。
+不接收位置参数的门户查询也支持 `--json id,name`。输入 `--fields` 或 `--json=` 后按 Tab
+补全门户字段，逗号后继续补全。配置方法见[安装命令补全](#安装命令补全)。
+
+`--jq` 使用内置 gojq，在选字段之后执行。字符串逐行输出，其他值输出 JSON。
+大多数命令可简写为 `-q`。已用 `-q` 搜索的命令仍使用 `--jq` 筛选结果。
+
+```bash
+life-ustc help portal academic scores --jq '.jsonFields[]'
+life-ustc portal academic scores --identity graduate --json courseName,score
+life-ustc portal activity ended --limit 5 --json items --jq '.items[].name'
+life-ustc portal service list --jq '.[].services[] | [.id,.name] | @tsv'
+life-ustc portal schema teaching.lessons --jq '.input.required'
+printf '%s\n' '{"page":1,"pageSize":5}' | life-ustc portal api young.ended -
+```
+
+旧的 `ustc-portal call` 可迁到 `life-ustc portal api` 或 `life-ustc portal call`。
+两者按原操作名工作，默认返回 JSON，输入上限为 64 KiB。`portal schema` 省略操作名时导出全部契约。
+顶层的 `life-ustc api` 仍然调用 Life@USTC 服务器。
+
+### 采集管道
+
+```bash
+printf '%s\n' '{"operation":"catalog.semesters"}' | life-ustc data collector
+```
+
+`data collector` 实现 `ustc-passport collector` 的单次 JSON 管道协议。默认生成请求描述，
+设置 `decision: true` 后校验调用方提供的响应。业务错误通过 `error` 和 `error_kind` 返回，
+调用方须检查输出。该入口只收发固定结构的 JSON，HTTP 会话、增量缓存、覆盖检查和快照发布仍由采集程序管理。
+
+## 从公开目录打开教学班
 
 课程和教学班详情使用教务编号（`JW ID`，JSON 中的 `jwId`）。在 CLI 或 MCP 的公开查询结果中找到班号和学期，再复制对应的教学班 `jwId`。同一班号在不同学期可能对应不同的教学班。
 
@@ -430,7 +553,16 @@ Young 活动的 `catalog young-event date day|week|month` 会遍历该范围的�
 
 ## 直连学校
 
-`workspace school` 默认使用学校 CAS 的密码登录。校方要求动态口令时，Client Core
+先登录 Life@USTC，再选择校方授权。顶层 `sync` 默认只预览，确认后给相同命令加 `--apply` 才会写入。作业同步可能创建教学班内其他成员可见的作业。
+
+```sh
+life-ustc sync curriculum --auth portal
+life-ustc sync homework --auth portal
+```
+
+`--auth portal` 使用已有的门户授权，可用 `--graduate` 或 `--undergraduate` 选择教学身份。`--auth passport` 使用学校 CAS 的密码登录。默认 `--auth auto` 按参数、环境和本地配置选择来源。若提示多个来源，请显式选择。旧的 `workspace school` 入口保留已有 Passport 配置的优先级。
+
+使用 Passport 且校方要求动态口令时，Client Core
 使用独立的 Chrome 或 Chromium 会话完成挑战。可以在本机环境配置 TOTP，并用
 `LIFE_USTC_CHROME` 指定浏览器可执行文件。无需二次验证的请求仍使用 HTTP 会话。
 
@@ -443,7 +575,7 @@ life-ustc workspace school homework sync --dry-run
 life-ustc workspace school homework sync --apply
 ```
 
-直接运行 `sync` 仍会应用变更。预览使用 `--dry-run` 或 `--apply=false`。应用时会重新匹配。作业同步的 `--semester-id` 使用 `workspace school semesters` 返回的校方编号，只用于按课程名称匹配时选择课表学期。具有明确教学班和学期的 Blackboard 作业按其记录匹配。
+旧入口 `workspace school sync` 和 `workspace school homework sync` 默认应用变更。预览使用 `--dry-run` 或 `--apply=false`。应用时会重新匹配。作业同步的 `--semester-id` 使用 `workspace school semesters` 返回的校方编号，只用于按课程名称匹配时选择课表学期。具有明确教学班和学期的 Blackboard 作业按其记录匹配。
 
 ## OpenAPI 契约
 

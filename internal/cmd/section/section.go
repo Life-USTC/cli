@@ -102,6 +102,7 @@ func runSectionList(cmd *cobra.Command, opts sectionListOpts) error {
 		return err
 	}
 	opts.locale = locale
+	opts.Paginate = cmdutil.Paginating(cmd)
 	useInteractive, err := opts.UseInteractive(cmd)
 	if err != nil {
 		return err
@@ -158,13 +159,12 @@ func fetchSectionList(ctx context.Context, c *api.TypedClient, opts sectionListO
 	params.Search, params.CourseName = opts.SearchFilters()
 	params.Ids = cmdutil.StringPtrIfSet(opts.ids.String())
 	params.JwIds = cmdutil.StringPtrIfSet(opts.jwIDs.String())
-	params.Page = cmdutil.Int64PtrIfPositive(opts.Page)
-	params.PageSize = cmdutil.Int64PtrIfPositive(opts.Limit)
-	data, err := api.ParseResponse[openapi.PaginatedSectionResponseSchema](c.ListSections(ctx, &params))
-	if err != nil {
-		return cmdutil.ListResult{}, err
+	read := func(ctx context.Context, page, limit int) (any, error) {
+		params.Page = cmdutil.Int64PtrIfPositive(page)
+		params.PageSize = cmdutil.Int64PtrIfPositive(limit)
+		return api.ParseResponse[openapi.PaginatedSectionResponseSchema](c.ListSections(ctx, &params))
 	}
-	return cmdutil.NewListResult(data, "data").FinalizeServerSide(opts.Limit), nil
+	return cmdutil.ReadCatalogList(ctx, read, "/api/catalog/sections", opts.Paginate, opts.Page, opts.Limit)
 }
 
 func sectionListColumns() []output.Column {

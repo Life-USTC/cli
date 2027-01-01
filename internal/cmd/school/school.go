@@ -1,6 +1,7 @@
 package school
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -12,24 +13,16 @@ import (
 
 	"github.com/Life-USTC/CLI/internal/api"
 	"github.com/Life-USTC/CLI/internal/cmd/cmdutil"
-	"github.com/Life-USTC/CLI/internal/config"
+	"github.com/Life-USTC/CLI/internal/cmd/portal"
 	"github.com/Life-USTC/CLI/internal/output"
 	ustcschool "github.com/Life-USTC/CLI/internal/school"
 	schoolsync "github.com/Life-USTC/client-core/school/sync"
 )
 
-type authFlags struct {
-	username      string
-	password      string
-	totp          string
-	undergraduate bool
-	graduate      bool
-}
-
 var schoolDebug bool
 
 type schoolSyncSource = schoolsync.Source
-type syncSources func(authFlags, bool) ([]schoolSyncSource, error)
+type syncSources func(context.Context, authFlags, bool) ([]schoolSyncSource, error)
 
 type syncMode struct {
 	dryRun bool
@@ -38,10 +31,38 @@ type syncMode struct {
 
 func (m syncMode) preview() bool { return m.dryRun || !m.apply }
 
-func (m *syncMode) addFlags(cmd *cobra.Command, previewHelp string) {
+func (m *syncMode) addFlags(cmd *cobra.Command, defaultApply bool, previewHelp string) {
 	cmd.Flags().BoolVar(&m.dryRun, "dry-run", false, previewHelp)
-	cmd.Flags().BoolVar(&m.apply, "apply", true, "Apply changes. Set --apply=false to preview")
+	applyHelp := "Apply changes. The default previews changes"
+	if defaultApply {
+		applyHelp = "Apply changes. Set --apply=false to preview"
+	}
+	cmd.Flags().BoolVar(&m.apply, "apply", defaultApply, applyHelp)
 	cmd.MarkFlagsMutuallyExclusive("apply", "dry-run")
+}
+
+// NewCmdSync creates the entry point for importing school data into Life@USTC.
+// Its commands preview until the caller explicitly supplies --apply.
+func NewCmdSync() *cobra.Command {
+	return newCmdSync(newSchoolSyncSources)
+}
+
+func newCmdSync(resolveSources syncSources) *cobra.Command {
+	cmd := &cobra.Command{
+		Use:   "sync <command>",
+		Short: "Preview or apply school imports to Life@USTC",
+		Long:  "Sync your school curriculum or homework to Life@USTC. First sign in to Life@USTC with account login. Choose --auth portal to use a campus portal login, or --auth passport for Passport credentials. Add --apply on the chosen subcommand to write changes.",
+		Example: `  life-ustc sync curriculum --auth portal
+  life-ustc sync homework --auth portal --apply`,
+		Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error { return cmd.Help() },
+	}
+	cmd.PersistentFlags().BoolVar(&schoolDebug, "debug", false, "Print school fetch and sync timing details to stderr")
+	cmd.AddCommand(
+		newCurriculumSyncCommand(resolveSources, "curriculum", false),
+		newHomeworkSyncCommand(resolveSources, "homework", false),
+	)
+	return cmd
 }
 
 func NewCmdSchool() *cobra.Command {
@@ -68,7 +89,7 @@ func NewCmdSchool() *cobra.Command {
 }
 
 func newCmdSchoolSemesters() *cobra.Command {
-	var auth authFlags
+	auth := authFlags{preferPassportFile: true}
 
 	cmd := &cobra.Command{
 		Use:   "semesters",
@@ -76,7 +97,7 @@ func newCmdSchoolSemesters() *cobra.Command {
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			defer debugStep("school semesters")()
-			client, err := newSchoolClient(auth)
+			client, err := newSchoolClient(cmd.Context(), auth)
 			if err != nil {
 				return err
 			}
@@ -119,7 +140,7 @@ func newCmdSchoolSemesters() *cobra.Command {
 }
 
 func newCmdSchoolCurriculum() *cobra.Command {
-	var auth authFlags
+	auth := authFlags{preferPassportFile: true}
 	var semesterID int
 
 	cmd := &cobra.Command{
@@ -128,7 +149,7 @@ func newCmdSchoolCurriculum() *cobra.Command {
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			defer debugStep("school curriculum")()
-			client, err := newSchoolClient(auth)
+			client, err := newSchoolClient(cmd.Context(), auth)
 			if err != nil {
 				return err
 			}
@@ -180,7 +201,7 @@ func newCmdSchoolCurriculum() *cobra.Command {
 }
 
 func newCmdSchoolExam() *cobra.Command {
-	var auth authFlags
+	auth := authFlags{preferPassportFile: true}
 	var semesterID int
 
 	cmd := &cobra.Command{
@@ -189,7 +210,7 @@ func newCmdSchoolExam() *cobra.Command {
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			defer debugStep("school exam")()
-			client, err := newSchoolClient(auth)
+			client, err := newSchoolClient(cmd.Context(), auth)
 			if err != nil {
 				return err
 			}
@@ -235,7 +256,7 @@ func newCmdSchoolExam() *cobra.Command {
 }
 
 func newCmdSchoolScore() *cobra.Command {
-	var auth authFlags
+	auth := authFlags{preferPassportFile: true}
 
 	cmd := &cobra.Command{
 		Use:   "score",
@@ -243,7 +264,7 @@ func newCmdSchoolScore() *cobra.Command {
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			defer debugStep("school score")()
-			client, err := newSchoolClient(auth)
+			client, err := newSchoolClient(cmd.Context(), auth)
 			if err != nil {
 				return err
 			}
@@ -301,7 +322,7 @@ func newCmdSchoolScore() *cobra.Command {
 }
 
 func newCmdSchoolHomework() *cobra.Command {
-	var auth authFlags
+	auth := authFlags{preferPassportFile: true}
 
 	cmd := &cobra.Command{
 		Use:   "homework [command]",
@@ -309,7 +330,7 @@ func newCmdSchoolHomework() *cobra.Command {
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			defer debugStep("school homework")()
-			client, err := newSchoolClient(auth)
+			client, err := newSchoolClient(cmd.Context(), auth)
 			if err != nil {
 				return err
 			}
@@ -353,13 +374,17 @@ func newCmdSchoolHomework() *cobra.Command {
 }
 
 func newCmdSchoolHomeworkSync(resolveSources syncSources) *cobra.Command {
-	var auth authFlags
+	return newHomeworkSyncCommand(resolveSources, "sync", true)
+}
+
+func newHomeworkSyncCommand(resolveSources syncSources, name string, legacy bool) *cobra.Command {
+	auth := authFlags{preferPassportFile: legacy}
 	var allPrograms bool
 	var semesterID int
 	var mode syncMode
 
 	cmd := &cobra.Command{
-		Use:   "sync",
+		Use:   name,
 		Short: "Sync school homework to Life@USTC",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
@@ -370,10 +395,13 @@ func newCmdSchoolHomeworkSync(resolveSources syncSources) *cobra.Command {
 			var sources []schoolSyncSource
 			if err := withDebugStep("resolve school sync sources", func() error {
 				var err error
-				sources, err = resolveSources(auth, allPrograms)
+				sources, err = resolveSources(cmd.Context(), auth, allPrograms)
 				return err
 			}); err != nil {
 				return err
+			}
+			if len(sources) > 1 && semesterID != 0 {
+				return fmt.Errorf("--semester-id requires a single school program")
 			}
 			var apiClient *api.TypedClient
 			if err := withDebugStep("create Life@USTC API client", func() error {
@@ -392,24 +420,28 @@ func newCmdSchoolHomeworkSync(resolveSources syncSources) *cobra.Command {
 	}
 
 	addAuthFlags(cmd, &auth)
-	cmd.Flags().BoolVar(&allPrograms, "all-programs", false, "Sync undergraduate and graduate homework in one run")
+	cmd.Flags().BoolVar(&allPrograms, "all-programs", false, "Sync undergraduate and graduate homework using Passport credentials")
 	cmd.Flags().IntVar(&semesterID, "semester-id", 0, "School semester ID for course-name fallback matches only")
-	mode.addFlags(cmd, "Preview without creating homework or updating completion")
+	mode.addFlags(cmd, legacy, "Preview without creating homework or updating completion")
 	return cmd
 }
 
 func newCmdSchoolSync(resolveSources syncSources) *cobra.Command {
-	var auth authFlags
+	return newCurriculumSyncCommand(resolveSources, "sync", true)
+}
+
+func newCurriculumSyncCommand(resolveSources syncSources, name string, legacy bool) *cobra.Command {
+	auth := authFlags{preferPassportFile: legacy}
 	var allPrograms bool
 	var mode syncMode
 
 	cmd := &cobra.Command{
-		Use:   "sync",
+		Use:   name,
 		Short: "One-way sync all school lessons to Life@USTC",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			defer debugStep("school section sync")()
-			sources, err := resolveSources(auth, allPrograms)
+			sources, err := resolveSources(cmd.Context(), auth, allPrograms)
 			if err != nil {
 				return err
 			}
@@ -426,17 +458,9 @@ func newCmdSchoolSync(resolveSources syncSources) *cobra.Command {
 	}
 
 	addAuthFlags(cmd, &auth)
-	cmd.Flags().BoolVar(&allPrograms, "all-programs", false, "Sync undergraduate and graduate lessons in one subscription update")
-	mode.addFlags(cmd, "Crawl and match without updating Life@USTC calendar subscriptions")
+	cmd.Flags().BoolVar(&allPrograms, "all-programs", false, "Sync undergraduate and graduate lessons using Passport credentials")
+	mode.addFlags(cmd, legacy, "Crawl and match without updating Life@USTC calendar subscriptions")
 	return cmd
-}
-
-func addAuthFlags(cmd *cobra.Command, auth *authFlags) {
-	cmd.Flags().StringVar(&auth.username, "username", "", "USTC passport username (env: PASSPORT_UNDERGRADUATE_USERNAME or PASSPORT_GRADUATE_USERNAME)")
-	cmd.Flags().StringVar(&auth.password, "password", "", "USTC passport password (env: PASSPORT_PASSWORD)")
-	cmd.Flags().StringVar(&auth.totp, "totp", "", "Optional TOTP source for school challenges (env: PASSPORT_TOTP); Chrome or Chromium is used when required (optional executable: LIFE_USTC_CHROME)")
-	cmd.Flags().BoolVar(&auth.undergraduate, "undergraduate", false, "Use undergraduate-system credentials and endpoints")
-	cmd.Flags().BoolVar(&auth.graduate, "graduate", false, "Use graduate-system credentials and endpoints")
 }
 
 func debugLog(format string, args ...any) {
@@ -470,90 +494,28 @@ func schoolClientOptions() ustcschool.Options {
 	return ustcschool.Options{}
 }
 
-func newSchoolClient(auth authFlags) (*ustcschool.Client, error) {
-	programs, err := selectSchoolPrograms(auth, false)
+func newSchoolClient(ctx context.Context, auth authFlags) (*ustcschool.Client, error) {
+	selected, err := resolveSchoolAuthorization(ctx, auth, false, true, portal.LoadSchoolGrant)
 	if err != nil {
 		return nil, err
 	}
-	if len(programs) != 1 {
-		return nil, fmt.Errorf("this command reads one school program at a time; use --undergraduate or --graduate")
-	}
-	program := programs[0]
-
-	creds, err := ustcschool.ResolveCredentialsForProgram(program, auth.username, auth.password, auth.totp)
-	if err != nil {
-		return nil, err
-	}
-	return ustcschool.NewClientWithOptions(creds, program, schoolClientOptions()), nil
+	account := selected[0]
+	return ustcschool.NewClientWithOptions(account.credentials, account.program, schoolClientOptions()), nil
 }
 
-func newSchoolSyncSources(auth authFlags, allPrograms bool) ([]schoolSyncSource, error) {
-	programs, err := selectSchoolPrograms(auth, allPrograms)
+func newSchoolSyncSources(ctx context.Context, auth authFlags, allPrograms bool) ([]schoolSyncSource, error) {
+	selected, err := resolveSchoolAuthorization(ctx, auth, allPrograms, false, portal.LoadSchoolGrant)
 	if err != nil {
 		return nil, err
 	}
-
-	sources := make([]schoolSyncSource, 0, len(programs))
-	for _, program := range programs {
-		creds, err := ustcschool.ResolveCredentialsForProgram(program, auth.username, auth.password, auth.totp)
-		if err != nil {
-			return nil, err
-		}
+	sources := make([]schoolSyncSource, 0, len(selected))
+	for _, account := range selected {
 		sources = append(sources, schoolSyncSource{
-			Program: program,
-			Client:  ustcschool.NewClientWithOptions(creds, program, schoolClientOptions()),
+			Program: account.program,
+			Client:  ustcschool.NewClientWithOptions(account.credentials, account.program, schoolClientOptions()),
 		})
 	}
 	return sources, nil
-}
-
-func selectSchoolPrograms(auth authFlags, allPrograms bool) ([]ustcschool.Program, error) {
-	if allPrograms {
-		return []ustcschool.Program{ustcschool.ProgramUndergraduate, ustcschool.ProgramGraduate}, nil
-	}
-	if auth.undergraduate && auth.graduate {
-		return []ustcschool.Program{ustcschool.ProgramUndergraduate, ustcschool.ProgramGraduate}, nil
-	}
-	if auth.undergraduate {
-		return []ustcschool.Program{ustcschool.ProgramUndergraduate}, nil
-	}
-	if auth.graduate {
-		return []ustcschool.Program{ustcschool.ProgramGraduate}, nil
-	}
-	if programs, err := configuredSchoolPrograms(); err != nil {
-		return nil, err
-	} else if len(programs) > 0 {
-		return programs, nil
-	}
-	if programs := ustcschool.DetectCredentialPrograms(); len(programs) > 0 {
-		return programs, nil
-	}
-	return []ustcschool.Program{ustcschool.ProgramUndergraduate}, nil
-}
-
-func configuredSchoolPrograms() ([]ustcschool.Program, error) {
-	values := config.GetSchoolPrograms()
-	programs := make([]ustcschool.Program, 0, len(values))
-	seen := map[ustcschool.Program]struct{}{}
-	for _, value := range values {
-		var program ustcschool.Program
-		switch strings.ToLower(strings.TrimSpace(value)) {
-		case "", "none":
-			continue
-		case "undergrad", "undergraduate":
-			program = ustcschool.ProgramUndergraduate
-		case "grad", "graduate":
-			program = ustcschool.ProgramGraduate
-		default:
-			return nil, fmt.Errorf("invalid configured school program %q; run `life-ustc config set-school-programs undergraduate,graduate`", value)
-		}
-		if _, ok := seen[program]; ok {
-			continue
-		}
-		seen[program] = struct{}{}
-		programs = append(programs, program)
-	}
-	return programs, nil
 }
 
 func anyString(value any) string {

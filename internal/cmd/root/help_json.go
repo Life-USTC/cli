@@ -9,14 +9,18 @@ import (
 )
 
 type helpTopic struct {
-	Command     string        `json:"command"`
-	Usage       string        `json:"usage"`
-	Summary     string        `json:"summary"`
-	Description string        `json:"description,omitempty"`
-	Aliases     []string      `json:"aliases,omitempty"`
-	Examples    string        `json:"examples,omitempty"`
-	Commands    []helpCommand `json:"commands"`
-	Flags       []helpFlag    `json:"flags"`
+	Command        string        `json:"command"`
+	Usage          string        `json:"usage"`
+	Summary        string        `json:"summary"`
+	Description    string        `json:"description,omitempty"`
+	Aliases        []string      `json:"aliases,omitempty"`
+	Examples       string        `json:"examples,omitempty"`
+	Commands       []helpCommand `json:"commands"`
+	Flags          []helpFlag    `json:"flags"`
+	JSONItems      string        `json:"jsonItems,omitempty"`
+	JSONItemFields []string      `json:"jsonItemFields,omitempty"`
+	JSONFields     []string      `json:"jsonFields,omitempty"`
+	Operation      string        `json:"operation,omitempty"`
 }
 
 type helpCommand struct {
@@ -43,6 +47,10 @@ func describeCommand(cmd *cobra.Command) helpTopic {
 		Description: strings.TrimSpace(cmd.Long), Aliases: cmd.Aliases,
 		Examples: strings.TrimSpace(cmd.Example),
 		Commands: []helpCommand{}, Flags: []helpFlag{},
+		JSONFields:     jsonFields(cmd),
+		JSONItems:      cmd.Annotations["jsonItems"],
+		JSONItemFields: jsonItemFields(cmd),
+		Operation:      cmd.Annotations["portalOperation"],
 	}
 	for _, child := range visibleChildCommands(cmd) {
 		topic.Commands = append(topic.Commands, helpCommand{child.Name(), child.Aliases, child.Short})
@@ -66,15 +74,26 @@ func describeCommand(cmd *cobra.Command) helpTopic {
 }
 
 func runHelp(cmd *cobra.Command, args []string) error {
-	target := cmd.Root()
-	for _, name := range args {
-		next := findCommand(target, name)
-		if next == nil || next.Hidden {
-			return fmt.Errorf("unknown help topic %q. Run '%s --help' to see available commands", name, target.CommandPath())
-		}
-		target = next
+	target, err := resolveHelpPath(cmd.Root(), args)
+	if err != nil {
+		return err
 	}
 	target.InitDefaultHelpFlag()
 	target.InitDefaultVersionFlag()
 	return writeHelp(cmd.OutOrStdout(), target)
+}
+
+func resolveHelpPath(root *cobra.Command, args []string) (*cobra.Command, error) {
+	target := root
+	for _, name := range args {
+		next := findCommand(target, name)
+		if next == nil || next.Hidden {
+			if replacements := migratedCommands(root, args); len(replacements) > 0 {
+				return nil, fmt.Errorf("the command moved. For help, %s", migrationHint(replacements, " --help"))
+			}
+			return nil, fmt.Errorf("unknown help topic %q. Run '%s --help' to see available commands", name, target.CommandPath())
+		}
+		target = next
+	}
+	return target, nil
 }

@@ -193,7 +193,7 @@ func AddListFlags(cmd *cobra.Command, page, limit *int) {
 
 // IsInteractive reports whether stdin and stdout are both terminals.
 func IsInteractive() bool {
-	return term.IsTerminal(int(os.Stdin.Fd())) && term.IsTerminal(int(os.Stdout.Fd()))
+	return !output.Current.NoInput && term.IsTerminal(int(os.Stdin.Fd())) && term.IsTerminal(int(os.Stdout.Fd()))
 }
 
 // ErrPromptCancelled stops a command without treating closed input as a
@@ -202,6 +202,9 @@ var ErrPromptCancelled = errors.New("prompt cancelled")
 
 // PromptText accepts an empty line only when the user presses Enter.
 func PromptText(label string) (string, error) {
+	if output.Current.NoInput {
+		return "", fmt.Errorf("cannot prompt with --no-input")
+	}
 	fmt.Printf("%s ", outputPrompt(label))
 	line, err := bufio.NewReader(os.Stdin).ReadString('\n')
 	if err != nil {

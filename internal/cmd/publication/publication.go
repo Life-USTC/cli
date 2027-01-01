@@ -56,6 +56,7 @@ func newPublicationList(use, alias string) *cobra.Command {
 	flags.StringVarP(&opts.query, "query", "q", "", "Search titles, summaries or a source URL. Quote up to six keywords to match them all")
 	flags.IntVarP(&opts.page, "page", "p", 0, "Page number (1 to 100000)")
 	flags.IntVarP(&opts.pageSize, "limit", "L", 0, "Items per page (1 to 50)")
+	cmdutil.AddPaginateFlag(cmd)
 	return cmd
 }
 
@@ -92,7 +93,7 @@ func (opts listOpts) params(cmd *cobra.Command) (*openapi.GetApiPublicationsPara
 		}
 		params.Page = &opts.page
 	}
-	if flags.Changed("limit") {
+	if !cmdutil.Paginating(cmd) && flags.Changed("limit") {
 		if opts.pageSize < 1 || opts.pageSize > 50 {
 			return nil, fmt.Errorf("--limit must be between 1 and 50")
 		}
@@ -133,6 +134,9 @@ func publicationSources(values []string) (string, error) {
 }
 
 func runList(cmd *cobra.Command, opts listOpts) error {
+	if err := cmdutil.ValidatePaginate(cmd, opts.pageSize); err != nil {
+		return err
+	}
 	params, err := opts.params(cmd)
 	if err != nil {
 		return err
@@ -141,11 +145,23 @@ func runList(cmd *cobra.Command, opts listOpts) error {
 	if err != nil {
 		return err
 	}
-	data, err := api.ParseResponse[openapi.PublicPublicationsResponseSchema](client.GetApiPublications(cmd.Context(), params))
+	var list cmdutil.ListResult
+	if cmdutil.Paginating(cmd) {
+		list, err = cmdutil.ReadPaginatedList(cmd.Context(), func(ctx context.Context, page, pageSize int) (any, error) {
+			params.Page, params.PageSize = &page, &pageSize
+			return api.ParseResponse[openapi.PublicPublicationsResponseSchema](client.GetApiPublications(ctx, params))
+		}, cmdutil.PageOptions{
+			Path: "/api/publications", Key: "data", IdentityKey: "id",
+			PageSize: 50, MaxPage: 100000, Limit: opts.pageSize,
+		})
+	} else {
+		var data any
+		data, err = api.ParseResponse[openapi.PublicPublicationsResponseSchema](client.GetApiPublications(cmd.Context(), params))
+		list = cmdutil.NewListResult(data, "data")
+	}
 	if err != nil {
 		return err
 	}
-	list := cmdutil.NewListResult(data, "data")
 	columns := []output.Column{
 		{Header: "Title", Key: "revision.title"},
 		{Header: "Type", Key: "publicationType"},

@@ -156,6 +156,26 @@ func TestJQEncodesNonFiniteValuesAndRawStrings(t *testing.T) {
 	}
 }
 
+func TestSelectFieldsBeforeJQOnRecordArrays(t *testing.T) {
+	old := Current
+	t.Cleanup(func() { Current = old })
+	Current = &Opts{Fields: []string{"id", "optional"}, JQ: `.[] | [.id, .optional, .name]`}
+	rows := []struct {
+		ID   uint64 `json:"id"`
+		Name string `json:"name"`
+	}{
+		{9007199254740993, "first"},
+		{18446744073709551615, "second"},
+	}
+	var out strings.Builder
+	if err := JSONTo(&out, rows); err != nil {
+		t.Fatal(err)
+	}
+	if got := out.String(); got != "[9007199254740993,null,null]\n[18446744073709551615,null,null]\n" {
+		t.Fatalf("unexpected selected fields: %s", got)
+	}
+}
+
 // --- Resolve edge cases ---
 
 func TestResolveEdgeCases(t *testing.T) {

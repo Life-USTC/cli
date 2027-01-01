@@ -1,6 +1,8 @@
 package cmdutil
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -121,6 +123,7 @@ func OutputCatalogRows(list ListResult, columns []output.Column) error {
 type CatalogListOptions struct {
 	Search                     string
 	Page, Limit                int
+	Paginate                   bool
 	interactive, noInteractive bool
 }
 
@@ -128,6 +131,7 @@ func (opts *CatalogListOptions) AddFlags(cmd *cobra.Command) {
 	flags := cmd.Flags()
 	flags.StringVarP(&opts.Search, "search", "s", "", "Search by keyword or a single character in the name")
 	AddCatalogPageFlags(cmd, &opts.Page, &opts.Limit)
+	AddPaginateFlag(cmd)
 	flags.BoolVarP(&opts.interactive, "interactive", "i", false, "Open the interactive search form")
 	flags.BoolVar(&opts.noInteractive, "no-interactive", false, "Skip the interactive search form")
 }
@@ -143,6 +147,9 @@ func AddCatalogPageFlags(cmd *cobra.Command, page, limit *int) {
 }
 
 func ValidateCatalogPage(cmd *cobra.Command, page, limit int) error {
+	if Paginating(cmd) {
+		return ValidatePaginate(cmd, limit)
+	}
 	if cmd.Flags().Changed("page") && (page < 1 || page > CatalogMaxPage) {
 		return fmt.Errorf("--page must be between 1 and %d", CatalogMaxPage)
 	}
@@ -156,7 +163,25 @@ func (opts CatalogListOptions) UseInteractive(cmd *cobra.Command) (bool, error) 
 	if err := ValidateCatalogPage(cmd, opts.Page, opts.Limit); err != nil {
 		return false, err
 	}
+	if Paginating(cmd) && opts.interactive {
+		return false, errors.New("--paginate cannot be combined with --interactive")
+	}
 	return ShouldUseInteractive(cmd, opts.interactive, opts.noInteractive)
+}
+
+// ReadCatalogList shares single-page and opt-in multi-page behavior.
+func ReadCatalogList(ctx context.Context, read PageReader, path string, paginate bool, page, limit int) (ListResult, error) {
+	if paginate {
+		return ReadPaginatedList(ctx, read, PageOptions{
+			Path: path, Key: "data", IdentityKey: "id",
+			PageSize: CatalogMaxPageSize, MaxPage: CatalogMaxPage, Limit: limit,
+		})
+	}
+	data, err := read(ctx, page, limit)
+	if err != nil {
+		return ListResult{}, err
+	}
+	return NewListResult(data, "data").FinalizeServerSide(limit), nil
 }
 
 // SearchFilters uses the narrower name filter for a single UTF-16 code unit.

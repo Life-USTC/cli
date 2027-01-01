@@ -52,6 +52,7 @@ func addListFlags(cmd *cobra.Command, opts *listOpts) {
 	cmd.Flags().StringVarP(&opts.search, "search", "s", "", "Search organizer names")
 	cmd.Flags().IntVarP(&opts.page, "page", "p", 0, "Page number")
 	cmd.Flags().IntVarP(&opts.pageSize, "limit", "L", 0, "Number of organizers per page")
+	cmdutil.AddPaginateFlag(cmd)
 }
 
 func newCmdList() *cobra.Command {
@@ -81,6 +82,9 @@ func buildListParams(opts listOpts) (url.Values, error) {
 }
 
 func runList(cmd *cobra.Command, opts listOpts) error {
+	if err := cmdutil.ValidatePaginate(cmd, opts.pageSize); err != nil {
+		return err
+	}
 	params, err := buildListParams(opts)
 	if err != nil {
 		return err
@@ -89,16 +93,16 @@ func runList(cmd *cobra.Command, opts listOpts) error {
 	if err != nil {
 		return err
 	}
-	data, err := youngutil.FetchAllIfUnpaged(
-		cmd.Context(),
+	data, err := youngutil.FetchList(
+		cmd,
 		func(ctx context.Context, query url.Values) (any, error) {
 			return fetchOrganizerPage(ctx, client, query)
 		},
-		youngutil.OrganizersPath,
 		params,
-		"data",
-		100,
-		"id",
+		cmdutil.PageOptions{
+			Path: youngutil.OrganizersPath, Key: "data", IdentityKey: "id",
+			PageSize: 100, MaxPage: 1000, Limit: opts.pageSize,
+		},
 	)
 	if err != nil {
 		return err

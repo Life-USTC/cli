@@ -54,6 +54,7 @@ func runTeacherList(cmd *cobra.Command, opts teacherListOpts) error {
 		return err
 	}
 	opts.locale = locale
+	opts.Paginate = cmdutil.Paginating(cmd)
 	useInteractive, err := opts.UseInteractive(cmd)
 	if err != nil {
 		return err
@@ -102,13 +103,12 @@ func fetchTeacherList(ctx context.Context, c *api.TypedClient, opts teacherListO
 	params := openapi.ListTeachersParams{Locale: opts.locale}
 	params.DepartmentId = opts.departmentID.Optional()
 	params.Search, params.Name = opts.SearchFilters()
-	params.Page = cmdutil.Int64PtrIfPositive(opts.Page)
-	params.PageSize = cmdutil.Int64PtrIfPositive(opts.Limit)
-	data, err := api.ParseResponse[openapi.PaginatedTeacherResponseSchema](c.ListTeachers(ctx, &params))
-	if err != nil {
-		return cmdutil.ListResult{}, err
+	read := func(ctx context.Context, page, limit int) (any, error) {
+		params.Page = cmdutil.Int64PtrIfPositive(page)
+		params.PageSize = cmdutil.Int64PtrIfPositive(limit)
+		return api.ParseResponse[openapi.PaginatedTeacherResponseSchema](c.ListTeachers(ctx, &params))
 	}
-	return cmdutil.NewListResult(data, "data").FinalizeServerSide(opts.Limit), nil
+	return cmdutil.ReadCatalogList(ctx, read, "/api/catalog/teachers", opts.Paginate, opts.Page, opts.Limit)
 }
 
 func teacherListColumns() []output.Column {

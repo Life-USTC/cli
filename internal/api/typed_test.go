@@ -83,15 +83,20 @@ func TestTypedPageRequiresWireListAndCounts(t *testing.T) {
 func TestAuthTransportRetriesWithFreshBody(t *testing.T) {
 	t.Setenv("LIFE_USTC_CONFIG_DIR", t.TempDir())
 
+	const server = "https://example.test"
+	cred := &config.Credential{
+		ClientID:     "client",
+		AccessToken:  "old-token",
+		RefreshToken: "refresh-token",
+		ExpiresAt:    float64(time.Now().Add(time.Hour).Unix()),
+	}
+	if err := config.SaveCredentials(server, cred); err != nil {
+		t.Fatal(err)
+	}
 	calls := 0
 	transport, err := newAuthTransport(
-		"https://example.test",
-		&config.Credential{
-			ClientID:     "client",
-			AccessToken:  "old-token",
-			RefreshToken: "refresh-token",
-			ExpiresAt:    float64(time.Now().Add(time.Hour).Unix()),
-		},
+		server,
+		cred,
 		func(_ context.Context, _ string, cred *config.Credential) (*config.Credential, error) {
 			return &config.Credential{
 				ClientID:     cred.ClientID,
@@ -164,16 +169,24 @@ func TestFailedLoginPersistenceStopsRequestAndReplay(t *testing.T) {
 		{"401 refresh", time.Hour, 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			// A regular file blocks credential writes even when tests run as root.
-			blocked := filepath.Join(t.TempDir(), "private-path")
-			if err := os.WriteFile(blocked, nil, 0o600); err != nil {
-				t.Fatal(err)
-			}
-			t.Setenv("LIFE_USTC_CONFIG_DIR", blocked)
+			dir := t.TempDir()
+			t.Setenv("LIFE_USTC_CONFIG_DIR", dir)
 			calls, refreshes := 0, 0
 			cred := &config.Credential{AccessToken: "old", ExpiresAt: float64(time.Now().Add(tc.remaining).Unix())}
+			if err := config.SaveCredentials(server, cred); err != nil {
+				t.Fatal(err)
+			}
 			transport, err := newAuthTransport(server, cred, func(context.Context, string, *config.Credential) (*config.Credential, error) {
 				refreshes++
+				// Simulate the credential store becoming unreadable just as the
+				// provider returns the new tokens.
+				file := filepath.Join(dir, "credentials.json")
+				if err := os.Remove(file); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Mkdir(file, 0o700); err != nil {
+					t.Fatal(err)
+				}
 				return &config.Credential{AccessToken: "new", RefreshToken: "private-refresh", ExpiresAt: float64(time.Now().Add(time.Hour).Unix())}, nil
 			}, roundTripFunc(func(req *http.Request) (*http.Response, error) {
 				calls++

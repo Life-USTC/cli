@@ -26,6 +26,10 @@ var (
 )
 
 func registerCompletionMetadata(root *cobra.Command) {
+	registerOutputMetadata(root)
+	_ = root.RegisterFlagCompletionFunc("fields", completeJSONFields)
+	_ = root.RegisterFlagCompletionFunc("json", completeJSONFields)
+	_ = root.RegisterFlagCompletionFunc("jq", completeJQ)
 	_ = root.RegisterFlagCompletionFunc("format", func(cmd *cobra.Command, args []string, toComplete string) ([]string, cobra.ShellCompDirective) {
 		return cmdutil.FilterCompletions([]string{
 			"table\tHuman-readable terminal output",
@@ -43,11 +47,25 @@ func registerCompletionMetadata(root *cobra.Command) {
 		return cmdutil.FilterCompletions(candidates, toComplete, ""), cobra.ShellCompDirectiveNoFileComp
 	})
 
-	registerFlagCompletion(root, []string{"workspace", "todo"}, "priority", []string{
+	priorities := []string{
 		"low\tLow priority",
 		"medium\tMedium priority",
 		"high\tHigh priority",
-	})
+	}
+	for _, path := range [][]string{
+		{"workspace", "todo"}, {"workspace", "todo", "list"}, {"workspace", "todo", "create"}, {"workspace", "todo", "update"},
+	} {
+		registerFlagCompletion(root, path, "priority", priorities)
+	}
+	for _, path := range [][]string{{"workspace", "todo"}, {"workspace", "todo", "list"}} {
+		registerFlagCompletion(root, path, "sort", []string{"created", "due", "priority"})
+	}
+	for _, path := range [][]string{{"catalog", "bus"}, {"catalog", "bus", "timetable"}} {
+		registerFlagCompletion(root, path, "day-type", []string{"auto", "weekday", "saturday", "sunday", "weekend", "all"})
+	}
+	registerFlagCompletion(root, []string{"workspace", "saved-item", "list"}, "type",
+		[]string{"section", "course", "teacher", "event", "organizer", "publication", "room"})
+	registerFlagCompletion(root, []string{"catalog", "weather"}, "location-key", []string{"ustc-main", "ustc-gaoxin"})
 
 	registerFlagCompletion(root, []string{"community", "comment", "list"}, "target-type", commentTargetTypeCompletions)
 	registerFlagCompletion(root, []string{"community", "comment", "create"}, "target-type", commentTargetTypeCompletions)

@@ -90,13 +90,14 @@ func addListFlags(cmd *cobra.Command, opts *listOpts) {
 	cmd.Flags().StringVar(&opts.dateTo, "date-to", "", "Inclusive date/time range end")
 	cmd.Flags().IntVarP(&opts.page, "page", "p", 0, "Page number (1-1000)")
 	cmd.Flags().IntVarP(&opts.pageSize, "limit", "L", 0, "Results per page (1-100)")
+	cmdutil.AddPaginateFlag(cmd)
 }
 
 func validateEventFlags(cmd *cobra.Command, opts listOpts) error {
 	if cmd.Flags().Changed("page") && (opts.page < 1 || opts.page > 1000) {
 		return fmt.Errorf("--page must be between 1 and 1000")
 	}
-	if cmd.Flags().Changed("limit") && (opts.pageSize < 1 || opts.pageSize > 100) {
+	if !cmdutil.Paginating(cmd) && cmd.Flags().Changed("limit") && (opts.pageSize < 1 || opts.pageSize > 100) {
 		return fmt.Errorf("--limit must be between 1 and 100")
 	}
 	for _, name := range []string{"module", "activity-level", "category", "search", "organizer-id", "active", "date-unknown", "time-basis", "date-from", "date-to"} {
@@ -133,6 +134,9 @@ func newCmdList() *cobra.Command {
 }
 
 func runList(cmd *cobra.Command, opts listOpts) error {
+	if err := cmdutil.ValidatePaginate(cmd, opts.pageSize); err != nil {
+		return err
+	}
 	if err := validateEventFlags(cmd, opts); err != nil {
 		return err
 	}
@@ -144,14 +148,14 @@ func runList(cmd *cobra.Command, opts listOpts) error {
 	if err != nil {
 		return err
 	}
-	data, err := youngutil.FetchAllIfUnpaged(
-		cmd.Context(),
+	data, err := youngutil.FetchList(
+		cmd,
 		func(ctx context.Context, query url.Values) (any, error) { return fetchList(ctx, client, query) },
-		youngutil.EventsPath,
 		params,
-		"data",
-		100,
-		"youngId",
+		cmdutil.PageOptions{
+			Path: youngutil.EventsPath, Key: "data", IdentityKey: "youngId",
+			PageSize: 100, MaxPage: 1000, Limit: opts.pageSize,
+		},
 	)
 	if err != nil {
 		return err

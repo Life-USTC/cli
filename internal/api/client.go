@@ -28,6 +28,9 @@ type refreshTokenFunc func(context.Context, string, *config.Credential) (*config
 
 // net/http adds the request URL even when login failed before sending it.
 func requestError(err error) error {
+	if status, ok := errors.AsType[*ResponseStatusError](err); ok {
+		return status
+	}
 	if session, ok := errors.AsType[auth.SessionError](err); ok {
 		return session
 	}
@@ -88,9 +91,6 @@ func newHTTPClient(base http.RoundTripper) *http.Client {
 }
 
 func newAuthTransport(server string, cred *config.Credential, refresh refreshTokenFunc, base http.RoundTripper) (http.RoundTripper, error) {
-	if refresh == nil {
-		refresh = auth.RefreshToken
-	}
 	token := func(cred *config.Credential) *coreserver.BearerToken {
 		if cred == nil {
 			return nil
@@ -100,17 +100,19 @@ func newAuthTransport(server string, cred *config.Credential, refresh refreshTok
 			ExpiresAt: time.Unix(int64(cred.ExpiresAt), 0),
 		}
 	}
-	client, err := coreserver.NewBearerTransport(server, base, token(cred), func(ctx context.Context) (*coreserver.BearerToken, error) {
-		newCred, err := refresh(ctx, server, cred)
-		if err != nil || newCred == nil {
+	checked := newScopeTransport(server, base, cred)
+	client, err := coreserver.NewBearerTransport(server, checked, token(cred), func(ctx context.Context) (*coreserver.BearerToken, error) {
+		newCred, err := auth.RefreshSavedCredential(ctx, server, cred, refresh)
+		if errors.Is(err, auth.ErrSaveLogin) || errors.Is(err, auth.ErrSavedLoginChanged) {
+			// Do not fall back to a credential that could not be saved or
+			// was removed or replaced by another command.
+			return nil, errors.Join(coreserver.ErrRefreshFailed, err)
+		}
+		if err != nil {
 			return nil, err
 		}
-		if err := config.SaveCredentials(server, newCred); err != nil {
-			// The provider may have rotated the refresh token. Do not fall back
-			// to the previous session or replay a request with unsaved credentials.
-			return nil, errors.Join(coreserver.ErrRefreshFailed, auth.ErrSaveLogin)
-		}
 		cred = newCred
+		checked.credential.Store(newCred)
 		return token(newCred), nil
 	})
 	if err != nil {
@@ -130,6 +132,8 @@ func (t loggingTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	switch {
 	case errors.Is(err, auth.ErrSaveLogin):
 		err = auth.ErrSaveLogin
+	case errors.Is(err, auth.ErrSavedLoginChanged):
+		err = auth.ErrSavedLoginChanged
 	case errors.Is(err, coreserver.ErrSessionExpired), errors.Is(err, auth.ErrLoginRequired):
 		err = "your login is no longer valid. " + auth.ErrLoginRequired
 	case errors.Is(err, coreserver.ErrRefreshFailed):

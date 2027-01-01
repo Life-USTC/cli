@@ -15,7 +15,6 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"time"
 )
 
 const (
@@ -188,92 +187,4 @@ func SetSchoolPrograms(programs []string) error {
 	}
 	cfg.SchoolPrograms = append([]string(nil), programs...)
 	return SaveConfig(cfg)
-}
-
-// --- Credentials (per server) ---
-
-type Credential struct {
-	ClientID     string  `json:"client_id"`
-	AccessToken  string  `json:"access_token"`
-	RefreshToken string  `json:"refresh_token,omitempty"`
-	TokenType    string  `json:"token_type"`
-	ExpiresAt    float64 `json:"expires_at"`
-	Scope        string  `json:"scope,omitempty"`
-	Resource     string  `json:"resource,omitempty"`
-}
-
-func credsPath() string {
-	return filepath.Join(configPath(), "credentials.json")
-}
-
-func loadAllCreds() (map[string]*Credential, error) {
-	data, err := os.ReadFile(credsPath())
-	if os.IsNotExist(err) {
-		return make(map[string]*Credential), nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	var creds map[string]*Credential
-	if err := json.Unmarshal(data, &creds); err != nil {
-		return nil, err
-	}
-	if creds == nil {
-		creds = make(map[string]*Credential)
-	}
-	return creds, nil
-}
-
-func saveAllCreds(creds map[string]*Credential) error {
-	return atomicWriteJSON(credsPath(), creds, 0o600)
-}
-
-func LoadCredentials(server string) (*Credential, error) {
-	key, err := serverKey(server)
-	if err != nil {
-		return nil, err
-	}
-	all, err := loadAllCreds()
-	if err != nil {
-		return nil, err
-	}
-	return all[key], nil
-}
-
-func SaveCredentials(server string, cred *Credential) error {
-	key, err := serverKey(server)
-	if err != nil {
-		return err
-	}
-	all, err := loadAllCreds()
-	if err != nil {
-		return err
-	}
-	all[key] = cred
-	return saveAllCreds(all)
-}
-
-func RemoveCredentials(server string) (bool, error) {
-	key, err := serverKey(server)
-	if err != nil {
-		return false, err
-	}
-	all, err := loadAllCreds()
-	if err != nil {
-		return false, err
-	}
-	if _, ok := all[key]; !ok {
-		return false, nil
-	}
-	delete(all, key)
-	return true, saveAllCreds(all)
-}
-
-func IsTokenExpired(cred *Credential) bool {
-	return float64(time.Now().Unix()) >= cred.ExpiresAt
-}
-
-// TokenRefreshDue allows a minute for clients to renew before expiry.
-func TokenRefreshDue(cred *Credential) bool {
-	return float64(time.Now().Unix()) >= (cred.ExpiresAt - 60)
 }

@@ -3,6 +3,7 @@
 package output
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -10,6 +11,7 @@ import (
 	"os"
 	"regexp"
 	"strings"
+	"text/template"
 	"time"
 
 	"github.com/Life-USTC/CLI/internal/timeutil"
@@ -23,18 +25,25 @@ import (
 
 // Opts holds output formatting preferences set from root flags.
 type Opts struct {
-	Format  string // "table" or "json"
-	NoColor bool
-	JQ      string // jq filter expression (implies JSON)
-	Verbose bool
+	Format   string // "table" or "json"
+	NoColor  bool
+	Fields   []string // projected fields on a document or list items
+	ItemPath string   // dotted path to a list, only for item projections
+	Template string
+	NoInput  bool
+	JQ       string // jq filter expression (implies JSON)
+	Verbose  bool
 
-	compiledJQ   *gojq.Code
-	compiledExpr string
+	compiledJQ       *gojq.Code
+	compiledExpr     string
+	compiledTemplate *template.Template
 }
 
 var Current = &Opts{Format: "table"}
 
-func IsJSON() bool      { return Current.Format == "json" || Current.JQ != "" }
+func IsJSON() bool {
+	return Current.Format == "json" || Current.JQ != "" || Current.Template != "" || len(Current.Fields) > 0
+}
 func IsTTY() bool       { return term.IsTerminal(int(os.Stdout.Fd())) }
 func Writer() io.Writer { return os.Stdout }
 
@@ -76,6 +85,16 @@ func (o *Opts) Prepare() error {
 	if o.Format != "table" && o.Format != "json" {
 		return fmt.Errorf("invalid --format %q (choose table or json)", o.Format)
 	}
+	if o.Template != "" {
+		if o.JQ != "" {
+			return fmt.Errorf("choose either --template or --jq")
+		}
+		t, err := template.New("output").Option("missingkey=error").Parse(o.Template)
+		if err != nil {
+			return fmt.Errorf("invalid --template: %w", err)
+		}
+		o.compiledTemplate = t
+	}
 	if o.JQ == "" {
 		return nil
 	}
@@ -105,6 +124,14 @@ func ApplyJQ(data any, expr string) error {
 }
 
 func writeJQ(w io.Writer, data any, expr string) error {
+	normalized, err := normalizeJSON(data)
+	if err != nil {
+		return err
+	}
+	return writeNormalizedJQ(w, normalized, expr)
+}
+
+func writeNormalizedJQ(w io.Writer, data any, expr string) error {
 	query := Current.compiledJQ
 	if query == nil || expr != Current.compiledExpr {
 		var err error
@@ -113,11 +140,7 @@ func writeJQ(w io.Writer, data any, expr string) error {
 			return err
 		}
 	}
-	normalized, err := normalizeJQInput(data)
-	if err != nil {
-		return err
-	}
-	iter := query.Run(normalized)
+	iter := query.Run(data)
 	for {
 		v, ok := iter.Next()
 		if !ok {
@@ -141,14 +164,16 @@ func writeJQ(w io.Writer, data any, expr string) error {
 	return nil
 }
 
-func normalizeJQInput(data any) (any, error) {
+func normalizeJSON(data any) (any, error) {
 	raw, err := json.Marshal(data)
 	if err != nil {
-		return nil, fmt.Errorf("prepare --jq input: %w", err)
+		return nil, fmt.Errorf("prepare JSON output: %w", err)
 	}
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	decoder.UseNumber()
 	var normalized any
-	if err := json.Unmarshal(raw, &normalized); err != nil {
-		return nil, fmt.Errorf("prepare --jq input: %w", err)
+	if err := decoder.Decode(&normalized); err != nil {
+		return nil, fmt.Errorf("prepare JSON output: %w", err)
 	}
 	return normalized, nil
 }
@@ -159,15 +184,108 @@ func JSON(data any) error {
 	return JSONTo(os.Stdout, data)
 }
 
-// JSONTo writes a JSON document or the selected jq results to w.
+// JSONTo projects fields before filtering or rendering. Only normalized JSON
+// values are exposed to templates, never methods on application types.
 func JSONTo(w io.Writer, data any) error {
+	if len(Current.Fields) > 0 || Current.Template != "" || Current.JQ != "" {
+		var err error
+		data, err = normalizeJSON(data)
+		if err != nil {
+			return err
+		}
+	}
+	if len(Current.Fields) > 0 {
+		// Older servers may return a bare array for the same command.
+		if _, bare := data.([]any); Current.ItemPath != "" && !bare && data != nil {
+			for _, part := range strings.Split(Current.ItemPath, ".") {
+				obj, ok := data.(map[string]any)
+				if !ok {
+					return fmt.Errorf("expected list at %q", Current.ItemPath)
+				}
+				var found bool
+				if data, found = obj[part]; !found {
+					return fmt.Errorf("missing list at %q", Current.ItemPath)
+				}
+			}
+			if _, ok := data.([]any); !ok && data != nil {
+				return fmt.Errorf("expected list at %q", Current.ItemPath)
+			}
+		}
+		var err error
+		data, err = selectJSONFields(data, Current.Fields)
+		if err != nil {
+			return err
+		}
+	}
 	if Current.JQ != "" {
-		return writeJQ(w, data, Current.JQ)
+		return writeNormalizedJQ(w, data, Current.JQ)
+	}
+	if Current.Template != "" {
+		if Current.compiledTemplate == nil {
+			if err := Current.Prepare(); err != nil {
+				return err
+			}
+		}
+		var result bytes.Buffer
+		if err := Current.compiledTemplate.Execute(&result, data); err != nil {
+			// Execution errors may contain private records and feed links.
+			return fmt.Errorf("could not apply --template to the selected fields")
+		}
+		_, err := result.WriteTo(w)
+		return err
 	}
 	enc := json.NewEncoder(w)
 	enc.SetIndent("", "  ")
 	enc.SetEscapeHTML(false)
 	return enc.Encode(data)
+}
+
+var jsonFieldName = regexp.MustCompile(`^[[:alpha:]_][[:alnum:]_-]*$`)
+
+// ParseFields validates a comma-separated list of top-level JSON field names.
+func ParseFields(list string) ([]string, error) {
+	fields := strings.Split(list, ",")
+	seen := make(map[string]bool, len(fields))
+	for i, name := range fields {
+		name = strings.TrimSpace(name)
+		if !jsonFieldName.MatchString(name) {
+			return nil, fmt.Errorf("expected comma-separated JSON field names, for example id,name")
+		}
+		if seen[name] {
+			return nil, fmt.Errorf("duplicate JSON field %q", name)
+		}
+		seen[name] = true
+		fields[i] = name
+	}
+	return fields, nil
+}
+
+func selectJSONFields(data any, fields []string) (any, error) {
+	project := func(object map[string]any) map[string]any {
+		selected := make(map[string]any, len(fields))
+		for _, name := range fields {
+			selected[name] = object[name]
+		}
+		return selected
+	}
+	switch value := data.(type) {
+	case map[string]any:
+		return project(value), nil
+	case []any:
+		selected := make([]any, 0, len(value))
+		for _, item := range value {
+			object, ok := item.(map[string]any)
+			if !ok {
+				return nil, fmt.Errorf("JSON field selection requires an object or an array of objects")
+			}
+			selected = append(selected, project(object))
+		}
+		return selected, nil
+	case nil:
+		return nil, nil
+	default:
+		return nil, fmt.Errorf("JSON field selection requires an object or an array of objects")
+	}
 }
 
 // --- Table output ---

@@ -36,3 +36,19 @@ func TestVersionKeepsVCSCheckoutDevelopmentLabel(t *testing.T) {
 		t.Fatalf("checkout version=%q", got)
 	}
 }
+
+func TestVersionIdentifiesDevelopmentRevision(t *testing.T) {
+	read := func() (*debug.BuildInfo, bool) {
+		return &debug.BuildInfo{
+			Main: debug.Module{Version: "(devel)"},
+			Settings: []debug.BuildSetting{
+				{Key: "vcs", Value: "git"},
+				{Key: "vcs.revision", Value: "123456789abcdef"},
+				{Key: "vcs.modified", Value: "true"},
+			},
+		}, true
+	}
+	if got := executableVersion("dev", read); got != "dev-123456789-dirty" {
+		t.Fatalf("checkout version = %q", got)
+	}
+}

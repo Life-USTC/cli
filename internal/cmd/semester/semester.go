@@ -1,6 +1,7 @@
 package semester
 
 import (
+	"context"
 	"github.com/spf13/cobra"
 
 	"github.com/Life-USTC/CLI/internal/api"
@@ -48,6 +49,7 @@ func newListCommand(use, short string) *cobra.Command {
 		},
 	}
 	cmdutil.AddCatalogPageFlags(cmd, &page, &limit)
+	cmdutil.AddPaginateFlag(cmd)
 	return cmd
 }
 
@@ -59,14 +61,16 @@ func runSemesterList(cmd *cobra.Command, page, limit int) error {
 	if err != nil {
 		return err
 	}
-	params := &openapi.ListSemestersParams{}
-	params.Page = cmdutil.Int64PtrIfPositive(page)
-	params.PageSize = cmdutil.Int64PtrIfPositive(limit)
-	data, err := api.ParseResponse[openapi.PaginatedSemesterResponseSchema](c.ListSemesters(cmd.Context(), params))
+	read := func(ctx context.Context, page, limit int) (any, error) {
+		params := &openapi.ListSemestersParams{
+			Page: cmdutil.Int64PtrIfPositive(page), PageSize: cmdutil.Int64PtrIfPositive(limit),
+		}
+		return api.ParseResponse[openapi.PaginatedSemesterResponseSchema](c.ListSemesters(ctx, params))
+	}
+	list, err := cmdutil.ReadCatalogList(cmd.Context(), read, "/api/catalog/semesters", cmdutil.Paginating(cmd), page, limit)
 	if err != nil {
 		return err
 	}
-	list := cmdutil.NewListResult(data, "data").FinalizeServerSide(limit)
 	for _, row := range list.Rows {
 		semesterDateOnly(row)
 	}

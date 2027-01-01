@@ -13,6 +13,11 @@ import (
 func main() {
 	cmd, err := root.Execute(os.Args[1:])
 	if err != nil {
+		if hint := root.LegacyCommandHint(cmd, os.Args[1:]); hint != "" {
+			output.Errorf("the command moved")
+			output.Hint(hint)
+			os.Exit(1)
+		}
 		output.Errorf("%s", err)
 		if lookup, ok := errors.AsType[*cmdutil.CatalogSearchError](err); ok && !output.IsJSON() {
 			output.Hint("search with '" + lookup.Command + "'")
