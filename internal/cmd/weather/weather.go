@@ -11,10 +11,13 @@ import (
 	"github.com/Life-USTC/CLI/internal/cmd/cmdutil"
 	"github.com/Life-USTC/CLI/internal/output"
 	"github.com/Life-USTC/CLI/internal/timeutil"
-	openapi "github.com/Life-USTC/client-core/server/openapi"
+	openapi "github.com/Life-USTC/core-sdk/server/openapi"
 )
 
-const defaultLocationKey = "ustc-main"
+const (
+	defaultLocationKey = string(openapi.CatalogWeatherGetParamsLocationKeyUstcMain)
+	gaoxinLocationKey  = string(openapi.CatalogWeatherGetParamsLocationKeyUstcGaoxin)
+)
 
 // NewCmdWeather queries the server's canonical campus weather locations.
 func NewCmdWeather() *cobra.Command {
@@ -48,7 +51,8 @@ func NewCmdWeather() *cobra.Command {
 			return render(data)
 		},
 	}
-	cmd.Flags().StringVar(&locationKey, "location-key", defaultLocationKey, "Weather location (ustc-main or ustc-gaoxin)")
+	cmd.Flags().StringVar(&locationKey, "location-key", defaultLocationKey, "Weather location ("+defaultLocationKey+" or "+gaoxinLocationKey+")")
+	_ = cmd.RegisterFlagCompletionFunc("location-key", cmdutil.CompleteChoices([]string{defaultLocationKey, gaoxinLocationKey}))
 	return cmd
 }
 
@@ -57,8 +61,8 @@ func fetchWeather(ctx context.Context, client *api.TypedClient, params *openapi.
 }
 
 func validateLocationKey(value string) error {
-	if value != "ustc-main" && value != "ustc-gaoxin" {
-		return fmt.Errorf("--location-key must be ustc-main or ustc-gaoxin")
+	if !openapi.CatalogWeatherGetParamsLocationKey(value).Valid() {
+		return fmt.Errorf("--location-key must be %s or %s", defaultLocationKey, gaoxinLocationKey)
 	}
 	return nil
 }

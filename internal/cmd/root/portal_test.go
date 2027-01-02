@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	api "github.com/Life-USTC/client-core/school/portal"
+	api "github.com/Life-USTC/core-sdk/school/portal"
 )
 
 func TestPortalDirectoryCoversCoreOnce(t *testing.T) {

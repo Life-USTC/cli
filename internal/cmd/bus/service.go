@@ -4,7 +4,7 @@ import (
 	"strings"
 
 	"github.com/Life-USTC/CLI/internal/output"
-	"github.com/Life-USTC/client-core/server/openapi"
+	"github.com/Life-USTC/core-sdk/server/openapi"
 )
 
 func serviceLabel(service *openapi.BusOperatingServiceSchema) string {

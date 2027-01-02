@@ -16,7 +16,29 @@ import (
 	"github.com/Life-USTC/CLI/internal/cmd/cmdutil"
 	"github.com/Life-USTC/CLI/internal/output"
 	"github.com/Life-USTC/CLI/internal/timeutil"
-	openapi "github.com/Life-USTC/client-core/server/openapi"
+	openapi "github.com/Life-USTC/core-sdk/server/openapi"
+)
+
+const (
+	priorityLow    = string(openapi.TodoCreateRequestSchemaPriorityLow)
+	priorityMedium = string(openapi.TodoCreateRequestSchemaPriorityMedium)
+	priorityHigh   = string(openapi.TodoCreateRequestSchemaPriorityHigh)
+
+	sortCreated  = "created"
+	sortDue      = "due"
+	sortPriority = "priority"
+)
+
+// Priority choices are ordered from lowest to highest for the priority sort.
+var priorityChoices = []string{
+	cobra.CompletionWithDesc(priorityLow, "Low priority"),
+	cobra.CompletionWithDesc(priorityMedium, "Medium priority"),
+	cobra.CompletionWithDesc(priorityHigh, "High priority"),
+}
+
+var (
+	todoPriorities = cmdutil.CompletionValues(priorityChoices)
+	todoSortNames  = []string{sortCreated, sortDue, sortPriority}
 )
 
 func NewCmdTodo() *cobra.Command {
@@ -94,10 +116,10 @@ func runTodoList(cmd *cobra.Command, opts todoListOpts) error {
 		v := openapi.ListTodosParamsCompleted("false")
 		params.Completed = &v
 	}
-	if opts.priority != "" || cmd.Flags().Changed("priority") {
-		if !validTodoPriority(opts.priority) {
-			return fmt.Errorf("invalid --priority %q (use low, medium, or high)", opts.priority)
-		}
+	if err := validateTodoPriority(cmd, opts.priority); err != nil {
+		return err
+	}
+	if opts.priority != "" {
 		v := openapi.ListTodosParamsPriority(opts.priority)
 		params.Priority = &v
 	}
@@ -165,12 +187,12 @@ func annotateTodoRows(rows []map[string]any) {
 
 		// _priority: colored by level
 		switch priority {
-		case "high":
-			row["_priority"] = color.RedString("high")
-		case "medium":
-			row["_priority"] = color.YellowString("medium")
-		case "low":
-			row["_priority"] = faint.Sprint("low")
+		case priorityHigh:
+			row["_priority"] = color.RedString(priority)
+		case priorityMedium:
+			row["_priority"] = color.YellowString(priority)
+		case priorityLow:
+			row["_priority"] = faint.Sprint(priority)
 		default:
 			row["_priority"] = faint.Sprint("-")
 		}
@@ -204,11 +226,11 @@ func todoOrder(key string) (func(a, b map[string]any) int, error) {
 	switch key {
 	case "":
 		return nil, nil
-	case "created":
+	case sortCreated:
 		return func(a, b map[string]any) int {
 			return strings.Compare(stringValue(a, "createdAt"), stringValue(b, "createdAt"))
 		}, nil
-	case "due":
+	case sortDue:
 		return func(a, b map[string]any) int {
 			left, leftOK := todoDueTime(a)
 			right, rightOK := todoDueTime(b)
@@ -221,7 +243,7 @@ func todoOrder(key string) (func(a, b map[string]any) int, error) {
 				return left.Compare(right)
 			}
 		}, nil
-	case "priority":
+	case sortPriority:
 		return func(a, b map[string]any) int {
 			return cmp.Compare(priorityRank(stringValue(b, "priority")), priorityRank(stringValue(a, "priority")))
 		}, nil
@@ -253,26 +275,8 @@ func todoDueTime(row map[string]any) (time.Time, bool) {
 	return dueTime, true
 }
 
-func validTodoPriority(priority string) bool {
-	switch priority {
-	case "low", "medium", "high":
-		return true
-	default:
-		return false
-	}
-}
-
 func priorityRank(priority string) int {
-	switch priority {
-	case "high":
-		return 3
-	case "medium":
-		return 2
-	case "low":
-		return 1
-	default:
-		return 0
-	}
+	return slices.Index(todoPriorities, priority) + 1
 }
 
 func stringValue(row map[string]any, key string) string {
@@ -282,12 +286,18 @@ func stringValue(row map[string]any, key string) string {
 	return ""
 }
 
+func addTodoPriorityFlag(cmd *cobra.Command, value *string, usage string) {
+	cmd.Flags().StringVar(value, "priority", "", usage+" ("+strings.Join(todoPriorities, ", ")+")")
+	_ = cmd.RegisterFlagCompletionFunc("priority", cmdutil.CompleteChoices(priorityChoices))
+}
+
 func addTodoListFlags(cmd *cobra.Command, opts *todoListOpts) {
 	cmd.Flags().BoolVar(&opts.done, "done", false, "Show only completed todos")
 	cmd.Flags().BoolVar(&opts.pending, "pending", false, "Show only pending todos")
-	cmd.Flags().StringVar(&opts.priority, "priority", "", "Filter by priority (low, medium, high)")
+	addTodoPriorityFlag(cmd, &opts.priority, "Filter by priority")
 	cmdutil.AddDeadlineFlags(cmd)
-	cmd.Flags().StringVar(&opts.sort, "sort", "", "Sort by field (created, due, priority)")
+	cmd.Flags().StringVar(&opts.sort, "sort", "", "Sort by field ("+strings.Join(todoSortNames, ", ")+")")
+	_ = cmd.RegisterFlagCompletionFunc("sort", cmdutil.CompleteChoices(todoSortNames))
 	cmdutil.AddListFlags(cmd, &opts.page, &opts.limit)
 	cmdutil.AddPaginateFlag(cmd)
 }
@@ -410,7 +420,7 @@ func newCmdCreate() *cobra.Command {
 					}
 				}
 				if priority == "" {
-					priority, err = cmdutil.PromptSelect("Priority (optional)", []string{"low", "medium", "high"})
+					priority, err = cmdutil.PromptSelect("Priority (optional)", todoPriorities)
 					if err != nil {
 						return err
 					}
@@ -459,7 +469,7 @@ func newCmdCreate() *cobra.Command {
 	}
 	cmd.Flags().StringVarP(&title, "title", "t", "", "Todo title")
 	cmd.Flags().StringVar(&content, "content", "", "Content")
-	cmd.Flags().StringVar(&priority, "priority", "", "Priority (low, medium, high)")
+	addTodoPriorityFlag(cmd, &priority, "Priority")
 	cmd.Flags().StringVar(&due, "due", "", "Due date (YYYY-MM-DD), Shanghai local time, or RFC3339 timestamp")
 	return cmd
 }
@@ -488,7 +498,7 @@ func newCmdCompletion(completed bool) *cobra.Command {
 				if !cmdutil.CanPrompt() {
 					return fmt.Errorf("todo id is required in non-interactive mode")
 				}
-				opts := todoListOpts{sort: "due", limit: 20}
+				opts := todoListOpts{sort: sortDue, limit: 20}
 				if !completed {
 					opts.done = true
 				} else {
@@ -614,7 +624,7 @@ func newCmdUpdate() *cobra.Command {
 				if !cmdutil.CanPrompt() {
 					return fmt.Errorf("todo id is required in non-interactive mode")
 				}
-				picked, err := promptTodoPick(cmd, todoListOpts{sort: "due", limit: 20}, "Pick a task to update")
+				picked, err := promptTodoPick(cmd, todoListOpts{sort: sortDue, limit: 20}, "Pick a task to update")
 				if err != nil {
 					return err
 				}
@@ -642,7 +652,7 @@ func newCmdUpdate() *cobra.Command {
 	cmd.Flags().StringVarP(&title, "title", "t", "", "Title")
 	cmd.Flags().StringVar(&content, "content", "", "Replace the notes")
 	cmd.Flags().BoolVar(&clearContent, "clear-content", false, "Remove the notes")
-	cmd.Flags().StringVar(&priority, "priority", "", "Priority (low, medium, high)")
+	addTodoPriorityFlag(cmd, &priority, "Priority")
 	cmd.Flags().StringVar(&due, "due", "", "Due date (YYYY-MM-DD), Shanghai local time, or RFC3339 timestamp")
 	cmd.Flags().BoolVar(&clearDue, "clear-due", false, "Remove the deadline")
 	cmd.Flags().BoolVar(&completed, "completed", false, "Mark complete. Use --completed=false to reopen")
@@ -671,7 +681,7 @@ func newCmdDelete() *cobra.Command {
 				if !cmdutil.CanPrompt() {
 					return fmt.Errorf("todo id is required in non-interactive mode")
 				}
-				picked, err := promptTodoPick(cmd, todoListOpts{sort: "due", limit: 20}, "Pick a task to delete")
+				picked, err := promptTodoPick(cmd, todoListOpts{sort: sortDue, limit: 20}, "Pick a task to delete")
 				if err != nil {
 					return err
 				}

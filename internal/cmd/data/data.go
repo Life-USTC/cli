@@ -6,7 +6,7 @@ import (
 	"errors"
 	"io"
 
-	"github.com/Life-USTC/client-core/school/collector"
+	"github.com/Life-USTC/core-sdk/school/collector"
 	"github.com/spf13/cobra"
 )
 

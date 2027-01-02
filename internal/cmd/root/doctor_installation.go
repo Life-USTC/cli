@@ -11,8 +11,8 @@ import (
 )
 
 const (
-	cliMainPackage = "github.com/Life-USTC/CLI/cmd/life-ustc"
-	coreModulePath = "github.com/Life-USTC/client-core"
+	cliMainPackage    = "github.com/Life-USTC/CLI/cmd/life-ustc"
+	coreSDKModulePath = "github.com/Life-USTC/core-sdk"
 )
 
 type installationStatus struct {
@@ -25,11 +25,11 @@ type installationStatus struct {
 }
 
 type executableBuild struct {
-	Version            string `json:"version,omitempty"`
-	Revision           string `json:"revision,omitempty"`
-	Dirty              bool   `json:"dirty"`
-	ClientCoreVersion  string `json:"clientCoreVersion,omitempty"`
-	ClientCoreReplaced bool   `json:"clientCoreReplaced,omitempty"`
+	Version         string `json:"version,omitempty"`
+	Revision        string `json:"revision,omitempty"`
+	Dirty           bool   `json:"dirty"`
+	CoreSDKVersion  string `json:"coreSDKVersion,omitempty"`
+	CoreSDKReplaced bool   `json:"coreSDKReplaced,omitempty"`
 }
 
 type pathExecutable struct {
@@ -119,13 +119,13 @@ func describeBuild(info *debug.BuildInfo, usedVersion string) executableBuild {
 		return out
 	}
 	for _, dependency := range info.Deps {
-		if dependency.Path == coreModulePath {
-			out.ClientCoreVersion = dependency.Version
+		if dependency.Path == coreSDKModulePath {
+			out.CoreSDKVersion = dependency.Version
 			if dependency.Replace != nil {
-				out.ClientCoreReplaced = true
-				out.ClientCoreVersion = dependency.Replace.Version
-				if out.ClientCoreVersion == "" {
-					out.ClientCoreVersion = "(local)"
+				out.CoreSDKReplaced = true
+				out.CoreSDKVersion = dependency.Replace.Version
+				if out.CoreSDKVersion == "" {
+					out.CoreSDKVersion = "(local)"
 				}
 			}
 			break

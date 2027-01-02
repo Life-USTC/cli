@@ -12,7 +12,7 @@ import (
 	"unicode"
 
 	"github.com/Life-USTC/CLI/internal/output"
-	core "github.com/Life-USTC/client-core/school/portal"
+	core "github.com/Life-USTC/core-sdk/school/portal"
 	"github.com/charmbracelet/x/ansi"
 )
 

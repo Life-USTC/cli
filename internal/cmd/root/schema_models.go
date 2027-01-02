@@ -5,37 +5,12 @@ import (
 
 	"github.com/google/jsonschema-go/jsonschema"
 
-	"github.com/Life-USTC/client-core/school"
-	schoolsync "github.com/Life-USTC/client-core/school/sync"
-	"github.com/Life-USTC/client-core/server/openapi"
+	"github.com/Life-USTC/CLI/internal/cmd/authcmd"
+	"github.com/Life-USTC/CLI/internal/cmd/cmdutil"
+	"github.com/Life-USTC/core-sdk/school"
+	schoolsync "github.com/Life-USTC/core-sdk/school/sync"
+	"github.com/Life-USTC/core-sdk/server/openapi"
 )
-
-type sessionOutput struct {
-	Server          string `json:"server"`
-	Authenticated   bool   `json:"authenticated"`
-	Expired         *bool  `json:"expired,omitempty"`
-	Scope           string `json:"scope,omitempty"`
-	HasRefreshToken *bool  `json:"hasRefreshToken,omitempty"`
-}
-
-type logoutOutput struct {
-	Server  string `json:"server"`
-	Removed bool   `json:"removed"`
-}
-
-type tokenOutput struct {
-	AccessToken string `json:"accessToken"`
-}
-
-type downloadOutput struct {
-	Path  string `json:"path"`
-	Bytes int64  `json:"bytes"`
-}
-
-type schoolCurriculumOutput struct {
-	Semester school.Semester         `json:"semester"`
-	Items    []school.CurriculumItem `json:"items"`
-}
 
 // The CLI normalizes both Todo server response versions to a single envelope.
 // Pagination is present only for applicable reads, including bounded reads
@@ -98,7 +73,7 @@ func makeOutputSpecs() map[string]outputSpec {
 	}
 	bind(schedules, "catalog section schedules")
 	bind(outputOf[openapi.MatchSectionCodesResponseSchema]("sections"), "catalog section match")
-	bind(outputOf[downloadOutput](""), "catalog section calendar", "workspace upload download")
+	bind(outputOf[cmdutil.DownloadOutput](""), "catalog section calendar", "workspace upload download")
 	bind(outputOf[openapi.PaginatedTeacherResponseSchema]("data"), "catalog teacher", "catalog teacher list")
 	bind(outputOf[openapi.TeacherDetailSchema](""), "catalog teacher get")
 	bind(scheduleOutputOf[openapi.PaginatedScheduleResponseSchema]("data"), "catalog schedule", "catalog schedule list")
@@ -149,7 +124,7 @@ func makeOutputSpecs() map[string]outputSpec {
 	bind(outputOf[openapi.UploadRenameResponseSchema](""), "workspace upload rename")
 	bind(outputOf[openapi.UploadDeleteResponseSchema](""), "workspace upload delete")
 	bind(outputOf[[]school.Semester](""), "workspace school semesters")
-	bind(outputOf[schoolCurriculumOutput]("items"), "workspace school curriculum")
+	bind(outputOf[school.Curriculum]("items"), "workspace school curriculum")
 	bind(outputOf[[]school.ExamItem](""), "workspace school exam")
 	bind(outputOf[school.ScoreReport]("items"), "workspace school score")
 	bind(outputOf[[]school.HomeworkItem](""), "workspace school homework")
@@ -158,9 +133,11 @@ func makeOutputSpecs() map[string]outputSpec {
 
 	bind(outputOf[openapi.MeResponseSchema](""), "account profile")
 	bind(outputOf[openapi.AccountClientActivityResponseSchema]("items"), "account client activity")
-	bind(outputOf[sessionOutput](""), "account session")
-	bind(outputOf[logoutOutput](""), "account logout")
-	bind(outputOf[tokenOutput](""), "account token")
+	bind(outputOf[authcmd.SessionOutput](""), "account session")
+	bind(outputOf[authcmd.LogoutOutput](""), "account logout")
+	bind(outputOf[authcmd.TokenOutput](""), "account token")
+	bind(outputOf[doctorStatus](""), "doctor")
+	bind(outputOf[authorizationStatus](""), "auth status")
 
 	bind(outputOf[openapi.CommentsListResponseSchema]("data"), "community comment list")
 	bind(outputOf[openapi.CommentThreadResponseSchema]("thread"), "community comment get")

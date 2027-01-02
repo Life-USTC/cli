@@ -3,14 +3,14 @@
   "version": 2,
   "owner": "CLI",
   "source": {
-    "openapi": "github.com/Life-USTC/client-core/server/openapi/openapi.json",
-    "provenance": "github.com/Life-USTC/client-core/server/openapi/provenance.json"
+    "openapi": "github.com/Life-USTC/core-sdk/server/openapi/openapi.json",
+    "provenance": "github.com/Life-USTC/core-sdk/server/openapi/provenance.json"
   },
   "requirements": [
     {
       "id": "exam.cli-complete-list",
       "scope": "private",
-      "rationale": "Without an explicit page or limit, the exam command exhausts all server pages and preserves the total.",
+      "rationale": "未指定页码或条数上限时，考试命令会读取服务端的全部页面，并保留总条数。",
       "test": {
         "file": "internal/cmd/workspace/exam_test.go",
         "name": "TestSpecExamReadsEveryPageAndPreservesTotal/exam.cli-complete-list"
@@ -185,7 +185,7 @@
     {
       "id": "exam.cli-explicit-pagination",
       "scope": "private",
-      "rationale": "Explicit page or limit flags select one REST page without auto-fetching further pages.",
+      "rationale": "显式指定页码或条数上限时，只读取一页 REST 响应，后续页面由调用者按需获取。",
       "test": {
         "file": "internal/cmd/workspace/exam_test.go",
         "name": "TestSpecExamExplicitPaginationAndFilters/exam.cli-explicit-pagination"
@@ -282,7 +282,7 @@
     {
       "id": "exam.cli-page-failure",
       "scope": "private",
-      "rationale": "A failed later exam page fails the command without printing partial results.",
+      "rationale": "读取后续任一页考试数据失败时，命令会报错，且不输出已读取的部分结果。",
       "test": {
         "file": "internal/cmd/workspace/exam_test.go",
         "name": "TestSpecExamLaterPageFailureDoesNotPrintPartialSuccess/exam.cli-page-failure"
@@ -312,7 +312,7 @@
     {
       "id": "exam.cli-positive-input",
       "scope": "private",
-      "rationale": "Explicit page, limit and semester identifiers must be positive; limit is at most 100.",
+      "rationale": "显式传入的页码、条数上限和学期标识都必须为正数，条数上限最多为 100。",
       "test": {
         "file": "internal/cmd/workspace/exam_test.go",
         "name": "TestSpecExamRejectsInvalidExplicitPaginationAndSemester/exam.cli-positive-input"
@@ -416,7 +416,7 @@
     {
       "id": "room-map.cli-request",
       "scope": "public",
-      "rationale": "Room-map lookup uses the catalog room code route and preserves the returned room code.",
+      "rationale": "查询教室地图时使用目录中按教室编号查询的路由，并保留接口返回的教室编号。",
       "test": {
         "file": "internal/cmd/room/room_http_test.go",
         "name": "TestSpecFetchRoomMapUsesRoomCodePath/room-map.cli-request"
@@ -444,7 +444,7 @@
     {
       "id": "room-map.cli-input",
       "scope": "public",
-      "rationale": "Room codes are trimmed and empty codes are rejected.",
+      "rationale": "查询前去掉教室编号首尾的空白，并拒绝空编号。",
       "test": {
         "file": "internal/cmd/room/room_test.go",
         "name": "TestSpecNormalizeRoomCodeTrimsAndRejectsEmpty/room-map.cli-input"
@@ -476,7 +476,7 @@
     {
       "id": "exam.cli-semester-display",
       "scope": "private",
-      "rationale": "Each exam row in the table identifies its semester.",
+      "rationale": "考试表格的每一行都标明所属学期。",
       "test": {
         "file": "internal/cmd/workspace/exam_test.go",
         "name": "TestSpecExamSemesterDisplay/exam.cli-semester-display"
@@ -509,7 +509,7 @@
     {
       "id": "openapi.cli-generated-business-client",
       "scope": "all",
-      "rationale": "Covered CLI business operations call the generated OpenAPI client with generated request parameters and bodies, and decode the operation’s declared response model before rendering. The explicit raw API command and external school/OAuth transports have separate responsibilities.",
+      "rationale": "验收覆盖的 CLI 业务操作使用生成的 OpenAPI 客户端，传入生成的请求参数和请求体，并在展示前按操作声明的模型解码响应。直接调用 API 的命令以及校方和 OAuth 请求由各自的实现处理。",
       "test": {
         "file": "internal/cmd/root/semantic_contract_test.go",
         "name": "TestSpecGeneratedBusinessClients/openapi.cli-generated-business-client"
@@ -572,7 +572,7 @@
     {
       "id": "cli.admin-session-boundary",
       "scope": "private",
-      "rationale": "CLI OAuth authorization does not support administrator governance; those operations are available only through browser-session Web administration.",
+      "rationale": "CLI 的 OAuth 授权不包含管理权限。管理员只能通过浏览器会话在 Web 管理界面操作。",
       "test": {
         "file": "internal/cmd/root/semantic_contract_test.go",
         "name": "TestSpecAdminSessionBoundary/cli.admin-session-boundary"
@@ -601,7 +601,7 @@
     {
       "id": "cli.bus-preference-partial-update",
       "scope": "private",
-      "rationale": "Changing one bus preference flag preserves unspecified saved preferences. Failure to read existing preferences aborts the update.",
+      "rationale": "用一个选项更新校车偏好时，保留已保存的其他偏好。读取现有偏好失败时停止更新。",
       "test": {
         "file": "internal/cmd/root/semantic_contract_test.go",
         "name": "TestSpecBusPreferencePartialUpdate/cli.bus-preference-partial-update"
@@ -659,7 +659,7 @@
     {
       "id": "cli.bus-preference-json-input",
       "scope": "private",
-      "rationale": "Bus preference raw JSON accepts exactly one generated request object and rejects null, unknown fields, wrong types and trailing input before mutation.",
+      "rationale": "校车偏好的原始 JSON 输入只接受一个符合生成类型的请求对象。写入前拒绝 null、未知字段、错误类型和对象后的额外输入。",
       "test": {
         "file": "internal/cmd/root/semantic_contract_test.go",
         "name": "TestSpecBusPreferenceJSONInput/cli.bus-preference-json-input"
@@ -779,7 +779,7 @@
     {
       "id": "exam.cli-monitor-identity",
       "scope": "private",
-      "rationale": "Exam JSON output preserves monitor campus identifiers and names so clients can associate invigilators and distinguish identical names.",
+      "rationale": "考试 JSON 保留监考人员的校方标识和姓名，便于客户端关联记录和区分同名人员。",
       "test": {
         "file": "internal/cmd/root/semantic_contract_test.go",
         "name": "TestSpecExamMonitorIdentityOutput/exam.cli-monitor-identity"
@@ -811,7 +811,7 @@
     {
       "id": "young.cli-participation-fields",
       "scope": "public",
-      "rationale": "Public Young detail JSON preserves participation metadata, contacts, upstream identifiers and raw detail so users can check eligibility, prepare materials and contact organizers.",
+      "rationale": "第二课堂的公开详情 JSON 保留参与信息、联系方式、上游标识和原始详情，方便用户确认报名资格、准备材料和联系主办方。",
       "test": {
         "file": "internal/cmd/root/semantic_contract_test.go",
         "name": "TestSpecYoungParticipationOutput/young.cli-participation-fields"
@@ -854,7 +854,7 @@
     {
       "id": "school.cli-complete-semesters",
       "scope": "private",
-      "rationale": "School lesson and homework sync read every catalog semester using lawful page sizes before matching historical work; a failed later page aborts the read.",
+      "rationale": "同步校方课程和作业时，先按允许的每页条数读取教学目录中的全部学期，再匹配历史记录。读取后续任一页失败时停止。",
       "test": {
         "file": "internal/cmd/school/contracts_test.go",
         "name": "TestSpecSchoolCompleteSemesters/school.cli-complete-semesters"
@@ -1005,7 +1005,7 @@
     {
       "id": "school.cli-existing-homework",
       "scope": "private",
-      "rationale": "School homework sync matches existing assignments across all server pages before creating work, and updates the matched homework completion.",
+      "rationale": "校方作业同步在新建作业前遍历服务端所有页面查找已有作业，并更新匹配作业的完成状态。",
       "test": {
         "file": "internal/cmd/school/contracts_test.go",
         "name": "TestSpecSchoolExistingHomework/school.cli-existing-homework"
@@ -1056,7 +1056,7 @@
     {
       "id": "homework.cli-section-pagination",
       "scope": "public",
-      "rationale": "Section homework list uses the full data collection before applying its local page and limit flags.",
+      "rationale": "教学班作业列表先读取完整数据，再按本地指定的页码和条数上限分页。",
       "test": {
         "file": "internal/cmd/homework/contracts_test.go",
         "name": "TestSpecHomeworkSectionList/homework.cli-section-pagination"
@@ -1099,7 +1099,7 @@
     {
       "id": "homework.cli-filter-after-pages",
       "scope": "private",
-      "rationale": "Workspace homework filters and local pagination apply after all subscribed or explicitly selected section pages have loaded.",
+      "rationale": "工作区先读取订阅的或显式选定的教学班的全部作业页面，再筛选和分页。",
       "test": {
         "file": "internal/cmd/homework/contracts_test.go",
         "name": "TestSpecHomeworkFilteredList/homework.cli-filter-after-pages"
@@ -1205,7 +1205,7 @@
     {
       "id": "homework.cli-picker-complete-input",
       "scope": "private",
-      "rationale": "Interactive homework picking filters the complete subscribed homework collection before limiting the available choices.",
+      "rationale": "交互选择作业时，先筛选全部已订阅作业，再限制可选条目数。",
       "test": {
         "file": "internal/cmd/homework/contracts_test.go",
         "name": "TestSpecHomeworkPicker/homework.cli-picker-complete-input"
@@ -1243,7 +1243,7 @@
     {
       "id": "homework.cli-subscription-fallback",
       "scope": "private",
-      "rationale": "When a current calendar subscription has no sections, the homework creation picker derives distinct sections from all subscribed homework pages.",
+      "rationale": "当前日历订阅没有教学班时，创建作业的选择器从已订阅作业的全部页面提取教学班并去重。",
       "test": {
         "file": "internal/cmd/homework/contracts_test.go",
         "name": "TestSpecHomeworkSubscribedSections/homework.cli-subscription-fallback"
@@ -1277,7 +1277,7 @@
     {
       "id": "homework.cli-created-identity",
       "scope": "private",
-      "rationale": "The homework creation success message identifies the created record from the generated response envelope.",
+      "rationale": "作业创建成功的提示使用生成的响应结构中的记录标识。",
       "test": {
         "file": "internal/cmd/homework/contracts_test.go",
         "name": "TestSpecHomeworkCreatedIdentity/homework.cli-created-identity"
@@ -1311,7 +1311,7 @@
     {
       "id": "upload.cli-complete-list",
       "scope": "private",
-      "rationale": "Upload listing reads every server page, preserves quota metadata, and presents only fields declared by the upload contract.",
+      "rationale": "上传列表读取服务端的全部页面，保留配额信息，并且只展示上传契约声明的字段。",
       "test": {
         "file": "internal/cmd/upload/contracts_test.go",
         "name": "TestSpecUploadCompleteList/upload.cli-complete-list"
@@ -1599,7 +1599,7 @@
     {
       "id": "upload.cli-picker-complete-input",
       "scope": "private",
-      "rationale": "The upload deletion picker includes every upload across all server pages.",
+      "rationale": "交互删除上传文件时，选择器包含服务端所有页面中的文件。",
       "test": {
         "file": "internal/cmd/upload/contracts_test.go",
         "name": "TestSpecUploadPicker/upload.cli-picker-complete-input"
@@ -1636,7 +1636,7 @@
     {
       "id": "description.cli-content-output",
       "scope": "public",
-      "rationale": "Description reads display nested description.content, show the empty state only for empty content, and preserve the nested response in JSON.",
+      "rationale": "读取简介时展示嵌套字段 description.content，仅在内容为空时显示空状态，并在 JSON 输出中保留嵌套结构。",
       "test": {
         "file": "internal/cmd/root/semantic_contract_test.go",
         "name": "TestSpecDescriptionContentOutput/description.cli-content-output"
@@ -1734,7 +1734,7 @@
     {
       "id": "description.cli-history-output",
       "scope": "public",
-      "rationale": "Description history displays each revision ID, createdAt timestamp and editor name; absent editors remain readable.",
+      "rationale": "简介历史显示每次修订的 ID、createdAt 时间戳和编辑者姓名。缺少编辑者时，历史记录仍应清楚可读。",
       "test": {
         "file": "internal/cmd/root/semantic_contract_test.go",
         "name": "TestSpecDescriptionHistoryOutput/description.cli-history-output"

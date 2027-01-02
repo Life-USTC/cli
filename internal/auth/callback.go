@@ -10,7 +10,7 @@ import (
 	"strings"
 	"sync/atomic"
 
-	coreserver "github.com/Life-USTC/client-core/server"
+	coreserver "github.com/Life-USTC/core-sdk/server"
 )
 
 type callbackResult struct {

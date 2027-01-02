@@ -2,6 +2,7 @@ package todo
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -9,6 +10,13 @@ import (
 	"github.com/Life-USTC/CLI/internal/cmd/cmdutil"
 	"github.com/Life-USTC/CLI/internal/timeutil"
 )
+
+func validateTodoPriority(cmd *cobra.Command, priority string) error {
+	if (priority != "" || cmd.Flags().Changed("priority")) && !slices.Contains(todoPriorities, priority) {
+		return fmt.Errorf("invalid --priority %q (choose from %s)", priority, strings.Join(todoPriorities, ", "))
+	}
+	return nil
+}
 
 func validateTodoFields(cmd *cobra.Command, title, content, priority, due string) error {
 	if cmd.Flags().Changed("title") && strings.TrimSpace(title) == "" {
@@ -21,8 +29,8 @@ func validateTodoFields(cmd *cobra.Command, title, content, priority, due string
 	if cmdutil.TrimmedUTF16Length(content) > 4000 {
 		return fmt.Errorf("--content exceeds the 4000-character limit")
 	}
-	if (priority != "" || cmd.Flags().Changed("priority")) && !validTodoPriority(priority) {
-		return fmt.Errorf("invalid --priority %q (use low, medium, or high)", priority)
+	if err := validateTodoPriority(cmd, priority); err != nil {
+		return err
 	}
 	if due != "" || cmd.Flags().Changed("due") {
 		if _, err := timeutil.ParseWriteDate(due); err != nil {

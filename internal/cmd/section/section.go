@@ -16,7 +16,7 @@ import (
 	"github.com/Life-USTC/CLI/internal/cmd/schedule"
 	"github.com/Life-USTC/CLI/internal/output"
 	"github.com/Life-USTC/CLI/internal/tui"
-	openapi "github.com/Life-USTC/client-core/server/openapi"
+	openapi "github.com/Life-USTC/core-sdk/server/openapi"
 )
 
 // normalizeScheduleRow converts raw integer fields to display-friendly strings.

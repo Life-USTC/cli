@@ -9,7 +9,7 @@ import (
 	"github.com/Life-USTC/CLI/internal/cmd/cmdutil"
 	ustcschool "github.com/Life-USTC/CLI/internal/school"
 	"github.com/Life-USTC/CLI/internal/specification"
-	schoolsync "github.com/Life-USTC/client-core/school/sync"
+	schoolsync "github.com/Life-USTC/core-sdk/school/sync"
 )
 
 func TestSpecSchoolCompleteSemesters(t *testing.T) {

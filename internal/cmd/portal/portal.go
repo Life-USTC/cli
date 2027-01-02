@@ -8,7 +8,7 @@ import (
 	"strings"
 	"sync"
 
-	api "github.com/Life-USTC/client-core/school/portal"
+	api "github.com/Life-USTC/core-sdk/school/portal"
 	"github.com/spf13/cobra"
 )
 

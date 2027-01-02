@@ -11,6 +11,26 @@ import (
 	"github.com/Life-USTC/CLI/internal/output"
 )
 
+// SessionOutput describes the saved authorization for one server.
+type SessionOutput struct {
+	Server          string  `json:"server"`
+	Authenticated   bool    `json:"authenticated"`
+	Expired         *bool   `json:"expired,omitempty"`
+	Scope           *string `json:"scope,omitempty"`
+	HasRefreshToken *bool   `json:"hasRefreshToken,omitempty"`
+}
+
+// LogoutOutput reports whether the local authorization was removed.
+type LogoutOutput struct {
+	Server  string `json:"server"`
+	Removed bool   `json:"removed"`
+}
+
+// TokenOutput carries the access token requested by account token.
+type TokenOutput struct {
+	AccessToken string `json:"accessToken"`
+}
+
 func withServer(action func(context.Context, string) error) func(*cobra.Command, []string) error {
 	return func(cmd *cobra.Command, args []string) error {
 		if len(args) != 0 {
@@ -37,11 +57,10 @@ func runAuthStatus(_ context.Context, server string) error {
 		return err
 	}
 	if output.IsJSON() {
-		data := map[string]any{"server": server, "authenticated": cred != nil}
+		data := SessionOutput{Server: server, Authenticated: cred != nil}
 		if cred != nil {
-			data["expired"] = config.IsTokenExpired(cred)
-			data["scope"] = cred.Scope
-			data["hasRefreshToken"] = cred.RefreshToken != ""
+			expired, hasRefreshToken := config.IsTokenExpired(cred), cred.RefreshToken != ""
+			data.Expired, data.Scope, data.HasRefreshToken = &expired, &cred.Scope, &hasRefreshToken
 		}
 		return output.JSON(data)
 	}
@@ -70,6 +89,7 @@ func NewCmdLogin() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "login",
 		Short: "Log in via browser (OAuth2 + PKCE) or device code flow",
+		Long:  "Authorize this CLI to access Life@USTC in a browser. Use --device to sign in on another device. Campus portal queries use a separate grant managed by 'portal auth'.",
 		RunE: withServer(func(ctx context.Context, server string) error {
 			var cred *config.Credential
 			var err error
@@ -111,7 +131,7 @@ func NewCmdLogout() *cobra.Command {
 				return err
 			}
 			if output.IsJSON() {
-				return output.JSON(map[string]any{"server": server, "removed": removed})
+				return output.JSON(LogoutOutput{Server: server, Removed: removed})
 			}
 			if removed {
 				output.Success(fmt.Sprintf("Logged out from %s", server))
@@ -135,6 +155,7 @@ func NewCmdToken() *cobra.Command {
 	return &cobra.Command{
 		Use:   "token",
 		Short: "Print the current access token",
+		Long:  "Print the current Life@USTC access token. Keep this output out of logs and support requests, including when using --json.",
 		RunE: withServer(func(ctx context.Context, server string) error {
 			cred, err := config.LoadCredentials(server)
 			if err != nil {
@@ -150,7 +171,7 @@ func NewCmdToken() *cobra.Command {
 				}
 			}
 			if output.IsJSON() {
-				return output.JSON(map[string]string{"accessToken": cred.AccessToken})
+				return output.JSON(TokenOutput{AccessToken: cred.AccessToken})
 			}
 			_, err = fmt.Println(cred.AccessToken)
 			return err

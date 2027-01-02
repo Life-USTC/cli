@@ -163,10 +163,18 @@ append to the query string already in the path.`,
 	}
 
 	cmd.Flags().StringVarP(&method, "method", "X", "", "HTTP method to use (default: GET, or POST when fields/input are provided)")
+	_ = cmd.RegisterFlagCompletionFunc("method", cmdutil.CompleteChoices([]string{
+		cobra.CompletionWithDesc(http.MethodGet, "Fetch a resource"),
+		cobra.CompletionWithDesc(http.MethodPost, "Create or invoke an action"),
+		cobra.CompletionWithDesc(http.MethodPut, "Replace a resource"),
+		cobra.CompletionWithDesc(http.MethodPatch, "Partially update a resource"),
+		cobra.CompletionWithDesc(http.MethodDelete, "Delete a resource"),
+	}))
 	cmd.Flags().StringArrayVarP(&headers, "header", "H", nil, "Add an HTTP header in 'Key: Value' form")
 	cmd.Flags().StringArrayVarP(&rawFields, "raw-field", "f", nil, "Add a string parameter in key=value form")
 	cmd.Flags().StringArrayVarP(&fields, "field", "F", nil, "Add a typed parameter in key=value form")
 	cmd.Flags().StringVar(&inputFile, "input", "", "Read the request body from a file ('-' for stdin)")
+	_ = cmd.MarkFlagFilename("input")
 	cmd.Flags().BoolVarP(&include, "include", "i", false, "Print response status and headers before the body")
 
 	return cmd

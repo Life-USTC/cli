@@ -9,7 +9,7 @@ import (
 	"github.com/Life-USTC/CLI/internal/api"
 	"github.com/Life-USTC/CLI/internal/cmd/cmdutil"
 	"github.com/Life-USTC/CLI/internal/output"
-	openapi "github.com/Life-USTC/client-core/server/openapi"
+	openapi "github.com/Life-USTC/core-sdk/server/openapi"
 )
 
 func validateBody(body string) error {
@@ -22,9 +22,18 @@ func validateBody(body string) error {
 	return nil
 }
 
+const publicVisibility = string(openapi.CommentCreateRequestSchemaVisibilityPublic)
+
+var visibilities = []string{publicVisibility, string(openapi.CommentCreateRequestSchemaVisibilityLoggedInOnly)}
+
+func addVisibilityFlag(cmd *cobra.Command, value *string, defaultValue string) {
+	cmd.Flags().StringVar(value, "visibility", defaultValue, "Who can read it ("+strings.Join(visibilities, ", ")+")")
+	_ = cmd.RegisterFlagCompletionFunc("visibility", cmdutil.CompleteChoices(visibilities))
+}
+
 func validateVisibility(value string) error {
 	if !openapi.CommentCreateRequestSchemaVisibility(value).Valid() {
-		return fmt.Errorf("--visibility must be public or logged_in_only")
+		return fmt.Errorf("--visibility must be %s", strings.Join(visibilities, " or "))
 	}
 	return nil
 }
@@ -46,7 +55,7 @@ func newCmdCreate() *cobra.Command {
 	}
 	target.addFlags(cmd)
 	cmd.Flags().StringVarP(&body, "body", "b", "", "Comment text")
-	cmd.Flags().StringVar(&visibility, "visibility", "public", "Who can read it (public, logged_in_only)")
+	addVisibilityFlag(cmd, &visibility, publicVisibility)
 	cmd.Flags().BoolVar(&anonymous, "anonymous", false, "Post anonymously")
 	cmd.Flags().StringVar(&parentID, "parent-id", "", "Reply to this comment ID")
 	return cmd
@@ -172,7 +181,7 @@ func newCmdUpdate() *cobra.Command {
 		},
 	}
 	cmd.Flags().StringVarP(&body, "body", "b", "", "New comment text")
-	cmd.Flags().StringVar(&visibility, "visibility", "", "Who can read it (public, logged_in_only)")
+	addVisibilityFlag(cmd, &visibility, "")
 	return cmd
 }
 
@@ -242,15 +251,21 @@ func reportCommentBatchResults(data any, ids []string) error {
 	return action.Report(data, ids)
 }
 
-// ReactionNames supplies the same choices to command help and shell completion.
-func ReactionNames() []string {
-	return []string{"upvote", "downvote", "heart", "laugh", "hooray", "confused", "rocket", "eyes"}
+var reactionNames = []string{
+	string(openapi.CommentReactionRequestSchemaTypeUpvote),
+	string(openapi.CommentReactionRequestSchemaTypeDownvote),
+	string(openapi.CommentReactionRequestSchemaTypeHeart),
+	string(openapi.CommentReactionRequestSchemaTypeLaugh),
+	string(openapi.CommentReactionRequestSchemaTypeHooray),
+	string(openapi.CommentReactionRequestSchemaTypeConfused),
+	string(openapi.CommentReactionRequestSchemaTypeRocket),
+	string(openapi.CommentReactionRequestSchemaTypeEyes),
 }
 
 func newCmdReact() *cobra.Command {
 	var reactionType string
 	var remove bool
-	reactions := strings.Join(ReactionNames(), ", ")
+	reactions := strings.Join(reactionNames, ", ")
 	cmd := &cobra.Command{
 		Use:     "react <comment-id>",
 		Short:   "Add or remove a reaction",
@@ -289,6 +304,7 @@ func newCmdReact() *cobra.Command {
 		},
 	}
 	cmd.Flags().StringVar(&reactionType, "type", "", "Reaction name ("+reactions+")")
+	_ = cmd.RegisterFlagCompletionFunc("type", cmdutil.CompleteChoices(reactionNames))
 	_ = cmd.MarkFlagRequired("type")
 	cmd.Flags().BoolVar(&remove, "remove", false, "Remove reaction")
 	return cmd

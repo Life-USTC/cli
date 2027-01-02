@@ -13,7 +13,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/Life-USTC/CLI/internal/cmd/cmdutil"
-	"github.com/Life-USTC/client-core/calendar"
+	"github.com/Life-USTC/core-sdk/calendar"
 )
 
 const (

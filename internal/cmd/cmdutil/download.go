@@ -18,8 +18,15 @@ type DownloadOptions struct {
 	path string
 }
 
+// DownloadOutput reports the saved file path and byte count.
+type DownloadOutput struct {
+	Path  string `json:"path"`
+	Bytes int64  `json:"bytes"`
+}
+
 func (opts *DownloadOptions) AddFlags(cmd *cobra.Command) {
 	cmd.Flags().StringVarP(&opts.path, "output", "o", "", "Save to a file instead of stdout (use --json for path and byte count)")
+	_ = cmd.MarkFlagFilename("output")
 }
 
 func (opts DownloadOptions) Validate(cmd *cobra.Command) error {
@@ -61,7 +68,7 @@ func (opts DownloadOptions) Save(resp *http.Response, validate func([]byte) erro
 		return fmt.Errorf("could not save %s: %w", opts.path, err)
 	}
 	if output.IsJSON() {
-		if err := output.JSON(map[string]any{"path": opts.path, "bytes": size}); err != nil {
+		if err := output.JSON(DownloadOutput{Path: opts.path, Bytes: size}); err != nil {
 			return fmt.Errorf("saved %s, but could not print metadata: %w", opts.path, err)
 		}
 		return nil

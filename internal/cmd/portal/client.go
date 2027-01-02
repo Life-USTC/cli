@@ -11,9 +11,9 @@ import (
 	"os"
 	"strings"
 
-	login "github.com/Life-USTC/client-core/passport/portal"
-	"github.com/Life-USTC/client-core/school"
-	"github.com/Life-USTC/client-core/school/portal"
+	login "github.com/Life-USTC/core-sdk/passport/portal"
+	"github.com/Life-USTC/core-sdk/school"
+	"github.com/Life-USTC/core-sdk/school/portal"
 	"golang.org/x/net/publicsuffix"
 )
 

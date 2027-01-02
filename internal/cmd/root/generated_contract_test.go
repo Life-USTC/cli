@@ -20,9 +20,9 @@ func auditGeneratedBusinessCalls() (int, []string) {
 	issues := []string{}
 	root := filepath.Join("..", "..", "..")
 	fset := token.NewFileSet()
-	directory, err := exec.Command("go", "list", "-f", "{{.Dir}}", "github.com/Life-USTC/client-core/server/openapi").Output()
+	directory, err := exec.Command("go", "list", "-f", "{{.Dir}}", coreSDKModulePath+"/server/openapi").Output()
 	if err != nil {
-		return 0, []string{fmt.Sprintf("resolve Client Core OpenAPI source: %v", err)}
+		return 0, []string{fmt.Sprintf("resolve Core SDK OpenAPI source: %v", err)}
 	}
 	generated, err := parser.ParseFile(fset, filepath.Join(strings.TrimSpace(string(directory)), "client.gen.go"), nil, 0)
 	if err != nil {

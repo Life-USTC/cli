@@ -9,8 +9,32 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/google/jsonschema-go/jsonschema"
 	"github.com/spf13/cobra"
 )
+
+func validateCommandOutput(t *testing.T, path []string, body string) {
+	t.Helper()
+	result := helpResult(t, append([]string{"schema"}, path...)...)
+	if result.Err != nil {
+		t.Fatalf("schema %s: %v", strings.Join(path, " "), result.Err)
+	}
+	var schema jsonschema.Schema
+	if err := json.Unmarshal([]byte(result.Output), &schema); err != nil {
+		t.Fatal(err)
+	}
+	resolved, err := schema.Resolve(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var instance any
+	if err := json.Unmarshal([]byte(body), &instance); err != nil {
+		t.Fatal(err)
+	}
+	if err := resolved.Validate(instance); err != nil {
+		t.Fatalf("output does not match schema %s: %v", strings.Join(path, " "), err)
+	}
+}
 
 func TestBusinessJSONOutputSchemas(t *testing.T) {
 	root := NewCmdRoot()
@@ -57,6 +81,43 @@ func TestJSONSchemaCommandExposesTodoEnvelopeAndItemFields(t *testing.T) {
 	cmd := helpResult(t, "help", "workspace", "todo", "list", "--jq", ".jsonItems, (.jsonItemFields[] | select(. == \"completed\"))")
 	if cmd.Err != nil || cmd.Output != "todos\ncompleted\n" {
 		t.Fatalf("missing item fields in JSON help: %+v", cmd)
+	}
+}
+
+func TestAccountJSONOutputMatchesSchema(t *testing.T) {
+	const server = "https://example.test"
+	for _, tc := range []struct {
+		name    string
+		command string
+		save    bool
+		want    string
+	}{
+		{"signed out", "session", false, `{"authenticated":false,"server":"https://example.test"}`},
+		{"signed in", "session", true, `{"authenticated":true,"expired":false,"hasRefreshToken":false,"scope":"","server":"https://example.test"}`},
+		{"token", "token", true, `{"accessToken":"fixture-token"}`},
+		{"removed", "logout", true, `{"removed":true,"server":"https://example.test"}`},
+		{"absent", "logout", false, `{"removed":false,"server":"https://example.test"}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("LIFE_USTC_CONFIG_DIR", t.TempDir())
+			if tc.save {
+				saveTestCredentials(t, server)
+			}
+			path := []string{"account", tc.command}
+			got := helpResult(t, slices.Concat(path, []string{"--server", server, "--json"})...)
+			if got.Err != nil {
+				t.Fatal(got.Err)
+			}
+			var actual map[string]any
+			if err := json.Unmarshal([]byte(got.Output), &actual); err != nil {
+				t.Fatal(err)
+			}
+			encoded, err := json.Marshal(actual)
+			if err != nil || string(encoded) != tc.want {
+				t.Fatalf("unexpected output fields or values for %s", tc.command)
+			}
+			validateCommandOutput(t, path, got.Output)
+		})
 	}
 }
 

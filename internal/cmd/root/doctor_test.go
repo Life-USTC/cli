@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"runtime/debug"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -79,15 +80,19 @@ func TestAuthStatusOnlyChecksOnlineWhenRequested(t *testing.T) {
 	}
 	for _, tc := range []struct {
 		online      bool
-		command     []string
+		path        []string
 		wantState   string
 		wantCheck   string
 		wantRequest int32
 	}{
-		{false, []string{"auth", "status", "--json"}, "expired", "not_checked", 0},
-		{true, []string{"doctor", "--check", "--json"}, "active", "available", 4},
+		{false, []string{"auth", "status"}, "expired", "not_checked", 0},
+		{true, []string{"doctor"}, "active", "available", 4},
 	} {
-		got := specification.Execute(t, NewCmdRoot(), specification.Input{Arguments: tc.command})
+		args := append(slices.Clone(tc.path), "--json")
+		if tc.online {
+			args = append(args, "--check")
+		}
+		got := specification.Execute(t, NewCmdRoot(), specification.Input{Arguments: args})
 		var report authorizationStatus
 		if got.Err != nil || json.Unmarshal([]byte(got.Output), &report) != nil {
 			t.Fatalf("failed to get diagnostic: %v", got.Err)
@@ -95,6 +100,7 @@ func TestAuthStatusOnlyChecksOnlineWhenRequested(t *testing.T) {
 		if strings.Contains(got.Output, "private-") {
 			t.Fatal("diagnostics included private authorization data")
 		}
+		validateCommandOutput(t, tc.path, got.Output)
 		if report.Platform.State != tc.wantState || report.Platform.Check != tc.wantCheck || requests.Load() != tc.wantRequest {
 			t.Errorf("online=%v: platform state=%s check=%s requests=%d", tc.online, report.Platform.State, report.Platform.Check, requests.Load())
 		}
@@ -130,7 +136,7 @@ func TestDoctorCountsPATHAliasesAndDistinctCopies(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := describeInstallation(current, []string{paths[1], paths[0], paths[2], paths[0]}, &debug.BuildInfo{
-		Deps: []*debug.Module{{Path: coreModulePath, Version: "v1.2.3"}},
+		Deps: []*debug.Module{{Path: coreSDKModulePath, Version: "v1.2.3"}},
 	}, "dev-fixture")
 	if !got.PathConflict || got.PATHExecutable != alias || len(got.Copies) != 2 {
 		t.Fatalf("wrong PATH analysis: %+v", got)
@@ -138,7 +144,7 @@ func TestDoctorCountsPATHAliasesAndDistinctCopies(t *testing.T) {
 	if !got.Copies[0].Current || len(got.Copies[0].Alternatives) != 1 || got.Copies[0].Alternatives[0] != current {
 		t.Fatalf("wrong alias analysis: %+v", got.Copies[0])
 	}
-	if got.Copies[0].Build.ClientCoreVersion != "v1.2.3" || got.Copies[1].Build != nil {
+	if got.Copies[0].Build.CoreSDKVersion != "v1.2.3" || got.Copies[1].Build != nil {
 		t.Fatalf("wrong PATH build analysis: %+v", got.Copies)
 	}
 }

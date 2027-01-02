@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	core "github.com/Life-USTC/client-core/school/portal"
+	core "github.com/Life-USTC/core-sdk/school/portal"
 )
 
 func TestPortalResultTableFieldsMatchSchemas(t *testing.T) {

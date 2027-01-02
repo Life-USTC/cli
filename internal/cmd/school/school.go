@@ -16,7 +16,8 @@ import (
 	"github.com/Life-USTC/CLI/internal/cmd/portal"
 	"github.com/Life-USTC/CLI/internal/output"
 	ustcschool "github.com/Life-USTC/CLI/internal/school"
-	schoolsync "github.com/Life-USTC/client-core/school/sync"
+	coreschool "github.com/Life-USTC/core-sdk/school"
+	schoolsync "github.com/Life-USTC/core-sdk/school/sync"
 )
 
 var schoolDebug bool
@@ -33,11 +34,13 @@ func (m syncMode) preview() bool { return m.dryRun || !m.apply }
 
 func (m *syncMode) addFlags(cmd *cobra.Command, defaultApply bool, previewHelp string) {
 	cmd.Flags().BoolVar(&m.dryRun, "dry-run", false, previewHelp)
-	applyHelp := "Apply changes. The default previews changes"
+	mode, hint := "preview by default", "Add --apply to write changes."
 	if defaultApply {
-		applyHelp = "Apply changes. Set --apply=false to preview"
+		mode, hint = "writes by default", "Use --dry-run or --apply=false to preview."
 	}
-	cmd.Flags().BoolVar(&m.apply, "apply", defaultApply, applyHelp)
+	cmd.Short += ", " + mode
+	cmd.Long = cmd.Short + ". " + hint
+	cmd.Flags().BoolVar(&m.apply, "apply", defaultApply, "Apply changes to Life@USTC")
 	cmd.MarkFlagsMutuallyExclusive("apply", "dry-run")
 }
 
@@ -51,9 +54,9 @@ func newCmdSync(resolveSources syncSources) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "sync <command>",
 		Short: "Preview or apply school imports to Life@USTC",
-		Long:  "Sync your school curriculum or homework to Life@USTC. First sign in to Life@USTC with account login. Choose --auth portal to use a campus portal login, or --auth passport for Passport credentials. Add --apply on the chosen subcommand to write changes.",
+		Long:  "Preview school imports after 'account login'. Use --auth portal for a campus portal grant or --auth passport for Passport credentials. Add --apply to write changes.",
 		Example: `  life-ustc sync curriculum --auth portal
-  life-ustc sync homework --auth portal --apply`,
+  life-ustc sync homework --auth portal`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error { return cmd.Help() },
 	}
@@ -179,7 +182,7 @@ func newCmdSchoolCurriculum() *cobra.Command {
 			}
 
 			return output.OutputList(
-				map[string]any{"semester": semester, "items": items},
+				coreschool.Curriculum{Semester: semester, Items: items},
 				rows,
 				[]output.Column{
 					{Key: "lessonCode", Header: "Lesson Code"},
@@ -423,6 +426,7 @@ func newHomeworkSyncCommand(resolveSources syncSources, name string, legacy bool
 	cmd.Flags().BoolVar(&allPrograms, "all-programs", false, "Sync undergraduate and graduate homework using Passport credentials")
 	cmd.Flags().IntVar(&semesterID, "semester-id", 0, "School semester ID for course-name fallback matches only")
 	mode.addFlags(cmd, legacy, "Preview without creating homework or updating completion")
+	cmd.Long += "\nOther members of the section may see newly created homework."
 	return cmd
 }
 

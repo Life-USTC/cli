@@ -8,8 +8,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Life-USTC/client-core/calendar"
-	"github.com/Life-USTC/client-core/server/openapi"
+	"github.com/Life-USTC/core-sdk/calendar"
+	"github.com/Life-USTC/core-sdk/server/openapi"
 	"github.com/spf13/cobra"
 
 	"github.com/Life-USTC/CLI/internal/api"
@@ -39,6 +39,7 @@ without an offset use Shanghai time.
 TBD means the clock is unpublished. An ellipsis (…) marks an unknown exam
 start or end. Open a Todo deadline link while signed in to the same account
 to see that task. JSON retains the original timestamps, hasTime and target.
+When hasTime is false, use only the date in at. The start time is unknown.
 
 By default every page is fetched. Use --page or --limit for a single page.`,
 		Example: `  life-ustc workspace calendar events --date-from 2027-01-01 --date-to 2027-01-01

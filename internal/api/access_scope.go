@@ -14,8 +14,8 @@ import (
 
 	"github.com/Life-USTC/CLI/internal/auth"
 	"github.com/Life-USTC/CLI/internal/config"
-	coreserver "github.com/Life-USTC/client-core/server"
-	"github.com/Life-USTC/client-core/server/openapi"
+	coreserver "github.com/Life-USTC/core-sdk/server"
+	"github.com/Life-USTC/core-sdk/server/openapi"
 )
 
 var oauthScopeRouter = sync.OnceValue(func() routers.Router {

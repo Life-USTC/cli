@@ -18,8 +18,8 @@ import (
 	"github.com/Life-USTC/CLI/internal/cmd/cmdutil"
 	"github.com/Life-USTC/CLI/internal/cmd/youngutil"
 	"github.com/Life-USTC/CLI/internal/output"
-	coreserver "github.com/Life-USTC/client-core/server"
-	openapi "github.com/Life-USTC/client-core/server/openapi"
+	coreserver "github.com/Life-USTC/core-sdk/server"
+	openapi "github.com/Life-USTC/core-sdk/server/openapi"
 )
 
 func NewCmdUpload() *cobra.Command {

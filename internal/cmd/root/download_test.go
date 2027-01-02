@@ -18,13 +18,17 @@ import (
 
 const testCalendar = "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nEND:VCALENDAR\r\n"
 
+func downloadTarget(kind string) (path []string, id string) {
+	if kind == "file" {
+		return []string{"workspace", "upload", "download"}, "doc"
+	}
+	return []string{"catalog", "section", "calendar"}, "42"
+}
+
 func downloadCommand(t *testing.T, server, kind string, flags ...string) specification.Observation {
 	t.Helper()
-	args := []string{"catalog", "section", "calendar", "42"}
-	if kind == "file" {
-		args = []string{"workspace", "upload", "download", "doc"}
-	}
-	args = append(args, "--server", server)
+	command, id := downloadTarget(kind)
+	args := append(command, id, "--server", server)
 	return specification.Execute(t, NewCmdRoot(), specification.Input{Arguments: append(args, flags...)})
 }
 
@@ -108,6 +112,8 @@ func TestDownloadsKeepBytesAndReportSavedFile(t *testing.T) {
 			if got.Err != nil || json.Unmarshal([]byte(got.Output), &meta) != nil || meta.Path != path || meta.Bytes != len(tc.body) {
 				t.Fatalf("metadata = %+v", got)
 			}
+			command, _ := downloadTarget(tc.kind)
+			validateCommandOutput(t, command, got.Output)
 			info, err := os.Stat(path)
 			if err != nil || (runtime.GOOS != "windows" && info.Mode().Perm()&0o077 != 0) {
 				t.Fatalf("expected private new file: %v %v", info, err)

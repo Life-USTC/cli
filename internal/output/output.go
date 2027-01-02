@@ -15,7 +15,7 @@ import (
 	"time"
 
 	"github.com/Life-USTC/CLI/internal/timeutil"
-	"github.com/Life-USTC/client-core/calendar"
+	"github.com/Life-USTC/core-sdk/calendar"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/fatih/color"
 	"github.com/itchyny/gojq"
